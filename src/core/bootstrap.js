@@ -39,14 +39,18 @@
     hasApplicationOverride,
     QUICK_SWITCHER_RESULT_TYPES,
     emptyJsonLeafValues,
+    findCurrentNavigatorDestination,
+    getDockDividerGroups,
     isQuickSwitcherResultPreferences,
     isAuthenticationError: isPowerBrowserAuthenticationError,
     isQuickSwitcherViewCacheFresh,
     isVersionNewer,
+    layoutSandboxMenu,
     normalizeQuickSwitcherResultPreferences,
     normalizeUrlWithoutQuery,
-    normalizeEndpoints: normalizePowerBrowserEndpoints,
+    normalizeEndpoints,
     redactDiagnosticValue,
+    RELEASE_NOTES,
     removeApplicationOverride,
     removeApplicationProfile,
     resolveEditableSetting,
@@ -70,13 +74,7 @@
           snapshot,
         );
       }
-      if (
-        settingsState?.activeTab === "info" &&
-        settingsState.dialog.classList.contains("open") &&
-        settingsState.navigator
-      ) {
-        renderSettingsTab(settingsState.navigator);
-      }
+      renderOpenSettingsInfoTab();
     },
   });
 
@@ -127,9 +125,14 @@
           }
         : null;
     };
-    const runActionMutationHooks = async (phase, details, captures = []) =>
+    const runActionMutationHooks = async (
+      phase,
+      details,
+      captures = [],
+      hooks = bridge.actionMutationHooks || [],
+    ) =>
       Promise.all(
-        (bridge.actionMutationHooks || []).map(async (hook, index) => {
+        hooks.map(async (hook, index) => {
           try {
             return phase === "before"
               ? await hook.before?.(details)
@@ -308,19 +311,7 @@
           details &&
           bridge.suppressActionHistory === 0 &&
           bridge.apolloActionHistoryDepth === 0
-            ? await Promise.all(
-                hooks.map(async (hook) => {
-                  try {
-                    return await hook.before?.(details);
-                  } catch (error) {
-                    console.error(
-                      "[Power Browser] Unable to capture action history before mutation.",
-                      error,
-                    );
-                    return null;
-                  }
-                }),
-              )
+            ? await runActionMutationHooks("before", details, [], hooks)
             : null;
         const response = await Reflect.apply(originalFetch, this, [input, init]);
         let succeeded = response.ok;
@@ -332,18 +323,7 @@
           // Preserve the HTTP success result when the response is not JSON.
         }
         if (succeeded && captures) {
-          await Promise.all(
-            hooks.map(async (hook, index) => {
-              try {
-                await hook.after?.(details, captures[index]);
-              } catch (error) {
-                console.error(
-                  "[Power Browser] Unable to capture action history after mutation.",
-                  error,
-                );
-              }
-            }),
-          );
+          await runActionMutationHooks("after", details, captures, hooks);
         }
         if (succeeded && result && responseHooks.length) {
           await runGraphqlResponseHooks(payload, result);
@@ -418,6 +398,7 @@
   let nextgenLogDownloaderObserver = null;
   let nextgenLogDownloaderOriginalFetch = null;
   let nextgenLogDownloaderPatchedFetch = null;
+  let nextgenLogDownloaderCaptureActive = false;
   let capturedGroupedLogsFilter = null;
   const capturedGroupedLogsHeaders = {};
   const pendingReloadSettings = new Set();
@@ -484,11 +465,88 @@
       message,
       details: error
         ? {
-            error: error instanceof Error ? error.message : String(error),
+            error: getPowerBrowserErrorMessage(error),
           }
         : undefined,
     });
     logger.warn(`[${source}] ${message}`, error);
+  }
+
+  /**
+   * Returns the message of a thrown Error; other thrown values become a string.
+   *
+   * @param {unknown} error
+   * @param {string} [fallback] message for values that are not an Error
+   * @returns {string}
+   */
+  function getPowerBrowserErrorMessage(error, fallback) {
+    if (error instanceof Error) {
+      return error.message;
+    }
+    return fallback === undefined ? String(error) : fallback;
+  }
+
+  /**
+   * Logs a failed user action and alerts the user with the reason.
+   *
+   * @param {string} logMessage
+   * @param {{ error: unknown }} details logged with the message
+   * @param {string} alertMessage shown before the error message
+   * @returns {void}
+   */
+  function reportPowerBrowserActionError(logMessage, details, alertMessage) {
+    console.error(logMessage, details);
+    window.alert(
+      `${alertMessage}: ${getPowerBrowserErrorMessage(details.error)}`,
+    );
+  }
+
+  /**
+   * Adds a feature stylesheet once, after the page's own stylesheets. Use it
+   * for rules that style Betty Blocks markup or must beat Betty's base styles
+   * at equal specificity; everything else belongs in power-browser.css, which
+   * loads before the page styles.
+   *
+   * @param {string} id
+   * @param {string} css
+   * @returns {void}
+   */
+  function ensurePowerBrowserStyle(id, css) {
+    if (document.getElementById(id)) {
+      return;
+    }
+    const style = document.createElement("style");
+    style.id = id;
+    style.textContent = css;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  /**
+   * @param {object|object[]|null|undefined} applicationFamily
+   * @returns {object[]}
+   */
+  function toApplicationFamilyList(applicationFamily) {
+    if (Array.isArray(applicationFamily)) {
+      return applicationFamily;
+    }
+    return applicationFamily ? [applicationFamily] : [];
+  }
+
+  /**
+   * Sets the disabled state, aria-disabled and NAV_DISABLED_CLASS of a
+   * navigator control. Links have no disabled property and only get the
+   * attribute and class.
+   *
+   * @param {HTMLElement} control
+   * @param {boolean} disabled
+   * @returns {void}
+   */
+  function setNavigatorControlDisabled(control, disabled) {
+    if ("disabled" in control) {
+      control.disabled = disabled;
+    }
+    control.classList.toggle(NAV_DISABLED_CLASS, disabled);
+    control.setAttribute("aria-disabled", String(disabled));
   }
 
   function updateApplicationSwitcherStatus(status, message) {
@@ -522,8 +580,7 @@
       ...(error
         ? {
             details: {
-              error:
-                error instanceof Error ? error.message : String(error),
+              error: getPowerBrowserErrorMessage(error),
             },
           }
         : {}),
@@ -531,12 +588,21 @@
     if (error) {
       powerBrowserDiagnostics.lastError = {
         source,
-        message:
-          error instanceof Error ? error.message : String(error),
+        message: getPowerBrowserErrorMessage(error),
         updatedAt: new Date().toISOString(),
       };
     }
 
+    renderOpenSettingsInfoTab();
+  }
+
+  /**
+   * Re-renders the settings Info tab when it is the open tab. A closed dialog
+   * is not displayed, and opening it renders the active tab again.
+   *
+   * @returns {void}
+   */
+  function renderOpenSettingsInfoTab() {
     if (
       settingsState?.activeTab === "info" &&
       settingsState.dialog.classList.contains("open") &&

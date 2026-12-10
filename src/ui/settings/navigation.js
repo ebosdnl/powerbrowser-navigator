@@ -1,3 +1,9 @@
+  /**
+   * Returns the unique section names in their displayed order.
+   *
+   * @param {string} tabId
+   * @returns {string[]}
+   */
   function getSettingsTabSections(tabId) {
     if (tabId === "info") {
       return [
@@ -32,7 +38,7 @@
   }
 
   /**
-   * Updates the visual state of all subsection shortcuts.
+   * Marks the section strip link of the section in view.
    *
    * @returns {void}
    */
@@ -41,14 +47,14 @@
       return;
     }
 
-    settingsState.tabs
+    settingsState.sectionStrip
       .querySelectorAll(".power-browser-settings-section-link-v2")
       .forEach((button) => {
-        button.classList.toggle(
-          "active",
-          button.dataset.tab === settingsState.activeTab &&
-            button.dataset.section === settingsState.activeSection,
-        );
+        if (button.dataset.section === settingsState.activeSection) {
+          button.setAttribute("aria-current", "true");
+        } else {
+          button.removeAttribute("aria-current");
+        }
       });
   }
 
@@ -95,6 +101,21 @@
   }
 
   /**
+   * Shows a settings tab and remembers the choice.
+   *
+   * @param {string} tabId
+   * @param {string} activeSection
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @returns {void}
+   */
+  function activateSettingsTab(tabId, activeSection, navigator) {
+    settingsState.activeTab = tabId;
+    settingsState.activeSection = activeSection;
+    GM_setValue("powerBrowserSettingsActiveTab", tabId);
+    renderSettingsTab(navigator);
+  }
+
+  /**
    * Switches tabs when needed and scrolls to a settings subsection.
    *
    * @param {string} tabId
@@ -108,10 +129,7 @@
     }
 
     if (settingsState.activeTab !== tabId) {
-      settingsState.activeTab = tabId;
-      settingsState.sectionsExpanded = true;
-      GM_setValue("powerBrowserSettingsActiveTab", tabId);
-      renderSettingsTab(navigator);
+      activateSettingsTab(tabId, sectionName, navigator);
     }
 
     settingsState.activeSection = sectionName;
@@ -132,7 +150,8 @@
   }
 
   /**
-   * Renders shortcuts for the active tab, or every tab when configured.
+   * Renders the section strip of the active tab. The strip is hidden while
+   * searching and for tabs with fewer than two sections.
    *
    * @param {ReturnType<typeof initializeNavigator>} navigator
    * @returns {void}
@@ -142,54 +161,28 @@
       return;
     }
 
-    settingsState.tabs
-      .querySelectorAll(".power-browser-settings-section-links-v2")
-      .forEach((navigation) => navigation.remove());
-
-    const alwaysShowSections = Boolean(
-      getSettingValue("settingsSectionsExpandedByDefault"),
+    const tabId = settingsState.activeTab;
+    const sections = settingsState.searchQuery.trim()
+      ? []
+      : getSettingsTabSections(tabId);
+    const tab = SettingsTabs.find(({ id }) => id === tabId);
+    settingsState.sectionStrip.hidden = sections.length < 2;
+    settingsState.sectionStrip.setAttribute(
+      "aria-label",
+      `${tab?.label || "Settings"} sections`,
     );
-    settingsState.tabs
-      .querySelectorAll(".power-browser-settings-tab-v2")
-      .forEach((tabButton) => {
-        const tabId = tabButton.dataset.tab;
-        const sections = getSettingsTabSections(tabId);
-        const shouldShow =
-          sections.length > 0 &&
-          (alwaysShowSections ||
-            (tabId === settingsState.activeTab &&
-              settingsState.sectionsExpanded));
-
-        if (!shouldShow) {
-          return;
-        }
-
-        const navigation = document.createElement("div");
-        navigation.className =
-          "power-browser-settings-section-links-v2";
-        navigation.setAttribute(
-          "aria-label",
-          `${tabButton.textContent} sections`,
-        );
-        sections.forEach((sectionName) => {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className =
-            "power-browser-settings-section-link-v2";
-          button.dataset.tab = tabId;
-          button.dataset.section = sectionName;
-          button.textContent = sectionName;
-          button.addEventListener("click", () =>
-            navigateToSettingsSection(
-              tabId,
-              sectionName,
-              navigator,
-            ),
-          );
-          navigation.appendChild(button);
-        });
-        tabButton.after(navigation);
-      });
+    settingsState.sectionStrip.replaceChildren(
+      ...sections.map((sectionName) =>
+        el("button", {
+          type: "button",
+          className: "power-browser-settings-section-link-v2",
+          dataset: { section: sectionName },
+          textContent: sectionName,
+          onClick: () =>
+            navigateToSettingsSection(tabId, sectionName, navigator),
+        }),
+      ),
+    );
 
     updateSettingsSectionLinkState();
   }
@@ -232,6 +225,37 @@
   }
 
   /**
+   * Clears the search, opens the tab of a setting and highlights it.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @param {object} definition
+   * @returns {void}
+   */
+  function showSettingsDefinition(navigator, definition) {
+    settingsState.searchQuery = "";
+    settingsState.searchInput.value = "";
+    activateSettingsTab(definition.tab, definition.section || "", navigator);
+    updateSettingsSectionLinkState();
+    flashSettingsDefinition(definition.key);
+  }
+
+  /**
+   * Opens the settings dialog on one setting, also before the dialog has
+   * ever been opened.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @param {string} settingKey
+   * @returns {void}
+   */
+  function openSettingsAtDefinition(navigator, settingKey) {
+    const definition = getSettingDefinition(settingKey);
+    openSettings(navigator);
+    if (definition) {
+      showSettingsDefinition(navigator, definition);
+    }
+  }
+
+  /**
    * Renders matching settings from every tab.
    *
    * @param {ReturnType<typeof initializeNavigator>} navigator
@@ -263,60 +287,40 @@
     settingsState.reset.hidden = true;
 
     if (!matches.length) {
-      const empty = document.createElement("div");
-      empty.className = "power-browser-settings-info-empty-v2";
-      empty.textContent =
-        `No settings match “${query.trim()}”.`;
-      settingsState.list.appendChild(empty);
+      appendSettingsInfoEmpty(`No settings match “${query.trim()}”.`);
       return;
     }
 
+    const results = el("div", { className: "power-browser-settings-group-v2" });
     matches.forEach((definition) => {
       const tab =
         SettingsTabs.find(({ id }) => id === definition.tab);
-      const result = document.createElement("button");
-      result.type = "button";
-      result.className =
-        "power-browser-settings-card-v2 power-browser-settings-search-result-v2";
-      const copy = document.createElement("div");
-      copy.className = "power-browser-settings-copy-v2";
-      const labelRow = document.createElement("div");
-      labelRow.className =
-        "power-browser-settings-label-row-v2";
-      const label = document.createElement("strong");
-      label.textContent = definition.label;
-      const locationBadge = document.createElement("span");
-      locationBadge.className =
-        "power-browser-settings-info-status-v2";
-      locationBadge.textContent = [
-        tab?.label || definition.tab,
-        definition.section,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      const description = document.createElement("span");
-      description.className =
-        "power-browser-settings-description-v2";
-      description.textContent = definition.description;
-      labelRow.append(label, locationBadge);
-      copy.append(labelRow, description);
-      result.appendChild(copy);
-      result.addEventListener("click", () => {
-        settingsState.searchQuery = "";
-        settingsState.searchInput.value = "";
-        settingsState.activeTab = definition.tab;
-        settingsState.activeSection =
-          definition.section || "";
-        settingsState.sectionsExpanded = true;
-        GM_setValue(
-          "powerBrowserSettingsActiveTab",
-          definition.tab,
-        );
-        renderSettingsTab(navigator);
-        updateSettingsSectionLinkState();
-        flashSettingsDefinition(definition.key);
-      });
-      settingsState.list.appendChild(result);
+      const result = el(
+        "button",
+        {
+          type: "button",
+          className:
+            "power-browser-settings-row-v2 power-browser-settings-search-result-v2",
+          onClick: () => showSettingsDefinition(navigator, definition),
+        },
+        el("span", { className: "power-browser-settings-copy-v2" }, [
+          el("span", { className: "power-browser-settings-label-row-v2" }, [
+            el("strong", { textContent: definition.label }),
+            el("span", {
+              className: "power-browser-chip-v2",
+              textContent: [tab?.label || definition.tab, definition.section]
+                .filter(Boolean)
+                .join(" · "),
+            }),
+          ]),
+          el("span", {
+            className: "power-browser-settings-description-v2",
+            textContent: definition.description,
+          }),
+        ]),
+      );
+      results.appendChild(result);
     });
+    settingsState.list.appendChild(results);
   }
 

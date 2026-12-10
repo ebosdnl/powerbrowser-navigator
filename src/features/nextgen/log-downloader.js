@@ -1,3 +1,8 @@
+  /**
+   * Returns whether the current page is the Next-gen grouped-logs screen.
+   *
+   * @returns {boolean}
+   */
   function isNextgenLogsPage() {
     return (
       location.hostname.endsWith(".bettyblocks.com") &&
@@ -79,39 +84,52 @@
 
   /**
    * Hooks the page's fetch implementation so filters selected in the log UI
-   * can be reused by the CSV request.
+   * can be reused by the CSV request. A wrapper that is still chained from an
+   * earlier capture is reactivated instead of wrapped again.
    *
    * @returns {void}
    */
   function captureNextgenLogGraphqlRequests() {
-    if (
-      nextgenLogDownloaderPatchedFetch ||
-      typeof pageWindow.fetch !== "function"
-    ) {
+    if (nextgenLogDownloaderPatchedFetch) {
+      nextgenLogDownloaderCaptureActive = true;
       return;
     }
 
-    nextgenLogDownloaderOriginalFetch = pageWindow.fetch;
-    nextgenLogDownloaderPatchedFetch = function patchedFetch(input, init) {
-      rememberNextgenLogGraphqlRequest(input, init);
-      return nextgenLogDownloaderOriginalFetch.apply(this, arguments);
+    if (typeof pageWindow.fetch !== "function") {
+      return;
+    }
+
+    const originalFetch = pageWindow.fetch;
+    const patchedFetch = function patchedFetch(input, init) {
+      if (nextgenLogDownloaderCaptureActive) {
+        rememberNextgenLogGraphqlRequest(input, init);
+      }
+      return originalFetch.apply(this, arguments);
     };
-    pageWindow.fetch = nextgenLogDownloaderPatchedFetch;
+    nextgenLogDownloaderOriginalFetch = originalFetch;
+    nextgenLogDownloaderPatchedFetch = patchedFetch;
+    nextgenLogDownloaderCaptureActive = true;
+    pageWindow.fetch = patchedFetch;
   }
 
   /**
    * Restores the page's fetch implementation if Power Browser still owns it.
+   * When other code has wrapped fetch since, the wrapper stays chained as an
+   * inactive pass-through and is reused by the next capture.
    *
    * @returns {void}
    */
   function releaseNextgenLogGraphqlCapture() {
+    nextgenLogDownloaderCaptureActive = false;
+
     if (
-      nextgenLogDownloaderPatchedFetch &&
-      pageWindow.fetch === nextgenLogDownloaderPatchedFetch
+      !nextgenLogDownloaderPatchedFetch ||
+      pageWindow.fetch !== nextgenLogDownloaderPatchedFetch
     ) {
-      pageWindow.fetch = nextgenLogDownloaderOriginalFetch;
+      return;
     }
 
+    pageWindow.fetch = nextgenLogDownloaderOriginalFetch;
     nextgenLogDownloaderOriginalFetch = null;
     nextgenLogDownloaderPatchedFetch = null;
   }
@@ -191,51 +209,10 @@
       location.hostname.split(".")[0];
     const apiUrl = new URL("/api/meta/graphql", location.origin);
     apiUrl.searchParams.set("applicationId", identifier);
-    const headers = {
-      accept: "*/*",
-      "application-identifier": identifier,
-      "content-type": "application/json",
-    };
-
-    if (csrfToken) {
-      headers["x-csrf-token"] = csrfToken;
-    }
-
-    const query = `query groupedLogs($page: Int!, $perPage: Int, $filter: GroupedLogsFilter!) {
-      groupedLogs(page: $page, perPage: $perPage, filter: $filter) {
-        pageInfo {
-          currentPage
-          totalCount
-          hasNextPage
-          lastPage
-          __typename
-        }
-        results {
-          logId
-          service
-          maxTimestamp
-          minTimestamp
-          level
-          action {
-            id
-            name
-            __typename
-          }
-          message {
-            summary
-            __typename
-          }
-          __typename
-        }
-        __typename
-      }
-    }`;
     const fetchImplementation =
       nextgenLogDownloaderOriginalFetch || pageWindow.fetch;
-    const response = await fetchImplementation.call(pageWindow, apiUrl.href, {
-      headers,
-      referrer: location.href,
-      body: JSON.stringify({
+    const data = await requestNextgenMetaGraphql(
+      {
         ...(csrfToken ? { _csrf_token: csrfToken } : {}),
         operationName: "groupedLogs",
         variables: {
@@ -243,37 +220,21 @@
           perPage: 1000000,
           filter,
         },
-        query,
-      }),
-      method: "POST",
-      mode: "cors",
-      credentials: "include",
-    });
+        query: ACTION_LOGS_QUERY,
+      },
+      {
+        identifier,
+        csrfToken,
+        url: apiUrl.href,
+        init: { referrer: location.href, mode: "cors" },
+        fetchWith: (resource, options) =>
+          fetchImplementation.call(pageWindow, resource, options),
+        statusMessage: (status) =>
+          `Grouped-logs request failed with HTTP ${status}.`,
+      },
+    );
 
-    if (!response.ok) {
-      throw new Error(
-        `Grouped-logs request failed with HTTP ${response.status}.`,
-      );
-    }
-
-    const payload = await response.json();
-    if (payload.errors?.length) {
-      throw new Error(
-        payload.errors.map((error) => error.message).join("; "),
-      );
-    }
-
-    return payload.data?.groupedLogs || { results: [] };
-  }
-
-  /**
-   * Escapes a value for the semicolon-delimited CSV file.
-   *
-   * @param {unknown} value
-   * @returns {string}
-   */
-  function nextgenLogCsvCell(value) {
-    return powerBrowserCsvCell(value);
+    return data?.groupedLogs || { results: [] };
   }
 
   /**
@@ -326,20 +287,13 @@
       ]),
     ];
     const csv = rows
-      .map((row) => row.map(nextgenLogCsvCell).join(";"))
+      .map((row) => row.map((cell) => powerBrowserCsvCell(cell)).join(";"))
       .join("\r\n");
-    const blob = new Blob([`\uFEFF${csv}`], {
-      type: "text/csv;charset=utf-8",
-    });
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-
-    link.href = objectUrl;
-    link.download = createNextgenLogFilename(filter);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+    downloadPowerBrowserTextFile(
+      createNextgenLogFilename(filter),
+      `\uFEFF${csv}`,
+      "text/csv;charset=utf-8",
+    );
   }
 
   /**
@@ -348,13 +302,9 @@
    * @returns {void}
    */
   function ensureNextgenLogDownloaderStyle() {
-    if (document.getElementById("power-browser-log-downloader-style-v2")) {
-      return;
-    }
-
-    const style = document.createElement("style");
-    style.id = "power-browser-log-downloader-style-v2";
-    style.textContent = `
+    ensurePowerBrowserStyle(
+      "power-browser-log-downloader-style-v2",
+      `
       .power-browser-log-downloader-v2 {
         align-items: center;
         display: inline-flex;
@@ -399,8 +349,8 @@
       .power-browser-log-downloader-status-v2[data-status="error"] {
         color: #c52a3a;
       }
-    `;
-    (document.head || document.documentElement).appendChild(style);
+    `,
+    );
   }
 
   /**

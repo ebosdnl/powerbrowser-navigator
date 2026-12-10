@@ -52,6 +52,10 @@ export interface Feature<TContext = unknown> {
 export interface SettingsTab {
   id: string;
   label: string;
+  /** SVG markup for the tab's icon in the settings sidebar. */
+  icon: string;
+  /** One line under the tab title in the settings header. */
+  description: string;
 }
 
 export type SettingType =

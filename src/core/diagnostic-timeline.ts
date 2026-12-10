@@ -1,3 +1,5 @@
+import type { DiagnosticEntry, DiagnosticEventInput } from "./types.js";
+
 const SENSITIVE_KEY =
   /authorization|bearer|cookie|csrf|xsrf|password|secret|token/i;
 const SENSITIVE_VALUE =
@@ -30,7 +32,6 @@ export interface DiagnosticTimelineOptions {
 export interface DiagnosticTimeline {
   add(input: DiagnosticEventInput): DiagnosticEntry;
   entries(): DiagnosticEntry[];
-  clear(): void;
 }
 
 export function createDiagnosticTimeline({
@@ -57,9 +58,5 @@ export function createDiagnosticTimeline({
     entries() {
       return entries.map((entry) => ({ ...entry }));
     },
-    clear() {
-      entries.length = 0;
-    },
   });
 }
-import type { DiagnosticEntry, DiagnosticEventInput } from "./types.js";

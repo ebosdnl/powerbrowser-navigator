@@ -1,3 +1,8 @@
+  /**
+   * Returns whether the current Next-gen route is an action editor.
+   *
+   * @returns {boolean}
+   */
   function isNextgenActionPage() {
     return (
       location.pathname === "/app/actions" ||
@@ -146,6 +151,24 @@
   }
 
   /**
+   * Parses Playground headers, which must be a JSON object.
+   *
+   * @param {string} text
+   * @returns {Record<string, unknown>}
+   */
+  function parseActionPlaygroundHeaders(text) {
+    const headers = JSON.parse(text);
+    if (
+      !headers ||
+      Array.isArray(headers) ||
+      typeof headers !== "object"
+    ) {
+      throw new Error("Headers must be a JSON object.");
+    }
+    return headers;
+  }
+
+  /**
    * Accepts clipboard contents only when they are a JSON headers object with
    * a Bearer value containing a decodable JWT.
    *
@@ -154,15 +177,9 @@
    */
   function getValidClipboardHeadersJson(clipboardText) {
     try {
-      const headers = JSON.parse(String(clipboardText || "").trim());
-      if (
-        !headers ||
-        Array.isArray(headers) ||
-        typeof headers !== "object"
-      ) {
-        return null;
-      }
-
+      const headers = parseActionPlaygroundHeaders(
+        String(clipboardText || "").trim(),
+      );
       const authorization = getAuthorizationHeader(headers);
       if (!/^Bearer\s+\S+$/i.test(authorization)) {
         return null;
@@ -203,9 +220,6 @@
       return;
     }
 
-    if (force) {
-      delete textarea.dataset.powerBrowserClipboardCheckedV350;
-    }
     textarea.dataset.powerBrowserClipboardCheckedV350 = "true";
     const sequence = ++nextgenActionClipboardSequence;
     try {
@@ -441,9 +455,7 @@
     identifier,
     force = false,
   ) {
-    const actionId = location.pathname.match(
-      /\/app\/actions\/([^/?#]+)/i,
-    )?.[1];
+    const actionId = getCurrentActionId();
     if (!actionId) {
       throw new Error(
         "Unable to determine the current action identifier.",
@@ -461,32 +473,22 @@
             "loading",
             "Loading action authorization settings…",
           );
-          const csrfToken =
-            getCsrfToken() || getNextgenLogCsrfToken();
+          const csrfToken = getNextgenCsrfToken();
           if (!csrfToken) {
             throw new Error(
               "Unable to retrieve the action settings because no CSRF token is available.",
             );
           }
 
-          const response = await fetch(
-            `${location.origin}/api/meta/graphql`,
+          const data = await requestNextgenMetaGraphql(
             {
-              headers: {
-                Accept: "*/*",
-                "application-identifier": identifier,
-                "content-type": "application/json",
-                "x-csrf-token": csrfToken,
-              },
-              referrer: location.href,
-              body: JSON.stringify({
-                operationName: "Action",
-                variables: {
-                  input: {
-                    id: actionId,
-                  },
+              operationName: "Action",
+              variables: {
+                input: {
+                  id: actionId,
                 },
-                query: `query Action($input: ActionInput!) {
+              },
+              query: `query Action($input: ActionInput!) {
                   action(input: $input) {
                     public
                     options {
@@ -494,29 +496,18 @@
                     }
                   }
                 }`,
-              }),
-              method: "POST",
-              mode: "cors",
-              credentials: "include",
+            },
+            {
+              identifier,
+              csrfToken,
+              init: { referrer: location.href, mode: "cors" },
+              fetchWith: (resource, options) => fetch(resource, options),
+              statusMessage: (status) =>
+                `Action-settings request failed with status ${status}.`,
             },
           );
 
-          if (!response.ok) {
-            throw new Error(
-              `Action-settings request failed with status ${response.status}.`,
-            );
-          }
-
-          const payload = await response.json();
-          if (payload.errors?.length) {
-            throw new Error(
-              payload.errors
-                .map((error) => error.message)
-                .join("; "),
-            );
-          }
-
-          const action = payload.data?.action;
+          const action = data?.action;
           if (!action) {
             throw new Error(
               "Betty Blocks did not return the current action settings.",
@@ -555,9 +546,3 @@
     }
   }
 
-  /**
-   * Creates the non-blocking alert shown inside the action dialog.
-   *
-   * @param {Element} dialog
-   * @returns {HTMLElement|null}
-   */

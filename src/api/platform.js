@@ -75,6 +75,119 @@
   }
 
   /**
+   * Find the CSRF token for Next-gen API requests, falling back to the token
+   * that the log downloader captured or found in page storage.
+   * @return {string|null}
+   */
+  function getNextgenCsrfToken() {
+    return getCsrfToken() || getNextgenLogCsrfToken();
+  }
+
+  /**
+   * POST a GraphQL operation to the Next-gen meta API and return its data.
+   * @param {object} body The JSON request body, keys in the order to send.
+   * @param {object} options
+   * @param {string} options.identifier
+   * @param {string} [options.csrfToken] Sent only when present.
+   * @param {string} [options.url]
+   * @param {object} [options.init] Extra fetch options, such as `referrer`.
+   * @param {function(string, object): Promise<Response>} [options.fetchWith]
+   *   Defaults to the page's fetch, which passes Power Browser's own hooks.
+   * @param {function(number): string} options.statusMessage
+   * @param {function(object[]): string} [options.errorMessage]
+   * @return {Promise<object>}
+   */
+  async function requestNextgenMetaGraphql(
+    body,
+    {
+      identifier,
+      csrfToken,
+      url = `${location.origin}/api/meta/graphql`,
+      init = {},
+      fetchWith = (resource, options) => pageWindow.fetch(resource, options),
+      statusMessage,
+      errorMessage = (errors) =>
+        errors.map((error) => error.message).join("; "),
+    },
+  ) {
+    const response = await fetchWith(url, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        Accept: "*/*",
+        "Content-Type": "application/json",
+        "application-identifier": identifier,
+        ...(csrfToken ? { "x-csrf-token": csrfToken } : {}),
+      },
+      ...init,
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      throw new Error(statusMessage(response.status));
+    }
+    const payload = await response.json();
+    if (payload.errors?.length) {
+      throw new Error(errorMessage(payload.errors));
+    }
+    return payload.data;
+  }
+
+  /**
+   * Run an action-step GraphQL operation for the current application
+   * through the page's fetch.
+   * @param {string} operationName
+   * @param {string} query
+   * @param {object} variables
+   * @return {Promise<object>}
+   */
+  async function requestNextgenActionStepGraphql(
+    operationName,
+    query,
+    variables,
+  ) {
+    const identifier = currentPowerBrowserContext?.identifier;
+    const csrfToken = getNextgenCsrfToken();
+    if (!identifier || !csrfToken) {
+      throw new Error("The application identifier or CSRF token is unavailable.");
+    }
+    return requestNextgenMetaGraphql(
+      { operationName, query, variables },
+      {
+        identifier,
+        csrfToken,
+        statusMessage: (status) => `Betty Blocks returned status ${status}.`,
+      },
+    );
+  }
+
+  /**
+   * Send a request through the userscript manager. The promise resolves with
+   * every completed response, whatever its status, and rejects with the
+   * error that `networkError` or `timeoutError` names: a message, or a
+   * function that may report the failure before returning the Error.
+   * @param {object} details GM_xmlhttpRequest details without callbacks; an
+   *   empty `cookie` is left out.
+   * @param {{networkError: string|function(): Error, timeoutError: string|function(): Error}} failures
+   * @return {Promise<object>}
+   */
+  function sendUserscriptRequest(
+    { cookie, ...details },
+    { networkError, timeoutError },
+  ) {
+    const toError = (failure) =>
+      typeof failure === "function" ? failure() : new Error(failure);
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        ...details,
+        ...(cookie ? { cookie } : {}),
+        onload: resolve,
+        onerror: () => reject(toError(networkError)),
+        ontimeout: () => reject(toError(timeoutError)),
+      });
+    });
+  }
+
+  /**
    * Perform an authenticated GraphQL request through the userscript manager.
    * @param {object} request
    * @param {string} request.url
@@ -87,7 +200,7 @@
    * @param {string} [request.cookie]
    * @return {Promise<object>}
    */
-  function requestGraphQL({
+  async function requestGraphQL({
     url,
     query,
     variables = {},
@@ -97,111 +210,96 @@
     timeout = 10000,
     cookie = "",
   }) {
-    const rejectImmediately = (error) => {
+    try {
+      if (typeof GM_xmlhttpRequest !== "function") {
+        throw new Error("GM_xmlhttpRequest is unavailable.");
+      }
+
+      if (!url || !query) {
+        throw new Error("A GraphQL URL and query are required.");
+      }
+
+      if (!csrfToken) {
+        throw new Error("No CSRF token is available.");
+      }
+
+      updatePowerBrowserDiagnostic(
+        "graphql",
+        "loading",
+        `${operationName || "GraphQL"} request in progress…`,
+      );
+      const response = await sendUserscriptRequest(
+        {
+          method: "POST",
+          url,
+          headers: {
+            Accept: "*/*",
+            "Content-Type": "application/json",
+            "x-csrf-token": csrfToken,
+            ...headers,
+          },
+          data: JSON.stringify({
+            operationName,
+            variables,
+            query,
+          }),
+          timeout,
+          anonymous: false,
+          cookie,
+        },
+        {
+          networkError: "GraphQL network request failed.",
+          timeoutError: "GraphQL request timed out.",
+        },
+      );
+      if (response.status < 200 || response.status >= 300) {
+        const requestError = new Error(
+          `GraphQL request failed with status ${response.status}.`,
+        );
+        requestError.status = response.status;
+        requestError.finalUrl = response.finalUrl;
+        throw requestError;
+      }
+
+      let graphqlError = null;
+      let data;
+      try {
+        const payload = JSON.parse(response.responseText);
+
+        if (payload.errors?.length) {
+          graphqlError = new Error(
+            payload.errors.map((error) => error.message).join("; "),
+          );
+          if (isPowerBrowserAuthenticationError(payload.errors)) {
+            graphqlError.status = 401;
+            graphqlError.authenticationError = true;
+          }
+        } else {
+          updatePowerBrowserDiagnostic(
+            "graphql",
+            "success",
+            `${operationName || "GraphQL"} request completed.`,
+          );
+          data = payload.data;
+        }
+      } catch (error) {
+        throw new Error("Unable to parse the GraphQL response.", {
+          cause: error,
+        });
+      }
+      if (graphqlError) {
+        throw graphqlError;
+      }
+      return data;
+    } catch (error) {
       updatePowerBrowserDiagnostic(
         "graphql",
         "error",
         error.message,
         error,
       );
-      return Promise.reject(error);
-    };
-    if (typeof GM_xmlhttpRequest !== "function") {
-      return rejectImmediately(
-        new Error("GM_xmlhttpRequest is unavailable."),
-      );
+      throw error;
     }
-
-    if (!url || !query) {
-      return rejectImmediately(
-        new Error("A GraphQL URL and query are required."),
-      );
-    }
-
-    if (!csrfToken) {
-      return rejectImmediately(
-        new Error("No CSRF token is available."),
-      );
-    }
-
-    updatePowerBrowserDiagnostic(
-      "graphql",
-      "loading",
-      `${operationName || "GraphQL"} request in progress…`,
-    );
-    return new Promise((resolve, reject) => {
-      const fail = (error) => {
-        updatePowerBrowserDiagnostic(
-          "graphql",
-          "error",
-          error.message,
-          error,
-        );
-        reject(error);
-      };
-      GM_xmlhttpRequest({
-        method: "POST",
-        url,
-        headers: {
-          Accept: "*/*",
-          "Content-Type": "application/json",
-          "x-csrf-token": csrfToken,
-          ...headers,
-        },
-        data: JSON.stringify({
-          operationName,
-          variables,
-          query,
-        }),
-        timeout,
-        anonymous: false,
-        ...(cookie ? { cookie } : {}),
-        onload: (response) => {
-          if (response.status < 200 || response.status >= 300) {
-            const requestError = new Error(
-              `GraphQL request failed with status ${response.status}.`,
-            );
-            requestError.status = response.status;
-            requestError.finalUrl = response.finalUrl;
-            fail(requestError);
-            return;
-          }
-
-          try {
-            const payload = JSON.parse(response.responseText);
-
-            if (payload.errors?.length) {
-              const graphqlError = new Error(
-                payload.errors.map((error) => error.message).join("; "),
-              );
-              if (isPowerBrowserAuthenticationError(payload.errors)) {
-                graphqlError.status = 401;
-                graphqlError.authenticationError = true;
-              }
-              fail(graphqlError);
-              return;
-            }
-
-            updatePowerBrowserDiagnostic(
-              "graphql",
-              "success",
-              `${operationName || "GraphQL"} request completed.`,
-            );
-            resolve(payload.data);
-          } catch (error) {
-            fail(
-              new Error("Unable to parse the GraphQL response.", {
-                cause: error,
-              }),
-            );
-          }
-        },
-        onerror: () =>
-          fail(new Error("GraphQL network request failed.")),
-        ontimeout: () =>
-          fail(new Error("GraphQL request timed out.")),
-      });
-    });
   }
 
   /**
@@ -209,15 +307,16 @@
    * @return {Promise<{csrfToken: string|null, cookieHeader: string, cookieNames: string[]}>}
    */
   function getMyBettyCookieContext() {
+    const emptyContext = {
+      csrfToken: null,
+      cookieHeader: "",
+      cookieNames: [],
+    };
     if (
       typeof GM_cookie === "undefined" ||
       typeof GM_cookie.list !== "function"
     ) {
-      return Promise.resolve({
-        csrfToken: null,
-        cookieHeader: "",
-        cookieNames: [],
-      });
+      return Promise.resolve(emptyContext);
     }
 
     return new Promise((resolve) => {
@@ -231,11 +330,7 @@
               "[Power Browser v2] Unable to read My Betty Blocks cookies.",
               error,
             );
-            resolve({
-              csrfToken: null,
-              cookieHeader: "",
-              cookieNames: [],
-            });
+            resolve(emptyContext);
             return;
           }
 
@@ -282,13 +377,20 @@
    * @param {string} cookieHeader
    * @returns {Promise<void>}
    */
-  function refreshMyBettySession(cookieHeader) {
+  async function refreshMyBettySession(cookieHeader) {
     updateApplicationSwitcherStatus(
       "reauthenticating",
       "Trying to re-authenticate with My Betty Blocks…",
     );
-    return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
+    const requireManualLogin = (outcome, error) => {
+      updateApplicationSwitcherStatus(
+        "manual-login-required",
+        `Automatic re-authentication ${outcome}. Visit my.bettyblocks.com, then reload this page.`,
+      );
+      return error;
+    };
+    const response = await sendUserscriptRequest(
+      {
         method: "GET",
         url: "https://my.bettyblocks.com/api/auth/refresh",
         headers: {
@@ -296,44 +398,35 @@
         },
         timeout: 10000,
         anonymous: false,
-        ...(cookieHeader ? { cookie: cookieHeader } : {}),
-        onload: (response) => {
-          if (response.status >= 200 && response.status < 300) {
-            logger.debug("My Betty session refreshed.");
-            updateApplicationSwitcherStatus(
-              "loading",
-              "Re-authentication succeeded. Loading sandbox information…",
-            );
-            resolve();
-            return;
-          }
+        cookie: cookieHeader,
+      },
+      {
+        networkError: () =>
+          requireManualLogin(
+            "failed",
+            new Error("Unable to refresh the My Betty session."),
+          ),
+        timeoutError: () =>
+          requireManualLogin(
+            "timed out",
+            new Error("My Betty session refresh timed out."),
+          ),
+      },
+    );
+    if (response.status >= 200 && response.status < 300) {
+      logger.debug("My Betty session refreshed.");
+      updateApplicationSwitcherStatus(
+        "loading",
+        "Re-authentication succeeded. Loading sandbox information…",
+      );
+      return;
+    }
 
-          const refreshError = new Error(
-            `My Betty session refresh failed with status ${response.status}.`,
-          );
-          refreshError.status = response.status;
-          updateApplicationSwitcherStatus(
-            "manual-login-required",
-            "Automatic re-authentication failed. Visit my.bettyblocks.com, then reload this page.",
-          );
-          reject(refreshError);
-        },
-        onerror: () => {
-          updateApplicationSwitcherStatus(
-            "manual-login-required",
-            "Automatic re-authentication failed. Visit my.bettyblocks.com, then reload this page.",
-          );
-          reject(new Error("Unable to refresh the My Betty session."));
-        },
-        ontimeout: () => {
-          updateApplicationSwitcherStatus(
-            "manual-login-required",
-            "Automatic re-authentication timed out. Visit my.bettyblocks.com, then reload this page.",
-          );
-          reject(new Error("My Betty session refresh timed out."));
-        },
-      });
-    });
+    const refreshError = new Error(
+      `My Betty session refresh failed with status ${response.status}.`,
+    );
+    refreshError.status = response.status;
+    throw requireManualLogin("failed", refreshError);
   }
 
   /**
@@ -361,8 +454,8 @@
       }
     }
 
-    return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
+    const response = await sendUserscriptRequest(
+      {
         method: "GET",
         url: `https://my.bettyblocks.com/applications/${encodeURIComponent(identifier)}`,
         headers: {
@@ -370,63 +463,48 @@
         },
         timeout: 10000,
         anonymous: false,
-        ...(initialContext.cookieHeader
-          ? { cookie: initialContext.cookieHeader }
-          : {}),
-        onload: async (response) => {
-          if (response.status < 200 || response.status >= 300) {
-            reject(
-              new Error(
-                `Unable to open My Betty Blocks (status ${response.status}).`,
-              ),
-            );
-            return;
-          }
+        cookie: initialContext.cookieHeader,
+      },
+      {
+        networkError: "Unable to connect to My Betty Blocks.",
+        timeoutError: "My Betty Blocks token request timed out.",
+      },
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(
+        `Unable to open My Betty Blocks (status ${response.status}).`,
+      );
+    }
 
-          if (
-            /(?:sign[_-]?in|login)/i.test(response.finalUrl || "")
-          ) {
-            reject(
-              new Error(
-                "Your My Betty Blocks session has expired. Sign in at my.bettyblocks.com and reload this page.",
-              ),
-            );
-            return;
-          }
+    if (/(?:sign[_-]?in|login)/i.test(response.finalUrl || "")) {
+      throw new Error(
+        "Your My Betty Blocks session has expired. Sign in at my.bettyblocks.com and reload this page.",
+      );
+    }
 
-          const page = new DOMParser().parseFromString(
-            response.responseText,
-            "text/html",
-          );
-          const refreshedContext = await getMyBettyCookieContext();
-          const csrfToken =
-            page.querySelector('meta[name="csrf-token"]')?.content ||
-            refreshedContext.csrfToken ||
-            initialContext.csrfToken;
-          const cookieHeader =
-            refreshedContext.cookieHeader ||
-            initialContext.cookieHeader;
+    const page = new DOMParser().parseFromString(
+      response.responseText,
+      "text/html",
+    );
+    const refreshedContext = await getMyBettyCookieContext();
+    const csrfToken =
+      page.querySelector('meta[name="csrf-token"]')?.content ||
+      refreshedContext.csrfToken ||
+      initialContext.csrfToken;
+    const cookieHeader =
+      refreshedContext.cookieHeader ||
+      initialContext.cookieHeader;
 
-          if (!csrfToken || !cookieHeader) {
-            reject(
-              new Error(
-                "My Betty Blocks authentication cookies are unavailable. Sign in at my.bettyblocks.com and reload this page.",
-              ),
-            );
-            return;
-          }
+    if (!csrfToken || !cookieHeader) {
+      throw new Error(
+        "My Betty Blocks authentication cookies are unavailable. Sign in at my.bettyblocks.com and reload this page.",
+      );
+    }
 
-          resolve({
-            csrfToken,
-            cookieHeader,
-          });
-        },
-        onerror: () =>
-          reject(new Error("Unable to connect to My Betty Blocks.")),
-        ontimeout: () =>
-          reject(new Error("My Betty Blocks token request timed out.")),
-      });
-    });
+    return {
+      csrfToken,
+      cookieHeader,
+    };
   }
 
   /**
@@ -532,9 +610,10 @@
       updatePowerBrowserDiagnostic(
         "applicationFamily",
         "error",
-        error instanceof Error
-          ? error.message
-          : "Unable to retrieve application-family data.",
+        getPowerBrowserErrorMessage(
+          error,
+          "Unable to retrieve application-family data.",
+        ),
         error,
       );
       updateApplicationSwitcherStatus(
@@ -620,9 +699,7 @@
       updatePowerBrowserDiagnostic(
         "artifact",
         "error",
-        error instanceof Error
-          ? error.message
-          : "Unable to retrieve the artifact.",
+        getPowerBrowserErrorMessage(error, "Unable to retrieve the artifact."),
         error,
       );
       console.warn("[Power Browser v2] Unable to retrieve the artifact.", {
@@ -644,11 +721,7 @@
     artifactData,
     applicationFamily,
   ) {
-    const applications = Array.isArray(applicationFamily)
-      ? applicationFamily
-      : applicationFamily
-        ? [applicationFamily]
-        : [];
+    const applications = toApplicationFamilyList(applicationFamily);
     const latestMergeTimestamp = Math.max(
       0,
       ...applications.map((application) => {

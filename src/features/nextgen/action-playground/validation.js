@@ -1,3 +1,21 @@
+  /**
+   * Finds the dialog's native "Go to playground" button.
+   *
+   * @param {Element} dialog
+   * @returns {HTMLButtonElement|undefined}
+   */
+  function findActionPlaygroundButton(dialog) {
+    return Array.from(dialog.querySelectorAll("button")).find(
+      (button) => button.textContent.trim() === "Go to playground",
+    );
+  }
+
+  /**
+   * Creates the non-blocking alert shown inside the action dialog.
+   *
+   * @param {Element} dialog
+   * @returns {HTMLElement|null}
+   */
   function ensureActionPlaygroundAlert(dialog) {
     const existing = dialog.querySelector(
       "[data-power-browser-action-alert-v2]",
@@ -6,12 +24,7 @@
       return existing;
     }
 
-    const playgroundButton = Array.from(
-      dialog.querySelectorAll("button"),
-    ).find(
-      (button) => button.textContent.trim() === "Go to playground",
-    );
-    const footer = playgroundButton?.parentElement;
+    const footer = findActionPlaygroundButton(dialog)?.parentElement;
     if (!footer) {
       return null;
     }
@@ -119,33 +132,30 @@
       state: "checking",
       message: "Checking Authorization…",
     });
+    const applyResult = (state, required, message) => {
+      panel.dataset.authorizationRequiredV2 = String(required);
+      textarea.dataset.authorizationValidatedValue = headersValue;
+      setActionAuthorizationValidation(dialog, panel, {
+        state,
+        required,
+        message,
+      });
+      return state === "valid";
+    };
+    const publicActionMessage =
+      "This is a public action; Authorization is not required.";
 
     try {
-      const parsedHeaders = JSON.parse(
+      const parsedHeaders = parseActionPlaygroundHeaders(
         headersValue.trim() || "{}",
       );
-      if (
-        !parsedHeaders ||
-        Array.isArray(parsedHeaders) ||
-        typeof parsedHeaders !== "object"
-      ) {
-        throw new Error("Headers must be a JSON object.");
-      }
 
       if (isCurrentActionPublic()) {
         if (sequence !== nextgenActionValidationSequence) {
           return false;
         }
 
-        panel.dataset.authorizationRequiredV2 = "false";
-        textarea.dataset.authorizationValidatedValue = headersValue;
-        setActionAuthorizationValidation(dialog, panel, {
-          state: "valid",
-          required: false,
-          message:
-            "This is a public action; Authorization is not required.",
-        });
-        return true;
+        return applyResult("valid", false, publicActionMessage);
       }
 
       const runtimeContext =
@@ -159,29 +169,17 @@
       }
 
       if (actionSettings.public) {
-        panel.dataset.authorizationRequiredV2 = "false";
-        textarea.dataset.authorizationValidatedValue = headersValue;
-        setActionAuthorizationValidation(dialog, panel, {
-          state: "valid",
-          required: false,
-          message:
-            "This is a public action; Authorization is not required.",
-        });
-        return true;
+        return applyResult("valid", false, publicActionMessage);
       }
 
       const requiredAuthenticationProfile =
         actionSettings.authenticationProfile;
       if (!requiredAuthenticationProfile) {
-        panel.dataset.authorizationRequiredV2 = "false";
-        textarea.dataset.authorizationValidatedValue = headersValue;
-        setActionAuthorizationValidation(dialog, panel, {
-          state: "invalid",
-          required: false,
-          message:
-            "This private action has no authentication profile and cannot be run. Configure an authentication profile or make the action public.",
-        });
-        return false;
+        return applyResult(
+          "invalid",
+          false,
+          "This private action has no authentication profile and cannot be run. Configure an authentication profile or make the action public.",
+        );
       }
 
       const authorization = getAuthorizationHeader(parsedHeaders);
@@ -220,14 +218,11 @@
         return false;
       }
 
-      panel.dataset.authorizationRequiredV2 = "true";
-      textarea.dataset.authorizationValidatedValue = headersValue;
-      setActionAuthorizationValidation(dialog, panel, {
-        state: "valid",
-        required: true,
-        message: `Authorization verified for authentication profile ${requiredAuthenticationProfile}.`,
-      });
-      return true;
+      return applyResult(
+        "valid",
+        true,
+        `Authorization verified for authentication profile ${requiredAuthenticationProfile}.`,
+      );
     } catch (error) {
       if (sequence !== nextgenActionValidationSequence) {
         return false;
@@ -280,9 +275,9 @@
    * @param {Record<string, unknown>} body
    * @returns {Promise<{status: number, payload: unknown}>}
    */
-  function sendActionPlaygroundRequest(url, headers, body) {
-    return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
+  async function sendActionPlaygroundRequest(url, headers, body) {
+    const response = await sendUserscriptRequest(
+      {
         method: "POST",
         url,
         headers: {
@@ -294,53 +289,40 @@
         data: JSON.stringify(body),
         anonymous: false,
         timeout: 30000,
-        onload: (response) => {
-          let payload = response.responseText;
-          try {
-            payload = JSON.parse(response.responseText);
-          } catch (_error) {
-            // Multipart or empty successful responses may not be JSON.
-          }
+      },
+      {
+        networkError: "Runtime network request failed.",
+        timeoutError: "Runtime request timed out.",
+      },
+    );
+    let payload = response.responseText;
+    try {
+      payload = JSON.parse(response.responseText);
+    } catch (_error) {
+      // Multipart or empty successful responses may not be JSON.
+    }
 
-          if (response.status < 200 || response.status >= 300) {
-            const message =
-              payload?.errors
-                ?.map((error) => error.message)
-                .filter(Boolean)
-                .join("; ") ||
-              `Runtime request failed with status ${response.status}.`;
-            reject(new Error(message));
-            return;
-          }
+    if (response.status < 200 || response.status >= 300) {
+      const message =
+        payload?.errors
+          ?.map((error) => error.message)
+          .filter(Boolean)
+          .join("; ") ||
+        `Runtime request failed with status ${response.status}.`;
+      throw new Error(message);
+    }
 
-          if (payload?.errors?.length) {
-            reject(
-              new Error(
-                payload.errors
-                  .map((error) => error.message)
-                  .join("; "),
-              ),
-            );
-            return;
-          }
+    if (payload?.errors?.length) {
+      throw new Error(
+        payload.errors
+          .map((error) => error.message)
+          .join("; "),
+      );
+    }
 
-          resolve({
-            status: response.status,
-            payload,
-          });
-        },
-        onerror: () =>
-          reject(new Error("Runtime network request failed.")),
-        ontimeout: () =>
-          reject(new Error("Runtime request timed out.")),
-      });
-    });
+    return {
+      status: response.status,
+      payload,
+    };
   }
 
-  /**
-   * Reads the editable fields and executes their runtime GraphQL request.
-   *
-   * @param {Element} panel
-   * @param {HTMLButtonElement} button
-   * @returns {Promise<void>}
-   */

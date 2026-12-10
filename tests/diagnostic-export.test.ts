@@ -14,9 +14,12 @@ it("redacts every raw diagnostic source while preserving useful metadata", async
     SiteType: { UNKNOWN: "unknown" },
     location: { origin: "https://example.test", pathname: "/" },
     getApplicationId: () => null,
+    toApplicationFamilyList: (value: unknown) =>
+      Array.isArray(value) ? value : value ? [value] : [],
+    getPowerBrowserErrorMessage: (error: unknown, fallback?: string) =>
+      error instanceof Error ? error.message : (fallback ?? String(error)),
     getBearerToken: () => null,
-    getCsrfToken: () => null,
-    getNextgenLogCsrfToken: () => null,
+    getNextgenCsrfToken: () => null,
     powerBrowserDiagnostics: diagnostics,
     powerBrowserHealthIssues: [{ message: "Bearer synthetic_health_token" }],
     applicationAuthState: {

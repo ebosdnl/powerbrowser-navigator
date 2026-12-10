@@ -11,7 +11,7 @@
     }
 
     const environmentPrefix = getEnvironmentPrefix();
-    const builderHost = `${identifier}.${environmentPrefix}bettyblocks.com`;
+    const builderOrigin = getBettyBuilderOrigin(identifier);
     const runtimeHost = `${identifier}.${environmentPrefix}betty.app`;
     const applicationId = getApplicationId(
       artifactData,
@@ -32,17 +32,17 @@
     updateNavigatorLink(
       navigator,
       "backOfficeButton",
-      `https://${builderHost}/`,
+      `${builderOrigin}/`,
     );
     updateNavigatorLink(
       navigator,
       "b5Models",
-      `https://${builderHost}/#models`,
+      `${builderOrigin}/#models`,
     );
     updateNavigatorLink(
       navigator,
       "monitoringButton",
-      `https://${builderHost}/monitoring`,
+      `${builderOrigin}/monitoring`,
     );
     updateNavigatorLink(
       navigator,
@@ -70,7 +70,7 @@
         updateNavigatorLink(
           navigator,
           controlId,
-          `https://${builderHost}${path}`,
+          `${builderOrigin}${path}`,
           true,
         ),
     );
@@ -118,7 +118,7 @@
         navigator,
         "buttonPagebuilder",
         pageBuilderId
-          ? `https://${builderHost}/app/page-builder/${pageBuilderId}`
+          ? `${builderOrigin}/app/page-builder/${pageBuilderId}`
           : null,
         true,
       );
@@ -127,16 +127,44 @@
       configureBearerButton(navigator, false);
     }
 
+    markCurrentNavigatorDestination(navigator, location.href);
     navigator.navigatorBar.setAttribute("aria-busy", "false");
   }
 
+  /**
+   * Marks the visible destination that the current page belongs to with
+   * aria-current, or no destination when none matches.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @param {string} currentHref
+   * @returns {void}
+   */
+  function markCurrentNavigatorDestination(navigator, currentHref) {
+    const candidates = [];
+    navigator.controls.forEach((control, id) => {
+      control.removeAttribute("aria-current");
+      if (
+        control.tagName === "A" &&
+        control.hasAttribute("href") &&
+        !control.classList.contains("power-browser-hidden-v2") &&
+        !control.classList.contains(NAV_DISABLED_CLASS)
+      ) {
+        candidates.push({ id, href: control.href });
+      }
+    });
+    const currentId = findCurrentNavigatorDestination(
+      candidates,
+      currentHref,
+    );
+    navigator.controls
+      .get(currentId)
+      ?.setAttribute("aria-current", "page");
+  }
+
   function sortApplicationFamily(applicationFamily) {
-    const applications = (Array.isArray(applicationFamily)
-      ? applicationFamily
-      : applicationFamily
-        ? [applicationFamily]
-        : []
-    ).filter((application) => application?.id && application?.identifier);
+    const applications = toApplicationFamilyList(applicationFamily).filter(
+      (application) => application?.id && application?.identifier,
+    );
     const applicationsById = new Map(
       applications.map((application) => [String(application.id), application]),
     );
@@ -191,6 +219,19 @@
       .forEach((application) => visit(application, 0));
 
     return ordered;
+  }
+
+  /**
+   * Decision D1: a branch is listed at the level of the application it was
+   * made from, after that application's nested sandboxes, with "Branch of"
+   * its parent on the right. Return false to nest branches one level below
+   * their parent like every other sandbox.
+   *
+   * @param {object} application An application-family member.
+   * @returns {boolean}
+   */
+  function isSandboxListedAtParentLevel(application) {
+    return Boolean(application.isBranch);
   }
 
   function switchApplication(
@@ -326,51 +367,85 @@
       "aria-label",
       `Sandbox switcher. Current sandbox: ${currentSandboxName}`,
     );
-    navigator.stateMenu.replaceChildren();
+    setNavigatorTooltip(
+      navigator.stateToggle,
+      `Switch sandbox. Current: ${currentSandboxName}`,
+    );
+    navigator.stateMenu.replaceChildren(
+      el("div", { className: "power-browser-state-menu-header-v2" }, [
+        el("strong", { textContent: "Switch sandbox" }),
+        el("span", { textContent: "Applications in this family" }),
+      ]),
+    );
 
-    orderedApplications.forEach(({ application, depth }) => {
-      const option = document.createElement("button");
-      const isCurrent = application.identifier === currentIdentifier;
-      const hasNoAccess =
-        application.permissions?.isBuilder === false &&
-        application.permissions?.isMember === false;
-      option.type = "button";
-      option.className = [
-        "power-browser-state-option-v2",
-        isCurrent ? "current" : "",
-        hasNoAccess ? "no-access" : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
-      option.style.setProperty("--power-browser-depth", depth);
-      option.disabled = isCurrent || hasNoAccess;
-      option.setAttribute("aria-disabled", String(isCurrent || hasNoAccess));
-
-      if (hasNoAccess) {
-        option.title = "You are not a builder or member of this application.";
-      }
-
-      const label = document.createElement("span");
-      label.textContent = application.name || application.identifier;
-      option.appendChild(label);
-
-      const state = document.createElement("small");
-      state.textContent =
-        hasNoAccess
-          ? "No access"
-          : depth === 0
-          ? "Production"
-          : application.parent?.name || application.parent?.identifier || "";
-      option.appendChild(state);
-
-      if (!isCurrent && !hasNoAccess) {
-        option.addEventListener("click", () =>
-          switchApplication(currentIdentifier, application, siteType),
+    layoutSandboxMenu(
+      orderedApplications,
+      isSandboxListedAtParentLevel,
+    ).forEach(
+      ({ application, depth, parent, liftedToParentLevel, connectorSpan }) => {
+        const isCurrent = application.identifier === currentIdentifier;
+        const hasNoAccess =
+          application.permissions?.isBuilder === false &&
+          application.permissions?.isMember === false;
+        const parentName =
+          application.parent?.name ||
+          application.parent?.identifier ||
+          parent?.name ||
+          parent?.identifier ||
+          "";
+        const option = el("button", { type: "button" }, [
+          el("span", {
+            textContent: application.name || application.identifier,
+          }),
+          isCurrent &&
+            el("span", {
+              className: "power-browser-state-current-v2",
+              role: "img",
+              "aria-label": "Current sandbox",
+              innerHTML: SvgIcons.check,
+            }),
+          el("small", {
+            textContent: hasNoAccess
+              ? "No access"
+              : liftedToParentLevel
+                ? `Branch of ${parentName}`
+                : depth === 0
+                  ? "Production"
+                  : parentName,
+          }),
+        ]);
+        option.className = [
+          "power-browser-state-option-v2",
+          depth === 0 && !liftedToParentLevel
+            ? "power-browser-state-option-root-v2"
+            : "",
+          connectorSpan ? "power-browser-state-option-nested-v2" : "",
+          isCurrent ? "current" : "",
+          hasNoAccess ? "no-access" : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        option.style.setProperty("--power-browser-depth", depth);
+        option.style.setProperty(
+          "--power-browser-tree-span",
+          connectorSpan,
         );
-      }
+        option.disabled = isCurrent || hasNoAccess;
+        option.setAttribute("aria-disabled", String(isCurrent || hasNoAccess));
 
-      navigator.stateMenu.appendChild(option);
-    });
+        if (hasNoAccess) {
+          option.title = "You are not a builder or member of this application.";
+        }
+
+        if (!isCurrent && !hasNoAccess) {
+          option.addEventListener("click", () =>
+            switchApplication(currentIdentifier, application, siteType),
+          );
+        }
+
+        navigator.stateMenu.appendChild(option);
+      },
+    );
 
     const familyIdentifiers = new Set(
       orderedApplications.map(({ application }) => application.identifier),
@@ -430,20 +505,16 @@
 
     if (status === "ready") {
       navigator.stateSwitcher.removeAttribute("tabindex");
-      navigator.stateToggle.disabled = false;
-      navigator.stateToggle.setAttribute("aria-disabled", "false");
-      navigator.stateToggle.classList.remove(NAV_DISABLED_CLASS);
+      setNavigatorControlDisabled(navigator.stateToggle, false);
       return;
     }
 
     navigator.stateSwitcher.tabIndex = 0;
-    navigator.stateToggle.disabled = true;
-    navigator.stateToggle.setAttribute("aria-disabled", "true");
+    setNavigatorControlDisabled(navigator.stateToggle, true);
     navigator.stateToggle.setAttribute(
       "aria-label",
       `Sandbox switcher unavailable. ${message}`,
     );
-    navigator.stateToggle.classList.add(NAV_DISABLED_CLASS);
     navigator.stateSwitcher.classList.remove("open");
     navigator.stateToggle.setAttribute("aria-expanded", "false");
   }

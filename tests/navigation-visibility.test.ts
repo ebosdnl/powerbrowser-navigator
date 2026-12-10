@@ -179,4 +179,60 @@ describe("navigation visibility", () => {
       "closePowerBrowserModal(settingsState.dialog, { restoreFocus })",
     );
   });
+
+  it("puts every navigator item in a known group", async () => {
+    const source = (
+      await readFile("src/config/definitions.js", "utf8")
+    ).replace(/\binitializeNextgenLogDownloader\(\);\s*$/, "");
+    const context = vm.createContext({
+      QUICK_SWITCHER_RESULT_TYPES: [],
+      SiteType: {},
+    });
+    vm.runInContext(source, context);
+    const [groups, items] = vm.runInContext(
+      "[NavigatorGroups, NavigatorItems]",
+      context,
+    ) as [string[], { id: string; group: string; icon: string }[]];
+
+    expect(Array.from(groups)).toEqual(["context", "destinations", "tools"]);
+    expect(items.every((item) => groups.includes(item.group))).toBe(true);
+    expect(new Set(items.map((item) => item.id)).size).toBe(items.length);
+    expect(items.every((item) => item.icon.includes("<svg"))).toBe(true);
+  });
+
+  it("lists branches at the level of the application they belong to", async () => {
+    const source = await readFile("src/ui/navigator-config.js", "utf8");
+    const context = vm.createContext({});
+    vm.runInContext(
+      `${source}\n;globalThis.lifted = isSandboxListedAtParentLevel;`,
+      context,
+    );
+
+    expect(context.lifted({ isBranch: true })).toBe(true);
+    expect(context.lifted({ isBranch: false })).toBe(false);
+    expect(context.lifted({})).toBe(false);
+  });
+
+  it("replaces native titles with the bar tooltip", async () => {
+    const source = await readFile("src/ui/navigator-shell.js", "utf8");
+    const context = vm.createContext({});
+    vm.runInContext(
+      `${source}\n;globalThis.setTooltip = setNavigatorTooltip;`,
+      context,
+    );
+    const removed: string[] = [];
+    const control = {
+      dataset: {} as Record<string, string>,
+      removeAttribute: (name: string) => removed.push(name),
+    };
+
+    context.setTooltip(control, "Copy the runtime bearer token");
+    expect(control.dataset.powerBrowserTooltip).toBe(
+      "Copy the runtime bearer token",
+    );
+    expect(removed).toEqual(["title"]);
+
+    context.setTooltip(control, null);
+    expect(control.dataset).not.toHaveProperty("powerBrowserTooltip");
+  });
 });

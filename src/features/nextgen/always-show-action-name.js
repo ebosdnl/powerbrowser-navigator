@@ -4,17 +4,16 @@
     "power-browser-always-show-action-name-styles";
 
   function ensureNextgenAlwaysShowActionNameStyles() {
-    if (document.getElementById(NEXTGEN_ALWAYS_SHOW_ACTION_NAME_STYLE_ID)) return;
-    const style = document.createElement("style");
-    style.id = NEXTGEN_ALWAYS_SHOW_ACTION_NAME_STYLE_ID;
-    style.textContent = `
+    ensurePowerBrowserStyle(
+      NEXTGEN_ALWAYS_SHOW_ACTION_NAME_STYLE_ID,
+      `
       html.${NEXTGEN_ALWAYS_SHOW_ACTION_NAME_CLASS} #actionCanvas :is(.react-flow__node-step, .react-flow__node-yieldsAll) p[class~="group-hover:max-h-4"] {
         max-height: 1rem !important;
         opacity: 1 !important;
         visibility: visible !important;
       }
-    `;
-    document.head.appendChild(style);
+    `,
+    );
   }
 
   function cleanupNextgenAlwaysShowActionName() {

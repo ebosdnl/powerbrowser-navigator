@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { validateSettingsDefinitions } from "../src/core/settings-validation.js";
-import type { SettingDefinition } from "../src/core/types.js";
+import type { SettingDefinition, SettingsTab } from "../src/core/types.js";
+
+const tab = (id: string, label: string): SettingsTab => ({
+  id,
+  label,
+  icon: "<svg></svg>",
+  description: `${label} settings.`,
+});
 
 describe("settings validation", () => {
   it("accepts a valid setting and rejects schema mistakes", () => {
-    const tabs = [{ id: "general", label: "General" }];
+    const tabs = [tab("general", "General")];
     const valid: SettingDefinition[] = [
       {
         key: "enabled",
@@ -31,7 +38,7 @@ describe("settings validation", () => {
   });
 
   it("validates bounded integer settings", () => {
-    const tabs = [{ id: "nextgen", label: "Next-gen" }];
+    const tabs = [tab("nextgen", "Next-gen")];
     const numberSetting: SettingDefinition = {
       key: "historyLength",
       tab: "nextgen",
@@ -53,7 +60,7 @@ describe("settings validation", () => {
   });
 
   it("validates choices and their defaults", () => {
-    const tabs = [{ id: "settings", label: "Settings" }];
+    const tabs = [tab("settings", "Settings")];
     const choice: SettingDefinition = {
       key: "navigationStyle",
       tab: "settings",
@@ -74,5 +81,11 @@ describe("settings validation", () => {
     ).toContain(
       'Choice "navigationStyle" needs labelled options containing its default.',
     );
+  });
+
+  it("requires an icon and a description on every tab", () => {
+    expect(
+      validateSettingsDefinitions([{ id: "general", label: "General" }], []),
+    ).toEqual(['Settings tab "general" needs an icon and a description.']);
   });
 });

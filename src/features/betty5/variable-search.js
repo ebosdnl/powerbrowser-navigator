@@ -1,11 +1,12 @@
+  /**
+   * Adds the layout rules used by enhanced Betty 5 variable browsers.
+   *
+   * @returns {void}
+   */
   function ensureBetty5VariableSearchStyles() {
-    if (document.getElementById("power-browser-b5-variable-search-style-v2")) {
-      return;
-    }
-
-    const style = document.createElement("style");
-    style.id = "power-browser-b5-variable-search-style-v2";
-    style.textContent = `
+    ensurePowerBrowserStyle(
+      "power-browser-b5-variable-search-style-v2",
+      `
       .power-browser-b5-variable-dialog-v2 {
         width: min(1400px, calc(100vw - 48px)) !important;
         max-width: calc(100vw - 48px) !important;
@@ -85,8 +86,8 @@
         height: 34px !important;
         z-index: 2 !important;
       }
-    `;
-    (document.head || document.documentElement).appendChild(style);
+    `,
+    );
   }
 
   /**

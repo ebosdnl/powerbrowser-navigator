@@ -1,8 +1,51 @@
+  /**
+   * Creates an element, applies its properties in order and appends children.
+   *
+   * `dataset` is merged into the data attributes, `role` and hyphenated keys
+   * such as `aria-label` become attributes, `on<Event>` functions become
+   * listeners and every other key is assigned as a property. Null and
+   * undefined values are skipped, as are null, undefined and false children.
+   *
+   * @param {string} tag
+   * @param {Record<string, unknown>} [props]
+   * @param {Node|string|false|null|undefined|Array<Node|string|false|null|undefined>} [children]
+   * @returns {HTMLElement}
+   */
+  function el(tag, props = {}, children = []) {
+    const element = document.createElement(tag);
+    Object.entries(props).forEach(([key, value]) => {
+      if (value === null || value === undefined) {
+        return;
+      }
+      if (key === "dataset") {
+        Object.assign(element.dataset, value);
+      } else if (key === "role" || key.includes("-")) {
+        element.setAttribute(key, value);
+      } else if (/^on[A-Z]/.test(key)) {
+        element.addEventListener(key.slice(2).toLowerCase(), value);
+      } else {
+        element[key] = value;
+      }
+    });
+    element.append(
+      ...[children]
+        .flat(Infinity)
+        .filter((child) => child !== null && child !== undefined && child !== false),
+    );
+    return element;
+  }
+
   const powerBrowserModalStates = new WeakMap();
   const powerBrowserActiveModals = new Set();
   const powerBrowserBackgroundStates = new Map();
   let powerBrowserLiveRegion = null;
   let powerBrowserDocumentScrollState = null;
+  const POWER_BROWSER_SCROLL_LOCK_STYLES = [
+    ["documentElement", "overflow", "hidden"],
+    ["documentElement", "overscroll-behavior", "none"],
+    ["body", "overflow", "hidden"],
+    ["body", "overscroll-behavior", "none"],
+  ];
 
   function capturePowerBrowserStyle(element, property) {
     return {
@@ -27,31 +70,12 @@
     if (powerBrowserDocumentScrollState) {
       return;
     }
-    const root = document.documentElement;
-    const body = document.body;
-    powerBrowserDocumentScrollState = {
-      rootOverflow: capturePowerBrowserStyle(root, "overflow"),
-      rootOverscroll: capturePowerBrowserStyle(
-        root,
-        "overscroll-behavior",
-      ),
-      bodyOverflow: capturePowerBrowserStyle(body, "overflow"),
-      bodyOverscroll: capturePowerBrowserStyle(
-        body,
-        "overscroll-behavior",
-      ),
-    };
-    root.style.setProperty("overflow", "hidden", "important");
-    root.style.setProperty(
-      "overscroll-behavior",
-      "none",
-      "important",
+    powerBrowserDocumentScrollState = POWER_BROWSER_SCROLL_LOCK_STYLES.map(
+      ([element, property]) =>
+        capturePowerBrowserStyle(document[element], property),
     );
-    body.style.setProperty("overflow", "hidden", "important");
-    body.style.setProperty(
-      "overscroll-behavior",
-      "none",
-      "important",
+    POWER_BROWSER_SCROLL_LOCK_STYLES.forEach(([element, property, value]) =>
+      document[element].style.setProperty(property, value, "important"),
     );
   }
 
@@ -59,27 +83,12 @@
     if (!powerBrowserDocumentScrollState) {
       return;
     }
-    const root = document.documentElement;
-    const body = document.body;
-    restorePowerBrowserStyle(
-      root,
-      "overflow",
-      powerBrowserDocumentScrollState.rootOverflow,
-    );
-    restorePowerBrowserStyle(
-      root,
-      "overscroll-behavior",
-      powerBrowserDocumentScrollState.rootOverscroll,
-    );
-    restorePowerBrowserStyle(
-      body,
-      "overflow",
-      powerBrowserDocumentScrollState.bodyOverflow,
-    );
-    restorePowerBrowserStyle(
-      body,
-      "overscroll-behavior",
-      powerBrowserDocumentScrollState.bodyOverscroll,
+    POWER_BROWSER_SCROLL_LOCK_STYLES.forEach(([element, property], index) =>
+      restorePowerBrowserStyle(
+        document[element],
+        property,
+        powerBrowserDocumentScrollState[index],
+      ),
     );
     powerBrowserDocumentScrollState = null;
   }
@@ -156,18 +165,37 @@
     }, 0);
   }
 
+  /**
+   * Opens a dialog as a modal: traps focus, isolates the page and closes on
+   * Escape. With `toggleOpenClass`, the dialog and overlay also carry the
+   * `open` class while the modal is open.
+   */
   function openPowerBrowserModal({
     dialog,
     overlay = null,
     close,
     initialFocus = null,
     announcement = "",
+    toggleOpenClass = false,
   }) {
     closePowerBrowserModal(dialog, { restoreFocus: false });
+    if (toggleOpenClass) {
+      overlay?.classList.add("open");
+      dialog.classList.add("open");
+    }
     const previouslyFocused =
       document.activeElement instanceof window.HTMLElement
         ? document.activeElement
         : null;
+    const focusInitialTarget = () => {
+      const target =
+        (typeof initialFocus === "function"
+          ? initialFocus()
+          : initialFocus) ||
+        getPowerBrowserFocusableElements(dialog)[0] ||
+        dialog;
+      target.focus?.();
+    };
     const handleKeydown = (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -199,13 +227,7 @@
     };
     const handleFocusIn = (event) => {
       if (!dialog.contains(event.target)) {
-        const target =
-          (typeof initialFocus === "function"
-            ? initialFocus()
-            : initialFocus) ||
-          getPowerBrowserFocusableElements(dialog)[0] ||
-          dialog;
-        target.focus?.();
+        focusInitialTarget();
       }
     };
     dialog.tabIndex = -1;
@@ -216,20 +238,13 @@
     powerBrowserModalStates.set(dialog, {
       previouslyFocused,
       overlay,
+      toggleOpenClass,
       handleKeydown,
       handleFocusIn,
     });
     powerBrowserActiveModals.add(dialog);
     updatePowerBrowserModalIsolation();
-    window.setTimeout(() => {
-      const target =
-        (typeof initialFocus === "function"
-          ? initialFocus()
-          : initialFocus) ||
-        getPowerBrowserFocusableElements(dialog)[0] ||
-        dialog;
-      target.focus?.();
-    }, 0);
+    window.setTimeout(focusInitialTarget, 0);
     if (announcement) {
       announcePowerBrowser(announcement);
     }
@@ -244,6 +259,10 @@
       : null;
     if (!dialog || !state) {
       return;
+    }
+    if (state.toggleOpenClass) {
+      state.overlay?.classList.remove("open");
+      dialog.classList.remove("open");
     }
     document.removeEventListener(
       "keydown",

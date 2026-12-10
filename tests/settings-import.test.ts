@@ -104,6 +104,28 @@ describe("settings import", () => {
     });
   });
 
+  it("ignores the retired section-expansion setting in older backups", async () => {
+    const { context, values } = await setup();
+    const result = context.importPowerBrowserSettings(
+      {
+        settings: {
+          themeMode: "dark",
+          settingsSectionsExpandedByDefault: true,
+        },
+        applicationProfiles: {
+          demo: { settingsSectionsExpandedByDefault: false },
+        },
+      },
+      {},
+    );
+    expect(result).toEqual({ applied: 1, ignored: 2 });
+    expect(values.has("settingsSectionsExpandedByDefault")).toBe(false);
+    expect(values.get("powerBrowserApplicationProfiles")).toEqual({ demo: {} });
+    expect(
+      context.createPowerBrowserSettingsExport().settings,
+    ).not.toHaveProperty("settingsSectionsExpandedByDefault");
+  });
+
   it("imports a standalone profile without changing global preferences", async () => {
     const { context, values } = await setup();
     values.set("themeMode", "light");

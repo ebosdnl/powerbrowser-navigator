@@ -1,3 +1,10 @@
+  /**
+   * Reads the editable fields and executes their runtime GraphQL request.
+   *
+   * @param {Element} panel
+   * @param {HTMLButtonElement} button
+   * @returns {Promise<void>}
+   */
   async function runActionPlaygroundRequest(panel, button) {
     const dialog = panel.closest('[role="dialog"]');
     const mutationTextarea = getActionPlaygroundTextarea(
@@ -40,14 +47,7 @@
       const variables = variablesText
         ? JSON.parse(variablesText)
         : undefined;
-      const parsedHeaders = JSON.parse(headersText);
-      if (
-        !parsedHeaders ||
-        Array.isArray(parsedHeaders) ||
-        typeof parsedHeaders !== "object"
-      ) {
-        throw new Error("Headers must be a JSON object.");
-      }
+      const parsedHeaders = parseActionPlaygroundHeaders(headersText);
 
       const headers = Object.fromEntries(
         Object.entries(parsedHeaders).map(([key, value]) => [
@@ -118,11 +118,7 @@
       return;
     }
 
-    const playgroundButton = Array.from(
-      dialog.querySelectorAll("button"),
-    ).find(
-      (button) => button.textContent.trim() === "Go to playground",
-    );
+    const playgroundButton = findActionPlaygroundButton(dialog);
     if (!playgroundButton) {
       return;
     }
@@ -181,50 +177,37 @@
     const identifier =
       currentPowerBrowserContext?.identifier ||
       location.hostname.split(".")[0];
-    const csrfToken = getCsrfToken() || getNextgenLogCsrfToken();
+    const csrfToken = getNextgenCsrfToken();
     if (!actionId || !identifier || !csrfToken) {
       throw new Error(
         "The action, application identifier, or CSRF token is unavailable.",
       );
     }
 
-    const response = await fetch(
-      `${location.origin}/api/meta/graphql?applicationId=${encodeURIComponent(identifier)}`,
+    const data = await requestNextgenMetaGraphql(
       {
-        headers: {
-          Accept: "*/*",
-          "application-identifier": identifier,
-          "content-type": "application/json",
-          "x-csrf-token": csrfToken,
+        operationName: "groupedLogs",
+        variables: {
+          page,
+          perPage: 50,
+          filter: { actionId },
         },
-        referrer: `${location.origin}/app/logs?actionid=${encodeURIComponent(actionId)}`,
-        body: JSON.stringify({
-          operationName: "groupedLogs",
-          variables: {
-            page,
-            perPage: 50,
-            filter: { actionId },
-          },
-          query: ACTION_LOGS_QUERY,
-        }),
-        method: "POST",
-        mode: "cors",
-        credentials: "include",
+        query: ACTION_LOGS_QUERY,
+      },
+      {
+        identifier,
+        csrfToken,
+        url: `${location.origin}/api/meta/graphql?applicationId=${encodeURIComponent(identifier)}`,
+        init: {
+          referrer: `${location.origin}/app/logs?actionid=${encodeURIComponent(actionId)}`,
+          mode: "cors",
+        },
+        fetchWith: (resource, options) => fetch(resource, options),
+        statusMessage: (status) =>
+          `Logs request failed with status ${status}.`,
       },
     );
-    if (!response.ok) {
-      throw new Error(
-        `Logs request failed with status ${response.status}.`,
-      );
-    }
-
-    const payload = await response.json();
-    if (payload.errors?.length) {
-      throw new Error(
-        payload.errors.map((error) => error.message).join("; "),
-      );
-    }
-    return payload.data?.groupedLogs || { results: [] };
+    return data?.groupedLogs || { results: [] };
   }
 
   function formatActionLogValue(value) {
@@ -278,6 +261,46 @@
     }
   }
 
+  /**
+   * Creates one log list entry: an item holding a row with chevron, level
+   * badge, message, service and time.
+   *
+   * @param {{itemClassName: string, rowTagName: string, level: string, chevron: string, badge: string, message: string, service: string, timestamp: unknown}} entry
+   * @returns {{item: HTMLDivElement, row: HTMLElement, chevron: HTMLSpanElement}}
+   */
+  function createActionLogEntry({
+    itemClassName,
+    rowTagName,
+    level,
+    chevron,
+    badge,
+    message,
+    service,
+    timestamp,
+  }) {
+    const item = document.createElement("div");
+    item.className = itemClassName;
+    const row = document.createElement(rowTagName);
+    row.className = "power-browser-action-log-row-v350";
+    row.dataset.level = level;
+    const [chevronElement, ...labels] = [
+      ["power-browser-action-log-chevron-v350", chevron],
+      ["power-browser-action-log-level-v350", badge],
+      ["power-browser-action-log-message-v350", message],
+      ["power-browser-action-log-service-v350", service],
+    ].map(([className, text]) => {
+      const span = document.createElement("span");
+      span.className = className;
+      span.textContent = text;
+      return span;
+    });
+    const time = document.createElement("time");
+    time.textContent = formatActionLogTimestamp(timestamp);
+    row.append(chevronElement, ...labels, time);
+    item.appendChild(row);
+    return { item, row, chevron: chevronElement };
+  }
+
   function renderActionPlaygroundRequestLogs(panel, container) {
     container.replaceChildren();
     const requestLogs = Array.isArray(
@@ -286,31 +309,20 @@
       ? panel.powerBrowserRequestLogsV350
       : [];
     requestLogs.forEach((log) => {
-      const item = document.createElement("div");
-      item.className =
-        "power-browser-action-log-item-v350 power-browser-action-local-log-v350";
-      const row = document.createElement("div");
-      row.className = "power-browser-action-log-row-v350";
-      row.dataset.level =
-        log.status >= 200 && log.status < 300 ? "info" : "error";
+      const { item, row, chevron } = createActionLogEntry({
+        itemClassName:
+          "power-browser-action-log-item-v350 power-browser-action-local-log-v350",
+        rowTagName: "div",
+        level: log.status >= 200 && log.status < 300 ? "info" : "error",
+        chevron: "›",
+        badge: "request",
+        message: `Playground response (${log.status})`,
+        service: "Local",
+        timestamp: log.createdAt,
+      });
       row.setAttribute("role", "button");
       row.setAttribute("tabindex", "0");
       row.setAttribute("aria-expanded", "false");
-      const chevron = document.createElement("span");
-      chevron.className =
-        "power-browser-action-log-chevron-v350";
-      chevron.textContent = "›";
-      const badge = document.createElement("span");
-      badge.className = "power-browser-action-log-level-v350";
-      badge.textContent = "request";
-      const message = document.createElement("span");
-      message.className = "power-browser-action-log-message-v350";
-      message.textContent = `Playground response (${log.status})`;
-      const service = document.createElement("span");
-      service.className = "power-browser-action-log-service-v350";
-      service.textContent = "Local";
-      const timestamp = document.createElement("time");
-      timestamp.textContent = formatActionLogTimestamp(log.createdAt);
       const details = document.createElement("div");
       details.className =
         "power-browser-action-log-details-v350 power-browser-action-response-v350";
@@ -333,8 +345,7 @@
         event.preventDefault();
         toggle();
       });
-      row.append(chevron, badge, message, service, timestamp);
-      item.append(row, details);
+      item.append(details);
       container.appendChild(item);
     });
     container.hidden = requestLogs.length === 0;
@@ -402,41 +413,26 @@
       list.append(empty);
     }
     results.forEach((log) => {
-      const item = document.createElement("div");
-      item.className = "power-browser-action-log-item-v350";
-      const row = document.createElement("a");
       const level = String(log.level || "unknown").toLowerCase();
-      row.className = "power-browser-action-log-row-v350";
-      row.dataset.level = level;
+      const { item, row } = createActionLogEntry({
+        itemClassName: "power-browser-action-log-item-v350",
+        rowTagName: "a",
+        level,
+        chevron: "↗",
+        badge: level,
+        message:
+          log.message?.summary ||
+          log.action?.name ||
+          log.service ||
+          "No summary",
+        service: String(log.service || ""),
+        timestamp: log.maxTimestamp || log.minTimestamp,
+      });
       row.href = `/app/logs?actionid=${encodeURIComponent(log.action?.id || getCurrentActionId() || "")}`;
       row.setAttribute(
         "aria-label",
         `Open native logs for ${log.action?.name || "this action"}`,
       );
-
-      const chevron = document.createElement("span");
-      chevron.className =
-        "power-browser-action-log-chevron-v350";
-      chevron.textContent = "↗";
-      const badge = document.createElement("span");
-      badge.className = "power-browser-action-log-level-v350";
-      badge.textContent = level;
-      const message = document.createElement("span");
-      message.className = "power-browser-action-log-message-v350";
-      message.textContent =
-        log.message?.summary ||
-        log.action?.name ||
-        log.service ||
-        "No summary";
-      const service = document.createElement("span");
-      service.className = "power-browser-action-log-service-v350";
-      service.textContent = String(log.service || "");
-      const timestamp = document.createElement("time");
-      timestamp.textContent = formatActionLogTimestamp(
-        log.maxTimestamp || log.minTimestamp,
-      );
-      row.append(chevron, badge, message, service, timestamp);
-      item.appendChild(row);
       list.append(item);
     });
     panel.append(toolbar, list);
@@ -512,39 +508,28 @@
     logsPanel.setAttribute("aria-labelledby", logsTab.id);
     logsPanel.hidden = true;
 
-    const selectPlayground = () => {
-      playgroundTab.setAttribute("aria-selected", "true");
-      playgroundTab.dataset.state = "active";
-      playgroundTab.tabIndex = 0;
-      playgroundPanel.hidden = false;
-      playgroundPanel.dataset.state = "active";
-      logsTab.setAttribute("aria-selected", "false");
-      logsTab.dataset.state = "inactive";
-      logsTab.tabIndex = -1;
-      logsPanel.hidden = true;
-      logsPanel.dataset.state = "inactive";
-      updateActionPlaygroundTabIndicator(playgroundTab);
-    };
-    const selectLogs = () => {
-      playgroundTab.setAttribute("aria-selected", "false");
-      playgroundTab.dataset.state = "inactive";
-      playgroundTab.tabIndex = -1;
-      playgroundPanel.hidden = true;
-      playgroundPanel.dataset.state = "inactive";
-      logsTab.setAttribute("aria-selected", "true");
-      logsTab.dataset.state = "active";
-      logsTab.tabIndex = 0;
-      logsPanel.hidden = false;
-      logsPanel.dataset.state = "active";
-      updateActionPlaygroundTabIndicator(logsTab);
-      if (!logsPanel.dataset.logsState) {
+    const selectTab = (logsActive) => {
+      [
+        [playgroundTab, playgroundPanel, !logsActive],
+        [logsTab, logsPanel, logsActive],
+      ].forEach(([tab, tabPanel, active]) => {
+        tab.setAttribute("aria-selected", String(active));
+        tab.dataset.state = active ? "active" : "inactive";
+        tab.tabIndex = active ? 0 : -1;
+        tabPanel.hidden = !active;
+        tabPanel.dataset.state = active ? "active" : "inactive";
+      });
+      updateActionPlaygroundTabIndicator(
+        logsActive ? logsTab : playgroundTab,
+      );
+      if (logsActive && !logsPanel.dataset.logsState) {
         void loadActionPlaygroundLogs(logsPanel);
       }
     };
     logsTab.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      selectLogs();
+      selectTab(true);
     });
     playgroundTab.addEventListener(
       "click",
@@ -552,7 +537,7 @@
         if (logsTab.dataset.state !== "active") return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        selectPlayground();
+        selectTab(false);
       },
       true,
     );
@@ -597,29 +582,17 @@
     }
     document
       .querySelectorAll(
-        "[data-power-browser-action-logs-tab-v350], [data-power-browser-action-logs-panel-v350]",
+        [
+          "[data-power-browser-action-logs-tab-v350]",
+          "[data-power-browser-action-logs-panel-v350]",
+          "[data-power-browser-action-alert-v2]",
+          "[data-power-browser-action-run-request-v2]",
+          "[data-power-browser-action-headers-v2]",
+        ].join(", "),
       )
       .forEach((element) => {
         if (!activeDialog?.contains(element)) {
           element.remove();
-        }
-      });
-    document
-      .querySelectorAll(
-        "[data-power-browser-action-alert-v2]",
-      )
-      .forEach((alert) => {
-        if (!activeDialog?.contains(alert)) {
-          alert.remove();
-        }
-      });
-    document
-      .querySelectorAll(
-        "[data-power-browser-action-run-request-v2]",
-      )
-      .forEach((button) => {
-        if (!activeDialog?.contains(button)) {
-          button.remove();
         }
       });
     document
@@ -631,13 +604,6 @@
           dialog.classList.remove(
             "power-browser-action-playground-dialog-v2",
           );
-        }
-      });
-    document
-      .querySelectorAll("[data-power-browser-action-headers-v2]")
-      .forEach((field) => {
-        if (!activeDialog?.contains(field)) {
-          field.remove();
         }
       });
     document
@@ -980,8 +946,3 @@
     }
   }
 
-  /**
-   * Returns whether the current page is the Next-gen grouped-logs screen.
-   *
-   * @returns {boolean}
-   */

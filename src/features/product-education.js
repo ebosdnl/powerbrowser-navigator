@@ -2,21 +2,84 @@
     "powerBrowserLastSeenVersion";
   let powerBrowserEducationState = null;
 
-  function createPowerBrowserEducationFeature(icon, title, description) {
-    const feature = document.createElement("div");
-    feature.className = "power-browser-education-feature-v2";
-    const marker = document.createElement("span");
-    marker.className = "power-browser-education-icon-v2";
-    marker.textContent = icon;
-    marker.setAttribute("aria-hidden", "true");
-    const copy = document.createElement("div");
-    const heading = document.createElement("strong");
-    heading.textContent = title;
-    const text = document.createElement("span");
-    text.textContent = description;
-    copy.append(heading, text);
-    feature.append(marker, copy);
-    return feature;
+  const POWER_BROWSER_EDUCATION_TAG_TONES = Object.freeze({
+    New: "info",
+    Beta: "warn",
+    Improved: "success",
+  });
+
+  /**
+   * The welcome cards. The command palette description reads the
+   * configured shortcut, so the list is built when the dialog opens.
+   *
+   * @returns {Array<{icon: string, title: string, description: string}>}
+   */
+  function getPowerBrowserWelcomeFeatures() {
+    return [
+      {
+        icon: "keyboard",
+        title: "Command palette",
+        description: `Press ${getCommandPaletteShortcut()} to find destinations and common actions.`,
+      },
+      {
+        icon: "switch",
+        title: "Sandbox switching",
+        description:
+          "Move between applications in the same family; Power Browser will explain when sign-in is required.",
+      },
+      {
+        icon: "sliders",
+        title: "Global and application settings",
+        description:
+          "Keep global defaults and override only the settings that differ for one application.",
+      },
+      {
+        icon: "code",
+        title: "Artifact Explorer",
+        description:
+          "Search runtime entities, inspect relationships, audit structure, and compare local snapshots.",
+      },
+    ];
+  }
+
+  /**
+   * Creates one feature card: an icon tile, the title with an optional tag
+   * and the description, plus a link to the setting when the feature has one.
+   */
+  function createPowerBrowserEducationCard(feature, index, navigator) {
+    const titleId = `power-browser-education-feature-${index}-v2`;
+    return el("article", { className: "power-browser-education-feature-v2" }, [
+      el("span", {
+        className: "power-browser-education-icon-v2",
+        innerHTML: SvgIcons[feature.icon] || "",
+        "aria-hidden": "true",
+      }),
+      el("div", { className: "power-browser-education-feature-copy-v2" }, [
+        el("div", { className: "power-browser-education-feature-title-v2" }, [
+          el("h3", { id: titleId, textContent: feature.title }),
+          feature.tag &&
+            el("span", {
+              className: "power-browser-chip-v2",
+              dataset: {
+                tone: POWER_BROWSER_EDUCATION_TAG_TONES[feature.tag] || "neutral",
+              },
+              textContent: feature.tag,
+            }),
+        ]),
+        el("p", { textContent: feature.description }),
+        feature.settingKey &&
+          el("button", {
+            type: "button",
+            className: "power-browser-link-v2",
+            textContent: "View in settings",
+            "aria-describedby": titleId,
+            onClick: () => {
+              closePowerBrowserEducation();
+              openSettingsAtDefinition(navigator, feature.settingKey);
+            },
+          }),
+      ]),
+    ]);
   }
 
   function ensurePowerBrowserEducation(navigator) {
@@ -24,43 +87,43 @@
       powerBrowserEducationState.navigator = navigator;
       return powerBrowserEducationState;
     }
-    const overlay = document.createElement("div");
-    overlay.className = "power-browser-education-overlay-v2";
-    overlay.setAttribute("aria-hidden", "true");
-    const dialog = document.createElement("section");
-    dialog.className = "power-browser-education-dialog-v2";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-hidden", "true");
-    dialog.setAttribute(
-      "aria-labelledby",
-      "power-browser-education-title-v2",
+    const overlay = el("div", {
+      className: "power-browser-education-overlay-v2",
+      "aria-hidden": "true",
+      onClick: closePowerBrowserEducation,
+    });
+    const dialog = el("section", {
+      className: "power-browser-education-dialog-v2",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-hidden": "true",
+      "aria-labelledby": "power-browser-education-title-v2",
+      "aria-describedby": "power-browser-education-description-v2",
+    });
+    const eyebrow = el("span", { className: "power-browser-education-eyebrow-v2" });
+    const title = el("h2", { id: "power-browser-education-title-v2" });
+    const description = el("p", { id: "power-browser-education-description-v2" });
+    const close = el("button", {
+      type: "button",
+      className: "power-browser-education-close-v2",
+      innerHTML: SvgIcons.close,
+      "aria-label": "Close",
+      onClick: closePowerBrowserEducation,
+    });
+    const body = el("div", { className: "power-browser-education-body-v2" });
+    const footer = el("footer", { className: "power-browser-education-footer-v2" });
+    dialog.append(
+      el("header", { className: "power-browser-education-header-v2" }, [
+        el("div", { className: "power-browser-education-header-row-v2" }, [
+          eyebrow,
+          close,
+        ]),
+        title,
+        description,
+      ]),
+      body,
+      footer,
     );
-    dialog.setAttribute(
-      "aria-describedby",
-      "power-browser-education-description-v2",
-    );
-    const header = document.createElement("header");
-    header.className = "power-browser-education-header-v2";
-    const heading = document.createElement("div");
-    const eyebrow = document.createElement("span");
-    eyebrow.className = "power-browser-education-eyebrow-v2";
-    const title = document.createElement("h2");
-    title.id = "power-browser-education-title-v2";
-    const description = document.createElement("p");
-    description.id = "power-browser-education-description-v2";
-    heading.append(eyebrow, title, description);
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "power-browser-education-close-v2";
-    close.textContent = "×";
-    close.setAttribute("aria-label", "Close");
-    header.append(heading, close);
-    const body = document.createElement("div");
-    body.className = "power-browser-education-body-v2";
-    const footer = document.createElement("footer");
-    footer.className = "power-browser-education-footer-v2";
-    dialog.append(header, body, footer);
     document.body.append(overlay, dialog);
     powerBrowserEducationState = {
       navigator,
@@ -73,93 +136,67 @@
       footer,
       close,
     };
-    overlay.addEventListener("click", closePowerBrowserEducation);
-    close.addEventListener("click", closePowerBrowserEducation);
     return powerBrowserEducationState;
   }
 
   function renderPowerBrowserEducation(mode) {
     const state = powerBrowserEducationState;
-    state.body.replaceChildren();
-    state.footer.replaceChildren();
-    const primary = document.createElement("button");
-    primary.type = "button";
-    primary.className = "power-browser-education-primary-v2";
-    primary.textContent = "Got it";
-    primary.addEventListener("click", closePowerBrowserEducation);
-    const secondary = document.createElement("button");
-    secondary.type = "button";
-    secondary.className = "power-browser-education-secondary-v2";
+    const welcome = mode === "welcome";
+    const version = String(globalThis.GM_info?.script?.version || "");
+    const features = welcome
+      ? getPowerBrowserWelcomeFeatures()
+      : RELEASE_NOTES.features;
+    const changes = welcome ? [] : RELEASE_NOTES.alsoInRelease;
 
-    if (mode === "welcome") {
-      state.eyebrow.textContent = "Welcome";
-      state.title.textContent = "Meet Power Browser";
-      state.description.textContent =
-        "Your navigation and inspection workspace for Betty Blocks applications.";
-      [
-        [
-          "⌘",
-          "Command palette",
-          "Press Ctrl+Shift+U to find destinations and common actions.",
-        ],
-        [
-          "↔",
-          "Sandbox switching",
-          "Move between applications in the same family; Power Browser will explain when sign-in is required.",
-        ],
-        [
-          "◎",
-          "Global and application settings",
-          "Keep global defaults and override only the settings that differ for one application.",
-        ],
-        [
-          "{}",
-          "Artifact Explorer",
-          "Search runtime entities, inspect relationships, audit structure, and compare local snapshots.",
-        ],
-      ].forEach((feature) =>
-        state.body.appendChild(
-          createPowerBrowserEducationFeature(...feature),
-        ),
-      );
-      secondary.textContent = "Open settings";
-      secondary.addEventListener("click", () => {
-        closePowerBrowserEducation();
-        openSettings(state.navigator);
-      });
-    } else {
-      const version = String(
-        globalThis.GM_info?.script?.version || "",
-      );
-      state.eyebrow.textContent = version
+    state.eyebrow.textContent = welcome
+      ? "Welcome"
+      : version
         ? `Updated to ${version}`
         : "Updated";
-      state.title.textContent = "What’s new";
-      state.description.textContent = "";
-      [
-        [
-          "UP",
-          "Action-step updates (BETA)",
-          "Update outdated Next-gen action steps from the step drawer while preserving compatible options, variables and references.",
-        ],
-        [
-          "Aa",
-          "Always-visible function names",
-          "Enable the new Next-gen Actions setting to keep each step's underlying function name visible without hovering.",
-        ],
-      ].forEach((feature) =>
-        state.body.appendChild(
-          createPowerBrowserEducationFeature(...feature),
-        ),
+    state.title.textContent = welcome ? "Meet Power Browser" : "What’s new";
+    state.description.textContent = welcome
+      ? "Your navigation and inspection workspace for Betty Blocks applications."
+      : RELEASE_NOTES.summary;
+    state.body.replaceChildren(
+      ...features.map((feature, index) =>
+        createPowerBrowserEducationCard(feature, index, state.navigator),
+      ),
+    );
+    if (changes.length) {
+      state.body.appendChild(
+        el("section", { className: "power-browser-education-changes-v2" }, [
+          el("h3", { textContent: "Also in this release" }),
+          el(
+            "ul",
+            {},
+            changes.map((change) => el("li", { textContent: change })),
+          ),
+        ]),
       );
-      secondary.textContent = "Open info";
-      secondary.addEventListener("click", () => {
-        closePowerBrowserEducation();
-        settingsState.activeTab = "info";
-        openSettings(state.navigator);
-      });
     }
-    state.footer.append(secondary, primary);
+
+    const secondary = el("button", {
+      type: "button",
+      className: "power-browser-link-v2 power-browser-education-secondary-v2",
+      textContent: welcome ? "Open settings" : "Open info",
+      onClick: () => {
+        closePowerBrowserEducation();
+        if (!welcome) {
+          GM_setValue("powerBrowserSettingsActiveTab", "info");
+          if (settingsState) {
+            settingsState.activeTab = "info";
+          }
+        }
+        openSettings(state.navigator);
+      },
+    });
+    const primary = el("button", {
+      type: "button",
+      className: "power-browser-button-primary-v2 power-browser-education-primary-v2",
+      textContent: "Got it",
+      onClick: closePowerBrowserEducation,
+    });
+    state.footer.replaceChildren(secondary, primary);
   }
 
   function openPowerBrowserEducation(navigator, mode = "welcome") {
@@ -169,20 +206,11 @@
     closeArtifactExplorer();
     closeCommandPalette();
     renderPowerBrowserEducation(mode);
-    const theme = getPowerBrowserTheme();
-    state.dialog.classList.toggle(
-      "power-browser-dark-v2",
-      theme === "dark",
-    );
-    state.dialog.classList.toggle(
-      "power-browser-betty-theme-v2",
-      theme === "betty",
-    );
-    state.overlay.classList.add("open");
-    state.dialog.classList.add("open");
+    applyPowerBrowserThemeClasses(state.dialog);
     openPowerBrowserModal({
       dialog: state.dialog,
       overlay: state.overlay,
+      toggleOpenClass: true,
       close: closePowerBrowserEducation,
       initialFocus: () =>
         state.footer.querySelector(
@@ -196,14 +224,7 @@
   }
 
   function closePowerBrowserEducation() {
-    if (
-      !powerBrowserEducationState?.dialog.classList.contains("open")
-    ) {
-      return;
-    }
-    powerBrowserEducationState.overlay.classList.remove("open");
-    powerBrowserEducationState.dialog.classList.remove("open");
-    closePowerBrowserModal(powerBrowserEducationState.dialog);
+    closePowerBrowserModal(powerBrowserEducationState?.dialog);
   }
 
   function initializePowerBrowserEducation(navigator) {

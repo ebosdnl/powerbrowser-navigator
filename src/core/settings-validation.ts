@@ -21,6 +21,8 @@ export function validateSettingsDefinitions(
   for (const tab of tabs) {
     if (!tab?.id || !tab?.label)
       errors.push("Every settings tab needs an id and label.");
+    if (!tab?.icon || !tab?.description)
+      errors.push(`Settings tab "${tab?.id}" needs an icon and a description.`);
     if (tabIds.has(tab?.id)) errors.push(`Duplicate settings tab "${tab.id}".`);
     tabIds.add(tab?.id);
   }

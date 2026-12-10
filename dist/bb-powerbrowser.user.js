@@ -2,7 +2,7 @@
 // @name         Power Browser Navigator V2
 // @description  Navigation, Quick switcher+, settings, diagnostics, and developer productivity tools for Betty Blocks.
 // @tag          Productivity
-// @version      3.6.7
+// @version      3.6.8
 // @updateURL    https://github.com/ebosdnl/powerbrowser-navigator/releases/latest/download/bb-powerbrowser.user.js
 // @downloadURL  https://github.com/ebosdnl/powerbrowser-navigator/releases/latest/download/bb-powerbrowser.user.js
 // @author       Enrique Bos, Menno Weijling (OG grondlegger), Sven Truschel, Hacker
@@ -75,12 +75,10 @@ var PowerBrowserCore = (() => {
   // src/core/index.ts
   var index_exports = {};
   __export(index_exports, {
-    ARTIFACT_COLLECTIONS: () => ARTIFACT_COLLECTIONS,
-    AUTH_STATES: () => AUTH_STATES,
     QUICK_SWITCHER_RESULT_TYPES: () => QUICK_SWITCHER_RESULT_TYPES,
+    RELEASE_NOTES: () => RELEASE_NOTES,
     auditArtifact: () => auditArtifact,
     buildArtifactSearchEntries: () => buildArtifactSearchEntries,
-    compareVersions: () => compareVersions,
     createApplicationContext: () => createApplicationContext,
     createArtifactSnapshot: () => createArtifactSnapshot,
     createAuthStateMachine: () => createAuthStateMachine,
@@ -88,20 +86,21 @@ var PowerBrowserCore = (() => {
     createFeatureRegistry: () => createFeatureRegistry,
     createLogger: () => createLogger,
     csvCell: () => csvCell,
-    decodeJwtPayload: () => decodeJwtPayload,
     diffArtifactSnapshots: () => diffArtifactSnapshots,
     emptyJsonLeafValues: () => emptyJsonLeafValues,
+    findCurrentNavigatorDestination: () => findCurrentNavigatorDestination,
     getArtifactRelationships: () => getArtifactRelationships,
+    getDockDividerGroups: () => getDockDividerGroups,
     getQuickSwitcherViewCachePolicy: () => getQuickSwitcherViewCachePolicy,
     hasApplicationOverride: () => hasApplicationOverride,
     isAuthenticationError: () => isAuthenticationError,
     isQuickSwitcherResultPreferences: () => isQuickSwitcherResultPreferences,
     isQuickSwitcherViewCacheFresh: () => isQuickSwitcherViewCacheFresh,
     isVersionNewer: () => isVersionNewer,
+    layoutSandboxMenu: () => layoutSandboxMenu,
     normalizeEndpoints: () => normalizeEndpoints,
     normalizeQuickSwitcherResultPreferences: () => normalizeQuickSwitcherResultPreferences,
     normalizeUrlWithoutQuery: () => normalizeUrlWithoutQuery,
-    query: () => query,
     redactDiagnosticValue: () => redactDiagnosticValue,
     removeApplicationOverride: () => removeApplicationOverride,
     removeApplicationProfile: () => removeApplicationProfile,
@@ -109,8 +108,7 @@ var PowerBrowserCore = (() => {
     resolveEffectiveSetting: () => resolveEffectiveSetting,
     searchArtifactEntries: () => searchArtifactEntries,
     selectors: () => selectors,
-    setApplicationOverride: () => setApplicationOverride,
-    validateSettingsDefinitions: () => validateSettingsDefinitions
+    setApplicationOverride: () => setApplicationOverride
   });
 
   // src/core/context.ts
@@ -228,9 +226,6 @@ var PowerBrowserCore = (() => {
       },
       entries() {
         return entries.map((entry) => ({ ...entry }));
-      },
-      clear() {
-        entries.length = 0;
       }
     });
   }
@@ -313,6 +308,77 @@ var PowerBrowserCore = (() => {
     });
   }
 
+  // src/core/navigator-layout.ts
+  function normalizePath(pathname) {
+    return pathname.replace(/\/+$/, "") || "/";
+  }
+  function continues(value, prefix) {
+    return value === prefix || value.startsWith(`${prefix}/`);
+  }
+  function findCurrentNavigatorDestination(candidates, currentHref) {
+    let page;
+    try {
+      page = new URL(currentHref);
+    } catch {
+      return null;
+    }
+    const pagePath = normalizePath(page.pathname);
+    let best = null;
+    for (const candidate of candidates) {
+      let target;
+      try {
+        target = new URL(candidate.href);
+      } catch {
+        continue;
+      }
+      if (target.origin !== page.origin) continue;
+      const targetPath = normalizePath(target.pathname);
+      const pathMatches = targetPath === "/" ? pagePath === "/" : continues(pagePath, targetPath);
+      const hashMatches = !target.hash || continues(page.hash, target.hash);
+      if (!pathMatches || !hashMatches) continue;
+      const score = targetPath.length + target.hash.length;
+      if (!best || score > best.score) best = { id: candidate.id, score };
+    }
+    return best?.id ?? null;
+  }
+  function getDockDividerGroups(groupOrder, items) {
+    return groupOrder.filter(
+      (group) => items.some((item) => item.group === group && item.visible)
+    ).slice(1);
+  }
+  function layoutSandboxMenu(entries, liftToParentLevel) {
+    const roots = [];
+    const lastAtDepth = [];
+    for (const { application, depth } of entries) {
+      const parent = depth > 0 ? lastAtDepth[depth - 1] ?? null : null;
+      const node = { application, parent, children: [] };
+      if (parent) parent.children.push(node);
+      else roots.push(node);
+      lastAtDepth[parent ? depth : 0] = node;
+      lastAtDepth.length = (parent ? depth : 0) + 1;
+    }
+    const rows = [];
+    const emit = (node, depth, connectsTo, liftedToParentLevel) => {
+      const index = rows.length;
+      rows.push({
+        application: node.application,
+        depth,
+        parent: node.parent?.application ?? null,
+        liftedToParentLevel,
+        connectorSpan: connectsTo < 0 ? 0 : index - connectsTo
+      });
+      const lifted = node.children.filter(
+        (child) => liftToParentLevel(child.application)
+      );
+      for (const child of node.children) {
+        if (!lifted.includes(child)) emit(child, depth + 1, index, false);
+      }
+      for (const child of lifted) emit(child, depth, connectsTo, true);
+    };
+    for (const root of roots) emit(root, 0, -1, false);
+    return rows;
+  }
+
   // src/core/selectors.ts
   var selectors = Object.freeze({
     csrfMeta: 'meta[name="csrf-token"]',
@@ -320,14 +386,8 @@ var PowerBrowserCore = (() => {
     actionPlaygroundPublicIcon: '[data-testid="icon_publicaction"]',
     actionPlaygroundTab: '[role="tab"]',
     actionPlaygroundPanel: '[role="tabpanel"]',
-    betty5VariableBrowser: ".variables_browser, .model_browser",
-    settingsDialog: ".power-browser-settings-dialog-v2"
+    betty5VariableBrowser: ".variables_browser, .model_browser"
   });
-  function query(root, selectorName) {
-    const selector = selectors[selectorName];
-    if (!selector) throw new Error(`Unknown selector "${selectorName}".`);
-    return root.querySelector(selector);
-  }
 
   // src/core/domain-utils.ts
   function normalizeEndpoints(endpoints) {
@@ -340,18 +400,6 @@ var PowerBrowserCore = (() => {
     const text2 = value == null ? "" : String(value);
     return `"${text2.replaceAll('"', '""')}"`;
   }
-  function decodeJwtPayload(token, decode = globalThis.atob) {
-    const payload = String(token ?? "").replace(/^Bearer\s+/i, "").split(".")[1];
-    if (!payload) return null;
-    try {
-      const normalized = payload.replaceAll("-", "+").replaceAll("_", "/");
-      const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
-      const parsed = JSON.parse(decode(padded));
-      return parsed && typeof parsed === "object" ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
   function isAuthenticationError(errors) {
     return (Array.isArray(errors) ? errors : [errors]).some((error) => {
       const structured = error && typeof error === "object" ? error : void 0;
@@ -363,81 +411,6 @@ var PowerBrowserCore = (() => {
         message
       );
     });
-  }
-
-  // src/core/settings-validation.ts
-  var VALID_TYPES = /* @__PURE__ */ new Set([
-    "toggle",
-    "shortcut",
-    "theme",
-    "size",
-    "choice",
-    "number",
-    "sortable-list"
-  ]);
-  function validateSettingsDefinitions(tabs, definitions) {
-    const errors = [];
-    const tabIds = /* @__PURE__ */ new Set();
-    const keys = /* @__PURE__ */ new Set();
-    for (const tab of tabs) {
-      if (!tab?.id || !tab?.label)
-        errors.push("Every settings tab needs an id and label.");
-      if (tabIds.has(tab?.id)) errors.push(`Duplicate settings tab "${tab.id}".`);
-      tabIds.add(tab?.id);
-    }
-    for (const definition of definitions) {
-      if (!definition?.key) errors.push("Every setting needs a key.");
-      else if (keys.has(definition.key))
-        errors.push(`Duplicate setting key "${definition.key}".`);
-      keys.add(definition?.key);
-      if (!tabIds.has(definition?.tab)) {
-        errors.push(
-          `Setting "${definition?.key}" references unknown tab "${definition?.tab}".`
-        );
-      }
-      if (!definition?.label || !definition?.description) {
-        errors.push(
-          `Setting "${definition?.key}" needs a label and description.`
-        );
-      }
-      if (!definition?.type || !VALID_TYPES.has(definition.type)) {
-        errors.push(
-          `Setting "${definition?.key}" has unsupported type "${definition?.type}".`
-        );
-      }
-      if (definition?.type === "toggle" && typeof definition.defaultValue !== "boolean") {
-        errors.push(`Toggle "${definition.key}" must have a boolean default.`);
-      }
-      if (definition?.type === "choice") {
-        const options = Array.isArray(definition.options) ? definition.options : [];
-        const values = options.map(
-          (option) => option && typeof option === "object" && "value" in option ? option.value : void 0
-        );
-        if (options.length < 2 || options.some(
-          (option) => !option || typeof option !== "object" || !("value" in option) || !("label" in option) || typeof option.label !== "string" || !option.label
-        ) || !values.includes(definition.defaultValue)) {
-          errors.push(
-            `Choice "${definition.key}" needs labelled options containing its default.`
-          );
-        }
-      }
-      if (definition?.type === "number") {
-        const min = Number(definition.min);
-        const max = Number(definition.max);
-        const defaultValue = Number(definition.defaultValue);
-        if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isInteger(min) || !Number.isInteger(max) || min > max || !Number.isFinite(defaultValue) || !Number.isInteger(defaultValue) || defaultValue < min || defaultValue > max) {
-          errors.push(
-            `Number setting "${definition.key}" needs a default between its min and max.`
-          );
-        }
-      }
-      if (definition?.type === "sortable-list" && (!Array.isArray(definition.defaultValue) || !Array.isArray(definition.items))) {
-        errors.push(
-          `Sortable list "${definition.key}" needs item and default-value arrays.`
-        );
-      }
-    }
-    return errors;
   }
 
   // src/core/artifact-insights.ts
@@ -554,8 +527,8 @@ var PowerBrowserCore = (() => {
       }) || left.kind.localeCompare(right.kind)
     );
   }
-  function searchArtifactEntries(entries, query2, limit = 100) {
-    const normalized = query2.trim().toLowerCase();
+  function searchArtifactEntries(entries, query, limit = 100) {
+    const normalized = query.trim().toLowerCase();
     if (!normalized) return entries.slice(0, limit);
     const terms = normalized.split(/\s+/).filter(Boolean);
     return entries.filter((entry) => terms.every((term) => entry.searchText.includes(term))).map((entry) => {
@@ -846,6 +819,28 @@ var PowerBrowserCore = (() => {
     return nextProfiles;
   }
 
+  // src/core/release-notes.ts
+  var RELEASE_NOTES = {
+    summary: "Two additions for Next-gen actions.",
+    features: [
+      {
+        title: "Action-step updates",
+        description: "Update outdated Next-gen action steps from the step drawer while preserving compatible options, variables and references.",
+        tag: "Beta",
+        icon: "arrowUp",
+        settingKey: "nextgenDuplicateActionStep"
+      },
+      {
+        title: "Always-visible function names",
+        description: "Keep each step's underlying function name visible on the canvas without hovering.",
+        tag: "New",
+        icon: "eye",
+        settingKey: "nextgenAlwaysShowActionName"
+      }
+    ],
+    alsoInRelease: []
+  };
+
   // src/core/version.ts
   function parseVersion(version) {
     const normalized = String(version || "").trim().replace(/^v/i, "").split("+", 1)[0];
@@ -1010,7 +1005,7 @@ var PowerBrowserCore = (() => {
 })();
 globalThis.PowerBrowserCore = PowerBrowserCore;
 
-GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px !important;\n      width: min(900px, calc(100vw - 48px)) !important;\n      max-width: min(900px, calc(100vw - 48px)) !important;\n      height: min(880px, calc(100vh - 88px)) !important;\n      min-height: min(720px, calc(100vh - 88px)) !important;\n      max-height: calc(100vh - 88px) !important;\n      grid-template-rows: auto minmax(0, 1fr) auto auto !important;\n      overflow: hidden !important;\n      transform: translateX(-50%) !important;\n    }\n\n    .power-browser-action-playground-dialog-v2\n      > .box-border.overflow-auto {\n      min-height: 0 !important;\n      overflow-x: hidden !important;\n      overflow-y: auto !important;\n      padding-right: 6px;\n    }\n\n    .power-browser-action-playground-dialog-v2\n      > .flex.flex-row.justify-between.gap-2 {\n      position: relative;\n      z-index: 1;\n      flex-shrink: 0;\n      background: white;\n    }\n\n    .power-browser-action-playground-dialog-v2\n      [data-power-browser-action-headers-v2] {\n      padding-bottom: 4px;\n    }\n\n    .power-browser-action-playground-dialog-v2\n      [data-power-browser-action-headers-v2]\n      textarea {\n      min-height: 112px;\n    }\n\n    .power-browser-action-playground-dialog-v2\n      textarea[data-power-browser-action-variables-v2] {\n      max-height: calc(12em + 16px) !important;\n    }\n\n    .power-browser-action-alert-v2 {\n      display: none;\n      margin: 4px 0 12px;\n      padding: 10px 12px;\n      color: #991b1b;\n      background: #fef2f2;\n      border: 1px solid #fecaca;\n      border-radius: 6px;\n      font: 500 12px/1.4 Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n    }\n\n    .power-browser-action-alert-v2.open {\n      display: block;\n    }\n\n    .power-browser-action-logs-panel-v350 {\n      min-height: 260px;\n      padding: 12px 2px 4px;\n      color: #343844;\n      font: 13px/1.4 Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n    }\n\n    .power-browser-action-logs-toolbar-v350,\n    .power-browser-action-logs-toolbar-v350 > div {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 8px;\n    }\n\n    .power-browser-action-logs-toolbar-v350 button {\n      padding: 6px 9px;\n      border: 1px solid #d1d5db;\n      border-radius: 5px;\n      background: #fff;\n      cursor: pointer;\n    }\n\n    .power-browser-action-logs-toolbar-v350 button:disabled {\n      opacity: 0.45;\n      cursor: not-allowed;\n    }\n\n    .power-browser-action-logs-list-v350 {\n      margin-top: 12px;\n      overflow: hidden;\n      border: 1px solid #e5e7eb;\n      border-radius: 6px;\n    }\n\n    .power-browser-action-log-row-v350 {\n      display: grid;\n      grid-template-columns: 16px 70px minmax(0, 1fr) 120px auto;\n      align-items: center;\n      gap: 12px;\n      padding: 9px 10px;\n      border-bottom: 1px solid #e5e7eb;\n      border-left: 4px solid #6b7280;\n      color: inherit;\n      cursor: pointer;\n      text-decoration: none;\n    }\n\n    .power-browser-action-log-item-v350:last-child\n      .power-browser-action-log-row-v350 {\n      border-bottom: 0;\n    }\n\n    .power-browser-action-log-row-v350:focus-visible {\n      outline: 2px solid #f97316;\n      outline-offset: -2px;\n    }\n\n    .power-browser-action-log-chevron-v350 {\n      color: #6b7280;\n      font-size: 18px;\n      line-height: 1;\n      text-align: center;\n    }\n\n    .power-browser-action-log-row-v350[data-level=\"error\"] {\n      border-left-color: #b91c1c;\n      background: #fff7f7;\n    }\n\n    .power-browser-action-log-row-v350[data-level=\"warning\"],\n    .power-browser-action-log-row-v350[data-level=\"warn\"] {\n      border-left-color: #b45309;\n    }\n\n    .power-browser-action-log-row-v350[data-level=\"info\"] {\n      border-left-color: #15803d;\n    }\n\n    .power-browser-action-log-level-v350 {\n      padding: 3px 6px;\n      border-radius: 4px;\n      background: #f3f4f6;\n      font-size: 11px;\n      text-align: center;\n      text-transform: capitalize;\n    }\n\n    .power-browser-action-log-message-v350 {\n      min-width: 0;\n      overflow: hidden;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n\n    .power-browser-action-log-service-v350,\n    .power-browser-action-log-row-v350 time {\n      color: #6b7280;\n      font-size: 11px;\n      white-space: nowrap;\n    }\n\n    .power-browser-action-logs-empty-v350 {\n      padding: 30px;\n      color: #6b7280;\n      text-align: center;\n    }\n\n    .power-browser-action-log-details-v350 {\n      padding: 10px 12px 14px 28px;\n      color: #4b5563;\n      background: #fafafa;\n      border-bottom: 1px solid #e5e7eb;\n    }\n\n    .power-browser-action-local-log-v350\n      .power-browser-action-log-row-v350 {\n      border-left-color: #ea580c;\n      background: #fff7ed;\n    }\n\n    .power-browser-action-response-v350 > strong {\n      display: block;\n      margin-bottom: 7px;\n      color: #374151;\n    }\n\n    .power-browser-action-response-v350 > pre {\n      max-height: 360px;\n      margin: 0;\n      padding: 10px;\n      overflow: auto;\n      color: #e5e7eb;\n      background: #1f2937;\n      border-radius: 5px;\n      font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;\n      white-space: pre-wrap;\n      word-break: break-word;\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b {\n      position: fixed;\n      margin: 0;\n      top: 0;\n      left: 50%;\n      transform: translateX(-50%);\n      text-align: center;\n      padding: 6px 2px 2px;\n      width: 30%;\n      min-width: 250px;\n      z-index: 2147483647;\n      background: transparent !important;\n      box-shadow: none !important;\n      font-family: Arial, sans-serif;\n    }\n\n    .power-browser-navigation-handle-v2 {\n      position: absolute;\n      top: 44px;\n      left: 50%;\n      display: none;\n      box-sizing: border-box;\n      width: 48px;\n      height: 20px;\n      align-items: center;\n      justify-content: center;\n      padding: 0 14px 3px;\n      color: #555a68;\n      background: rgba(255, 255, 255, 0.96);\n      border: 1px solid rgba(31, 35, 48, 0.16);\n      border-top: 0;\n      border-radius: 0 0 12px 12px;\n      box-shadow: 0 3px 7px rgba(0, 0, 0, 0.1);\n      transform: translateX(-50%);\n      cursor: pointer;\n    }\n\n    .power-browser-navigation-handle-v2 svg {\n      width: 13px;\n      height: 13px;\n      fill: currentColor;\n      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);\n    }\n\n    .power-browser-navigation-handle-v2:focus-visible {\n      outline: 2px solid #e9004c;\n      outline-offset: 2px;\n    }\n\n    .power-browser-navigation-auto-hide-v2 {\n      box-sizing: border-box;\n      width: 48px;\n      min-width: 48px;\n      height: 64px;\n      padding: 0;\n      transform: translate(-50%, -44px);\n      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);\n      will-change: transform;\n    }\n\n    .power-browser-navigation-auto-hide-v2.power-browser-navigation-open-v2 {\n      transform: translate(-50%, 0);\n    }\n\n    .power-browser-navigation-auto-hide-v2\n      .power-browser-navigation-handle-v2 {\n      display: inline-flex;\n    }\n\n    .power-browser-navigation-auto-hide-v2\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {\n      top: 6px;\n    }\n\n    .power-browser-navigation-auto-hide-v2.power-browser-navigation-open-v2\n      .power-browser-navigation-handle-v2\n      svg {\n      transform: rotate(180deg);\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {\n      position: absolute;\n      top: 50%;\n      left: 50%;\n      transform: translateX(-50%);\n      display: flex !important;\n      flex-direction: row;\n      align-items: stretch;\n      padding: 0;\n      opacity: 1;\n      white-space: nowrap;\n      background: white;\n      border-radius: 5px;\n      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > a,\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > button,\n    .power-browser-state-toggle-v2 {\n      box-sizing: border-box;\n      display: inline-flex;\n      align-items: center;\n      gap: 5px;\n      min-height: 38px;\n      padding: 10px 20px;\n      border: 0;\n      border-radius: 0;\n      color: black;\n      background: white;\n      font: 14px Arial, sans-serif;\n      text-decoration: none;\n      cursor: pointer;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > a:hover,\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > button:hover,\n    .power-browser-state-toggle-v2:hover {\n      background: #f0f0f0;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > :first-child {\n      border-radius: 5px 0 0 5px;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > :last-child {\n      border-radius: 0 5px 5px 0;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 svg {\n      width: 16px;\n      height: 16px;\n      flex: 0 0 16px;\n      margin-bottom: 2px;\n      vertical-align: middle;\n      fill: currentColor;\n    }\n\n    .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f {\n      color: #777 !important;\n      background-color: rgb(220, 220, 220) !important;\n      cursor: not-allowed !important;\n      pointer-events: none;\n    }\n\n    #buttonCopyBearer.button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f {\n      pointer-events: auto;\n    }\n\n    .power-browser-hidden-v2 {\n      display: none !important;\n    }\n\n    .power-browser-state-switcher-v2 {\n      position: relative;\n      display: inline-flex;\n    }\n\n    .power-browser-state-status-v2 {\n      position: absolute;\n      top: calc(100% + 8px);\n      right: 0;\n      display: none;\n      flex-direction: column;\n      gap: 7px;\n      width: min(320px, calc(100vw - 24px));\n      padding: 12px;\n      color: #343844;\n      background: #fff;\n      border: 1px solid #d9dbe2;\n      border-radius: 8px;\n      box-shadow: 0 12px 30px rgba(20, 24, 35, 0.2);\n      font: 12px/1.45 Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      text-align: left;\n      white-space: normal;\n      z-index: 3;\n    }\n\n    .power-browser-state-status-v2::before {\n      position: absolute;\n      right: 0;\n      bottom: 100%;\n      width: 100%;\n      height: 8px;\n      content: \"\";\n    }\n\n    .power-browser-state-switcher-v2:not([data-status=\"ready\"]):hover\n      .power-browser-state-status-v2,\n    .power-browser-state-switcher-v2:not([data-status=\"ready\"]):focus-within\n      .power-browser-state-status-v2 {\n      display: flex;\n    }\n\n    .power-browser-state-status-v2 strong {\n      color: #252936;\n      font-size: 13px;\n    }\n\n    .power-browser-state-status-actions-v2 {\n      display: flex;\n      gap: 7px;\n    }\n\n    .power-browser-state-status-actions-v2 button {\n      padding: 6px 9px;\n      color: #343844;\n      background: #fff;\n      border: 1px solid #cfd2da;\n      border-radius: 5px;\n      font: 600 11px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      cursor: pointer;\n    }\n\n    .power-browser-state-status-actions-v2 button:hover {\n      color: #e9004c;\n      border-color: #e9004c;\n    }\n\n    .power-browser-state-status-actions-v2 button:disabled {\n      color: #8c909b;\n      background: #f0f1f3;\n      border-color: #dddfe4;\n      cursor: wait;\n    }\n\n    .power-browser-state-toggle-v2 {\n      max-width: 210px;\n    }\n\n    .power-browser-state-toggle-label-v2 {\n      overflow: hidden;\n      text-overflow: ellipsis;\n    }\n\n    .power-browser-state-menu-v2 {\n      position: absolute;\n      top: calc(100% + 5px);\n      left: 0;\n      display: none;\n      min-width: 240px;\n      padding: 5px;\n      background: white;\n      border: 1px solid #ddd;\n      border-radius: 5px;\n      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);\n      z-index: 1;\n    }\n\n    .power-browser-state-group-v2 {\n      padding: 8px 9px 4px;\n      color: #777d8c;\n      font-size: 10px;\n      font-weight: 700;\n      text-transform: uppercase;\n    }\n\n    .power-browser-environment-badge-v2 {\n      align-self: center;\n      margin: 0 7px;\n      padding: 3px 6px;\n      color: #fff;\n      background: #596070;\n      border-radius: 999px;\n      font: 700 9px/1 Arial, sans-serif;\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b[data-environment=\"production\"]\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {\n      box-shadow: 0 0 0 2px #d14343, 0 4px 12px rgba(209, 67, 67, 0.25);\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b[data-environment=\"production\"]\n      .power-browser-environment-badge-v2 {\n      background: #c83232;\n    }\n\n    .power-browser-state-switcher-v2.open .power-browser-state-menu-v2 {\n      display: flex;\n      flex-direction: column;\n    }\n\n    .power-browser-state-option-v2 {\n      display: flex;\n      align-items: center;\n      width: 100%;\n      padding: 9px 12px;\n      padding-left: calc(12px + var(--power-browser-depth, 0) * 16px);\n      border: 0;\n      border-radius: 3px;\n      color: #222;\n      background: white;\n      font: 14px Arial, sans-serif;\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-state-option-v2:hover {\n      background: #f0f0f0;\n    }\n\n    .power-browser-state-option-v2.current {\n      color: #e9004c;\n      font-weight: 600;\n      cursor: default;\n    }\n\n    .power-browser-state-option-v2.no-access {\n      color: #888;\n      background: #e7e7e7;\n      cursor: not-allowed;\n      opacity: 0.7;\n    }\n\n    .power-browser-state-option-v2.no-access:hover {\n      background: #e7e7e7;\n    }\n\n    .power-browser-state-option-v2 small {\n      margin-left: auto;\n      padding-left: 12px;\n      color: #777;\n      font-size: 11px;\n    }\n\n    .power-browser-bearer-copied-v2 {\n      background: rgba(202, 240, 181, 0.95) !important;\n    }\n\n    .power-browser-bearer-error-v2 {\n      background: rgba(255, 190, 190, 0.95) !important;\n    }\n\n    .power-browser-model-search-overlay-v2 {\n      position: fixed;\n      inset: 0;\n      display: none;\n      background: rgba(20, 24, 35, 0.45);\n      backdrop-filter: blur(2px);\n      z-index: 2147483646;\n    }\n\n    .power-browser-model-search-overlay-v2.open {\n      display: block;\n    }\n\n    :root[data-power-browser-native-search-proxy=\"true\"] #searchbox,\n    #searchbox[data-power-browser-quick-switcher-proxy=\"true\"] {\n      display: none !important;\n    }\n\n    .power-browser-model-search-dialog-v2 {\n      position: fixed;\n      top: clamp(55px, 10vh, 120px);\n      left: 50%;\n      display: none;\n      width: min(720px, calc(100vw - 32px));\n      max-height: min(720px, 80vh);\n      overflow: hidden;\n      transform: translateX(-50%);\n      color: #262a3a;\n      background: #fff;\n      border: 1px solid rgba(233, 0, 76, 0.2);\n      border-radius: 14px;\n      box-shadow: 0 28px 80px rgba(20, 24, 35, 0.28);\n      font-family: Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      z-index: 2147483647;\n    }\n\n    .power-browser-model-search-dialog-v2.open {\n      display: flex;\n      flex-direction: column;\n    }\n\n    .power-browser-model-search-header-v2 {\n      display: flex;\n      align-items: center;\n      gap: 12px;\n      padding: 16px 18px;\n      border-bottom: 1px solid #e6e7eb;\n    }\n\n    .power-browser-model-search-header-v2 svg {\n      width: 20px;\n      height: 20px;\n      fill: #e9004c;\n    }\n\n    .power-browser-model-search-input-v2 {\n      flex: 1;\n      min-width: 0;\n      padding: 0;\n      border: 0;\n      outline: 0;\n      color: #262a3a;\n      background: transparent;\n      font: 500 17px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n    }\n\n    .power-browser-model-search-shortcut-v2,\n    .power-browser-model-search-count-v2 {\n      color: #777d8c;\n      font-size: 12px;\n      white-space: nowrap;\n    }\n\n    .power-browser-model-search-results-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 4px;\n      min-width: 0;\n      margin: 0;\n      padding: 8px;\n      overflow-x: hidden;\n      overflow-y: auto;\n      overscroll-behavior: contain;\n      list-style: none;\n    }\n\n    .power-browser-model-search-result-row-v2 {\n      display: grid;\n      grid-template-columns: minmax(0, 1fr) auto;\n      align-items: stretch;\n      gap: 4px;\n      min-width: 0;\n    }\n\n    .power-browser-model-search-result-v2 {\n      box-sizing: border-box;\n      display: grid;\n      grid-template-columns: auto minmax(0, 1fr) auto;\n      align-items: center;\n      gap: 12px;\n      min-width: 0;\n      width: 100%;\n      padding: 11px 12px;\n      border: 0;\n      border-radius: 8px;\n      color: #262a3a;\n      background: transparent;\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-model-search-result-v2:hover,\n    .power-browser-model-search-result-v2.active {\n      background: #fff0f5;\n    }\n\n    .power-browser-model-search-chip-v2 {\n      min-width: 58px;\n      padding: 4px 7px;\n      border-radius: 999px;\n      color: #6b2541;\n      background: #ffdbe8;\n      font-size: 10px;\n      font-weight: 700;\n      text-align: center;\n      text-transform: uppercase;\n    }\n\n    .power-browser-model-search-chip-v2.property {\n      color: #24546c;\n      background: #dceff8;\n    }\n\n    .power-browser-model-search-chip-v2.relation {\n      color: #614e13;\n      background: #fff0b8;\n    }\n\n    .power-browser-model-search-chip-v2.navigation {\n      color: #3d4050;\n      background: #e7e9ef;\n    }\n\n    .power-browser-model-search-chip-v2.page {\n      color: #31543a;\n      background: #dff2e3;\n    }\n\n    .power-browser-model-search-chip-v2.action {\n      color: #58398a;\n      background: #eadffd;\n    }\n\n    .power-browser-model-search-chip-v2.view {\n      color: #6b4521;\n      background: #f8e6ce;\n    }\n\n    .power-browser-model-search-copy-v2 {\n      min-width: 0;\n    }\n\n    .power-browser-model-search-title-v2 {\n      display: block;\n      overflow: hidden;\n      color: #262a3a;\n      font-size: 14px;\n      font-weight: 650;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n\n    .power-browser-model-search-meta-v2 {\n      display: block;\n      margin-top: 3px;\n      overflow: hidden;\n      color: #777d8c;\n      font-size: 11px;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n\n    .power-browser-model-search-open-v2 {\n      box-sizing: border-box;\n      padding: 5px 8px;\n      border: 1px solid #d9dbe2;\n      border-radius: 6px;\n      color: #4e5360;\n      background: #fff;\n      font-size: 11px;\n      white-space: nowrap;\n      cursor: pointer;\n      appearance: none;\n    }\n\n    .power-browser-model-search-open-v2:hover,\n    .power-browser-model-search-open-v2:focus-visible {\n      border-color: #e9004c;\n      color: #e9004c;\n      outline: none;\n    }\n\n    .power-browser-model-search-backoffice-v2 {\n      box-sizing: border-box;\n      display: inline-flex;\n      align-items: center;\n      justify-content: center;\n      min-width: 42px;\n      width: 42px;\n      padding: 0;\n      border: 1px solid transparent;\n      border-radius: 8px;\n      color: #000;\n      background: transparent;\n      cursor: pointer;\n    }\n\n    .power-browser-model-search-backoffice-v2:hover,\n    .power-browser-model-search-backoffice-v2:focus-visible {\n      color: #e9004c;\n      background: #fff0f5;\n      border-color: #ffd0df;\n      outline: none;\n    }\n\n    .power-browser-model-search-backoffice-v2 svg {\n      width: 18px;\n      height: 18px;\n      fill: currentColor;\n    }\n\n    .power-browser-model-search-empty-v2 {\n      padding: 32px 20px;\n      color: #777d8c;\n      font-size: 13px;\n      text-align: center;\n    }\n\n    .power-browser-model-search-footer-v2 {\n      display: flex;\n      justify-content: space-between;\n      gap: 12px;\n      padding: 9px 16px;\n      color: #777d8c;\n      background: #f7f7f9;\n      border-top: 1px solid #e6e7eb;\n      font-size: 11px;\n    }\n\n    .power-browser-artifact-overlay-v2 {\n      position: fixed;\n      inset: 0;\n      display: none;\n      background: rgba(19, 23, 34, 0.5);\n      backdrop-filter: blur(4px);\n      z-index: 2147483646;\n    }\n\n    .power-browser-artifact-overlay-v2.open {\n      display: block;\n    }\n\n    .power-browser-artifact-dialog-v2 {\n      position: fixed;\n      top: 50%;\n      left: 50%;\n      display: none;\n      width: min(1120px, calc(100vw - 32px));\n      height: min(800px, calc(100vh - 32px));\n      overflow: hidden;\n      transform: translate(-50%, -50%);\n      color: #282c3a;\n      background: #f7f7f9;\n      border: 1px solid rgba(233, 0, 76, 0.2);\n      border-radius: 16px;\n      box-shadow: 0 32px 100px rgba(15, 18, 28, 0.34);\n      font-family: Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      z-index: 2147483647;\n    }\n\n    .power-browser-artifact-dialog-v2.open {\n      display: grid;\n      grid-template-rows: auto auto minmax(0, 1fr);\n    }\n\n    .power-browser-artifact-header-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 16px;\n      padding: 17px 20px;\n      color: #fff;\n      background: #262a3a;\n    }\n\n    .power-browser-artifact-header-v2 strong,\n    .power-browser-artifact-header-v2 span {\n      display: block;\n    }\n\n    .power-browser-artifact-header-v2 strong {\n      font-size: 17px;\n    }\n\n    .power-browser-artifact-header-v2 span {\n      margin-top: 3px;\n      color: #adb2c1;\n      font-size: 10px;\n    }\n\n    .power-browser-artifact-close-v2 {\n      width: 32px;\n      height: 32px;\n      color: #d9dce5;\n      background: rgba(255, 255, 255, 0.08);\n      border: 0;\n      border-radius: 7px;\n      font-size: 21px;\n      cursor: pointer;\n    }\n\n    .power-browser-artifact-tabs-v2 {\n      display: flex;\n      gap: 4px;\n      padding: 8px 14px;\n      background: #fff;\n      border-bottom: 1px solid #e2e4e9;\n    }\n\n    .power-browser-artifact-tabs-v2 button {\n      padding: 8px 11px;\n      color: #5c6270;\n      background: transparent;\n      border: 0;\n      border-radius: 7px;\n      font-size: 11px;\n      font-weight: 650;\n      cursor: pointer;\n    }\n\n    .power-browser-artifact-tabs-v2 button:hover,\n    .power-browser-artifact-tabs-v2 button.active {\n      color: #8d1238;\n      background: #fff0f5;\n    }\n\n    .power-browser-artifact-body-v2 {\n      min-height: 0;\n      padding: 16px;\n      overflow: auto;\n    }\n\n    .power-browser-artifact-split-v2 {\n      display: grid;\n      grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.2fr);\n      gap: 14px;\n      height: 100%;\n      min-height: 0;\n    }\n\n    .power-browser-artifact-browser-v2,\n    .power-browser-artifact-details-v2 {\n      min-height: 0;\n      overflow: hidden;\n      background: #fff;\n      border: 1px solid #e1e3e8;\n      border-radius: 10px;\n    }\n\n    .power-browser-artifact-browser-v2 {\n      display: grid;\n      grid-template-rows: auto minmax(0, 1fr);\n    }\n\n    .power-browser-artifact-details-v2 {\n      padding: 14px;\n      overflow: auto;\n    }\n\n    .power-browser-artifact-search-v2 {\n      box-sizing: border-box;\n      width: calc(100% - 20px);\n      margin: 10px;\n      padding: 9px 11px;\n      color: #303442;\n      background: #f8f8fa;\n      border: 1px solid #d8dae1;\n      border-radius: 7px;\n      outline: none;\n      font-size: 11px;\n    }\n\n    .power-browser-artifact-search-v2:focus {\n      background: #fff;\n      border-color: #e9004c;\n      box-shadow: 0 0 0 3px rgba(233, 0, 76, 0.1);\n    }\n\n    .power-browser-artifact-results-v2 {\n      display: flex;\n      min-height: 0;\n      flex-direction: column;\n      gap: 3px;\n      padding: 0 7px 8px;\n      overflow: auto;\n    }\n\n    .power-browser-artifact-entry-v2 {\n      display: grid;\n      grid-template-columns: auto minmax(0, 1fr);\n      align-items: center;\n      gap: 9px;\n      width: 100%;\n      padding: 9px 10px;\n      color: #303442;\n      background: transparent;\n      border: 0;\n      border-radius: 7px;\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-artifact-entry-v2:hover,\n    .power-browser-artifact-entry-v2.active {\n      background: #fff0f5;\n    }\n\n    .power-browser-artifact-entry-v2 strong,\n    .power-browser-artifact-entry-v2 small {\n      display: block;\n      overflow: hidden;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n\n    .power-browser-artifact-entry-v2 strong {\n      font-size: 11px;\n    }\n\n    .power-browser-artifact-entry-v2 small {\n      margin-top: 3px;\n      color: #858a97;\n      font-size: 9px;\n    }\n\n    .power-browser-artifact-kind-v2 {\n      padding: 3px 6px;\n      color: #603047;\n      background: #ffe0eb;\n      border-radius: 999px;\n      font-size: 8px;\n      font-weight: 750;\n      text-transform: uppercase;\n    }\n\n    .power-browser-artifact-detail-heading-v2,\n    .power-browser-artifact-section-header-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 12px;\n      margin-bottom: 12px;\n    }\n\n    .power-browser-artifact-detail-heading-v2 h3 {\n      margin: 0;\n      font-size: 15px;\n    }\n\n    .power-browser-artifact-detail-heading-v2 span,\n    .power-browser-artifact-section-header-v2 span,\n    .power-browser-artifact-snapshot-v2 span {\n      display: block;\n      margin-top: 4px;\n      color: #7c818e;\n      font-size: 9px;\n    }\n\n    .power-browser-artifact-detail-heading-v2 > div:last-child,\n    .power-browser-artifact-snapshot-v2 > div:last-child {\n      display: flex;\n      gap: 6px;\n    }\n\n    .power-browser-artifact-action-v2,\n    .power-browser-artifact-primary-v2 {\n      padding: 7px 9px;\n      color: #4e5360;\n      background: #fff;\n      border: 1px solid #d7d9df;\n      border-radius: 6px;\n      font-size: 9px;\n      font-weight: 700;\n      cursor: pointer;\n    }\n\n    .power-browser-artifact-primary-v2 {\n      color: #fff;\n      background: #e9004c;\n      border-color: #e9004c;\n    }\n\n    .power-browser-artifact-action-v2.danger {\n      color: #a12840;\n      border-color: #efbdc7;\n    }\n\n    .power-browser-artifact-action-v2:disabled {\n      opacity: 0.45;\n      cursor: not-allowed;\n    }\n\n    .power-browser-artifact-code-v2 {\n      box-sizing: border-box;\n      max-height: 55vh;\n      margin: 0;\n      padding: 13px;\n      overflow: auto;\n      color: #e8e9ee;\n      background: #20232e;\n      border-radius: 8px;\n      font: 10px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;\n      white-space: pre-wrap;\n      overflow-wrap: anywhere;\n    }\n\n    .power-browser-artifact-code-secondary-v2 {\n      max-height: 220px;\n      margin-top: 10px;\n      color: #424755;\n      background: #f2f3f6;\n    }\n\n    .power-browser-artifact-empty-v2 {\n      padding: 30px 18px;\n      color: #7c818e;\n      font-size: 11px;\n      text-align: center;\n    }\n\n    .power-browser-artifact-relationship-list-v2,\n    .power-browser-artifact-health-list-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 5px;\n    }\n\n    .power-browser-artifact-relationship-list-v2\n      .power-browser-artifact-entry-v2 {\n      grid-template-columns: 150px auto minmax(0, 1fr);\n      background: #fff;\n      border: 1px solid #e1e3e8;\n    }\n\n    .power-browser-artifact-relationship-direction-v2 {\n      color: #6b7080;\n      font-size: 9px;\n    }\n\n    .power-browser-artifact-health-summary-v2 {\n      display: flex;\n      gap: 7px;\n      margin-bottom: 12px;\n    }\n\n    .power-browser-artifact-health-summary-v2 span {\n      padding: 5px 8px;\n      color: #4e5360;\n      background: #fff;\n      border: 1px solid #dfe1e7;\n      border-radius: 999px;\n      font-size: 9px;\n      font-weight: 700;\n      text-transform: uppercase;\n    }\n\n    .power-browser-artifact-health-summary-v2\n      span[data-severity=\"error\"] {\n      color: #a12840;\n      background: #fff0f2;\n      border-color: #efbdc7;\n    }\n\n    .power-browser-artifact-health-summary-v2\n      span[data-severity=\"warning\"] {\n      color: #76510a;\n      background: #fff8dd;\n      border-color: #edda94;\n    }\n\n    .power-browser-artifact-health-item-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 3px;\n      padding: 10px 12px;\n      color: #343844;\n      background: #fff;\n      border: 1px solid #e0e2e7;\n      border-left: 3px solid #9ca1ad;\n      border-radius: 7px;\n      text-align: left;\n    }\n\n    .power-browser-artifact-health-item-v2:not(:disabled) {\n      cursor: pointer;\n    }\n\n    .power-browser-artifact-health-item-v2[data-severity=\"error\"] {\n      border-left-color: #c8324f;\n    }\n\n    .power-browser-artifact-health-item-v2[data-severity=\"warning\"] {\n      border-left-color: #d19416;\n    }\n\n    .power-browser-artifact-health-item-v2 span {\n      color: #858a97;\n      font-size: 8px;\n      text-transform: uppercase;\n    }\n\n    .power-browser-artifact-health-item-v2 strong {\n      font-size: 10px;\n    }\n\n    .power-browser-artifact-snapshot-layout-v2 {\n      display: grid;\n      grid-template-columns: minmax(280px, 0.7fr) minmax(0, 1.3fr);\n      gap: 14px;\n      min-height: 0;\n    }\n\n    .power-browser-artifact-snapshot-list-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 6px;\n    }\n\n    .power-browser-artifact-snapshot-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 10px;\n      padding: 11px;\n      background: #fff;\n      border: 1px solid #e0e2e7;\n      border-radius: 8px;\n    }\n\n    .power-browser-artifact-snapshot-v2 strong {\n      font-size: 10px;\n    }\n\n    .power-browser-artifact-snapshot-diff-v2 {\n      min-width: 0;\n    }\n\n    .power-browser-artifact-snapshot-diff-v2 h3 {\n      margin: 0 0 10px;\n      font-size: 13px;\n    }\n\n    .power-browser-artifact-diff-group-v2 {\n      margin-bottom: 8px;\n      padding: 10px;\n      background: #fff;\n      border: 1px solid #e0e2e7;\n      border-radius: 8px;\n    }\n\n    .power-browser-artifact-diff-group-v2 strong {\n      font-size: 10px;\n      text-transform: capitalize;\n    }\n\n    .power-browser-artifact-diff-group-v2 ul {\n      margin: 7px 0 0;\n      padding: 0;\n      list-style: none;\n    }\n\n    .power-browser-artifact-diff-group-v2 li {\n      padding: 2px 0;\n      color: #505563;\n      font: 9px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;\n      overflow-wrap: anywhere;\n    }\n\n    .power-browser-artifact-diff-group-v2 li[data-change=\"+\"] {\n      color: #197044;\n    }\n\n    .power-browser-artifact-diff-group-v2 li[data-change=\"−\"] {\n      color: #a12840;\n    }\n\n    @media (max-width: 760px) {\n      .power-browser-artifact-split-v2,\n      .power-browser-artifact-snapshot-layout-v2 {\n        grid-template-columns: 1fr;\n        height: auto;\n      }\n\n      .power-browser-artifact-browser-v2 {\n        min-height: 300px;\n      }\n\n      .power-browser-artifact-tabs-v2 {\n        overflow-x: auto;\n      }\n    }\n\n    .power-browser-settings-overlay-v2 {\n      position: fixed;\n      inset: 0;\n      display: none;\n      background: rgba(19, 23, 34, 0.48);\n      backdrop-filter: blur(4px);\n      z-index: 2147483646;\n    }\n\n    .power-browser-settings-overlay-v2.open {\n      display: block;\n    }\n\n    .power-browser-settings-dialog-v2 {\n      --power-browser-settings-flash-rgb: 233, 0, 76;\n      --pb-settings-font-micro: 9px;\n      --pb-settings-font-small: 11px;\n      --pb-settings-font-body: 13px;\n      --pb-settings-font-input: 12px;\n      --pb-settings-font-title: 20px;\n      --pb-settings-font-large: 15px;\n      position: fixed;\n      top: 50%;\n      left: 50%;\n      display: none;\n      grid-template-columns: 220px minmax(0, 1fr);\n      width: min(1000px, calc(100vw - 32px));\n      height: min(740px, calc(100vh - 32px));\n      overflow: hidden;\n      transform: translate(-50%, -50%);\n      color: #282c3a;\n      background: #fff;\n      border-radius: 18px;\n      box-shadow: 0 32px 100px rgba(15, 18, 28, 0.32);\n      font-family: Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      z-index: 2147483647;\n    }\n\n    .power-browser-settings-dialog-v2.open {\n      display: grid;\n    }\n\n    .power-browser-settings-sidebar-v2 {\n      display: flex;\n      flex-direction: column;\n      min-width: 0;\n      min-height: 0;\n      overflow: hidden;\n      padding: 24px 14px 14px;\n      color: #fff;\n      background: linear-gradient(165deg, #262a3a 0%, #171a25 100%);\n    }\n\n    .power-browser-settings-brand-v2 {\n      padding: 0 10px 22px;\n    }\n\n    .power-browser-settings-brand-v2 strong {\n      display: block;\n      font-size: 17px;\n      letter-spacing: -0.02em;\n    }\n\n    .power-browser-settings-brand-v2 span {\n      display: block;\n      margin-top: 4px;\n      color: #aeb3c2;\n      font-size: 11px;\n    }\n\n    .power-browser-settings-tabs-v2 {\n      display: flex;\n      height: 0;\n      flex: 1 1 0;\n      flex-direction: column;\n      gap: 4px;\n      min-height: 0;\n      overflow-y: auto;\n      overscroll-behavior: contain;\n      scrollbar-width: none;\n      touch-action: pan-y;\n    }\n\n    .power-browser-settings-tabs-v2::-webkit-scrollbar {\n      display: none;\n      width: 0;\n      height: 0;\n    }\n\n    .power-browser-settings-tabs-v2\n      > .power-browser-settings-tab-v2,\n    .power-browser-settings-tabs-v2\n      > .power-browser-settings-section-links-v2 {\n      flex: 0 0 auto;\n    }\n\n    .power-browser-settings-tab-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 8px;\n      width: 100%;\n      padding: 10px 12px;\n      border: 0;\n      border-radius: 8px;\n      color: #c7cad4;\n      background: transparent;\n      font: 500 13px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-tab-v2.has-sections::after {\n      content: \"›\";\n      font-size: 17px;\n      line-height: 1;\n      transform: rotate(0deg);\n      transition: transform 120ms ease;\n    }\n\n    .power-browser-settings-tab-v2.has-sections[aria-expanded=\"true\"]::after {\n      transform: rotate(90deg);\n    }\n\n    .power-browser-settings-tab-v2:hover {\n      color: #fff;\n      background: rgba(255, 255, 255, 0.07);\n    }\n\n    .power-browser-settings-tab-v2.active {\n      color: #fff;\n      background: #e9004c;\n      box-shadow: 0 6px 18px rgba(233, 0, 76, 0.28);\n    }\n\n    .power-browser-settings-section-links-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 2px;\n      padding: 2px 0 4px 13px;\n    }\n\n    .power-browser-settings-section-link-v2 {\n      padding: 6px 10px;\n      border: 0;\n      border-left: 1px solid rgba(255, 255, 255, 0.16);\n      color: #969cac;\n      background: transparent;\n      font: 500 11px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-section-link-v2:hover,\n    .power-browser-settings-section-link-v2.active {\n      color: #fff;\n      border-left-color: #e9004c;\n    }\n\n    .power-browser-settings-version-v2 {\n      padding: 12px 10px 2px;\n      color: #777d8c;\n      font-size: 10px;\n    }\n\n    .power-browser-settings-feedback-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 8px;\n      width: 100%;\n      padding: 9px 10px;\n      color: #c7cad4;\n      background: rgba(255, 255, 255, 0.04);\n      border: 1px solid rgba(255, 255, 255, 0.16);\n      border-radius: 8px;\n      font: 600 11px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-feedback-v2 svg {\n      width: 14px;\n      height: 14px;\n      flex: 0 0 14px;\n      fill: currentColor;\n    }\n\n    .power-browser-settings-feedback-v2:hover,\n    .power-browser-settings-feedback-v2:focus-visible {\n      color: #fff;\n      background: rgba(255, 255, 255, 0.1);\n      border-color: rgba(255, 255, 255, 0.35);\n    }\n\n    .power-browser-settings-feedback-v2:focus-visible {\n      outline: 2px solid #e9004c;\n      outline-offset: 2px;\n    }\n\n    .power-browser-settings-main-v2 {\n      display: flex;\n      min-width: 0;\n      flex-direction: column;\n      overflow: hidden;\n      background: #f7f7f9;\n    }\n\n    .power-browser-settings-header-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 20px;\n      padding: 22px 26px 18px;\n      background: #fff;\n      border-bottom: 1px solid #e8e9ed;\n    }\n\n    .power-browser-settings-heading-v2 h2 {\n      margin: 0;\n      padding-left: 0;\n      color: #262a3a;\n      font-size: 20px;\n      letter-spacing: -0.02em;\n    }\n\n    .power-browser-settings-heading-v2 p {\n      margin: 5px 0 0;\n      color: #777d8c;\n      font-size: 12px;\n    }\n\n    .power-browser-settings-close-v2 {\n      display: inline-flex;\n      align-items: center;\n      justify-content: center;\n      width: 34px;\n      height: 34px;\n      border: 0;\n      border-radius: 8px;\n      color: #646977;\n      background: #f1f2f5;\n      font-size: 21px;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-close-v2:hover {\n      color: #e9004c;\n      background: #fff0f5;\n    }\n\n    .power-browser-settings-alert-v2 {\n      display: none;\n      align-items: center;\n      justify-content: space-between;\n      gap: 18px;\n      padding: 12px 26px;\n      color: #6e1836;\n      background: #ffe4ed;\n      border-bottom: 1px solid #ffc1d5;\n      font-size: 12px;\n      line-height: 1.4;\n    }\n\n    .power-browser-settings-alert-v2.open {\n      display: flex;\n    }\n\n    .power-browser-settings-search-v2 {\n      padding: 12px 26px;\n      background: #fff;\n      border-bottom: 1px solid #e8e9ed;\n    }\n\n    .power-browser-settings-search-v2 input {\n      box-sizing: border-box;\n      width: 100%;\n      padding: 9px 12px;\n      color: #303442;\n      background: #f7f7f9;\n      border: 1px solid #d9dbe1;\n      border-radius: 8px;\n      font-size: 12px;\n      outline: none;\n    }\n\n    .power-browser-settings-search-v2 input:focus {\n      background: #fff;\n      border-color: #e9004c;\n      box-shadow: 0 0 0 3px rgba(233, 0, 76, 0.1);\n    }\n\n    .power-browser-settings-search-result-v2 {\n      width: 100%;\n      color: inherit;\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-search-result-v2\n      .power-browser-settings-info-status-v2 {\n      color: #344bc1;\n      background: #edf1ff;\n      border-color: #ccd5ff;\n    }\n\n    .power-browser-settings-alert-v2 strong {\n      display: block;\n      margin-bottom: 2px;\n      color: #4f1027;\n      font-size: 12px;\n    }\n\n    .power-browser-settings-reload-v2 {\n      flex: 0 0 auto;\n      padding: 8px 12px;\n      border: 0;\n      border-radius: 7px;\n      color: #fff;\n      background: #e9004c;\n      font-size: 11px;\n      font-weight: 650;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-reload-v2:hover {\n      background: #c90042;\n    }\n\n    .power-browser-settings-content-v2 {\n      flex: 1;\n      padding: 20px 26px 28px;\n      overflow-y: auto;\n      overscroll-behavior: contain;\n    }\n\n    .power-browser-settings-list-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 10px;\n    }\n\n    .power-browser-settings-section-v2 {\n      margin: 12px 4px 0 0;\n      padding-left: 0;\n      scroll-margin-top: 12px;\n      color: #656b79;\n      font-size: 11px;\n      font-weight: 700;\n      letter-spacing: 0.06em;\n      text-transform: uppercase;\n    }\n\n    .power-browser-settings-section-v2:first-child {\n      margin-top: 0;\n    }\n\n    .power-browser-settings-card-v2 {\n      display: grid;\n      grid-template-columns: minmax(0, 1fr) auto;\n      align-items: center;\n      gap: 18px;\n      padding: 16px 18px;\n      background: #fff;\n      border: 1px solid #e4e5ea;\n      border-radius: 11px;\n      box-shadow: 0 2px 7px rgba(25, 29, 42, 0.03);\n    }\n\n    .power-browser-settings-card-v2:hover {\n      border-color: #d4d6dd;\n    }\n\n    .power-browser-settings-card-list-v2 {\n      grid-template-columns: minmax(0, 1fr);\n      align-items: start;\n    }\n\n    .power-browser-settings-sortable-list-v2 {\n      display: grid;\n      gap: 6px;\n      min-width: 0;\n    }\n\n    .power-browser-settings-sortable-item-v2 {\n      display: grid;\n      grid-template-columns: auto auto minmax(0, 1fr) auto;\n      align-items: center;\n      gap: 10px;\n      min-width: 0;\n      padding: 9px 10px;\n      color: #303442;\n      background: #f8f8fa;\n      border: 1px solid #e0e2e7;\n      border-radius: 8px;\n      cursor: grab;\n      touch-action: none;\n      user-select: none;\n      -webkit-user-drag: none;\n    }\n\n    .power-browser-settings-sortable-item-v2:focus-visible {\n      border-color: #e9004c;\n      outline: 3px solid rgba(233, 0, 76, 0.12);\n    }\n\n    .power-browser-settings-sortable-item-v2.dragging {\n      opacity: 0.48;\n    }\n\n    .power-browser-settings-sortable-list-v2.dragging,\n    .power-browser-settings-sortable-list-v2.dragging * {\n      cursor: grabbing !important;\n    }\n\n    html.power-browser-settings-sorting-v2,\n    html.power-browser-settings-sorting-v2 * {\n      cursor: grabbing !important;\n      user-select: none !important;\n      -webkit-user-drag: none !important;\n    }\n\n    .power-browser-settings-drag-handle-v2 {\n      display: inline-flex;\n      width: 18px;\n      height: 18px;\n      color: #8a8f9d;\n      user-select: none;\n    }\n\n    .power-browser-settings-drag-handle-v2 svg {\n      width: 100%;\n      height: 100%;\n    }\n\n    .power-browser-settings-priority-v2 {\n      display: inline-flex;\n      align-items: center;\n      justify-content: center;\n      width: 22px;\n      height: 22px;\n      color: #6a6f7d;\n      background: #fff;\n      border: 1px solid #d9dbe2;\n      border-radius: 50%;\n      font-size: 10px;\n      font-weight: 750;\n    }\n\n    .power-browser-settings-sortable-item-v2 > strong {\n      overflow: hidden;\n      font-size: 12px;\n      font-weight: 650;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n\n    .power-browser-settings-card-v2.setting-flash {\n      animation: power-browser-settings-flash-v2 1.65s ease;\n    }\n\n    @keyframes power-browser-settings-flash-v2 {\n      0%,\n      100% {\n        box-shadow: 0 2px 7px rgba(25, 29, 42, 0.03);\n        transform: translateY(0);\n      }\n\n      18%,\n      55% {\n        border-color: rgb(var(--power-browser-settings-flash-rgb));\n        box-shadow:\n          0 0 0 4px\n            rgba(var(--power-browser-settings-flash-rgb), 0.22),\n          0 8px 22px rgba(25, 29, 42, 0.12);\n        transform: translateY(-1px);\n      }\n    }\n\n    .power-browser-settings-card-v2.setting-disabled {\n      opacity: 0.55;\n    }\n\n    .power-browser-settings-info-card-v2 {\n      display: block;\n    }\n\n    .power-browser-settings-data-v2\n      .power-browser-settings-info-title-v2 {\n      margin-bottom: 0;\n    }\n\n    .power-browser-settings-data-v2\n      .power-browser-settings-actions-v2 {\n      margin-top: 14px;\n    }\n\n    .power-browser-settings-scope-v2 {\n      box-sizing: border-box;\n      appearance: none;\n      width: min(240px, 34vw);\n      min-width: 210px;\n      min-height: 38px;\n      margin-left: auto;\n      padding: 8px 38px 8px 11px;\n      color: #4e5360;\n      background-color: #fff;\n      background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%234e5360' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E\");\n      background-position: right 16px center;\n      background-repeat: no-repeat;\n      background-size: 12px 8px;\n      border: 1px solid #d9dbe2;\n      border-radius: 8px;\n      outline: none;\n      font: 600 var(--pb-settings-font-input) Inter, -apple-system,\n        BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      cursor: pointer;\n      transition:\n        border-color 140ms ease,\n        box-shadow 140ms ease,\n        background-color 140ms ease;\n    }\n\n    .power-browser-settings-scope-v2:hover {\n      background-color: #fafafd;\n      border-color: #bfc3cc;\n    }\n\n    .power-browser-settings-scope-v2:focus-visible {\n      border-color: #e9004c;\n      box-shadow: 0 0 0 3px rgba(233, 0, 76, 0.12);\n    }\n\n    .power-browser-settings-override-badge-v2 {\n      padding: 3px 7px;\n      color: #62410c;\n      background: #fff2c7;\n      border: 1px solid #f1d780;\n      border-radius: 999px;\n      font-size: 9px;\n      font-weight: 750;\n      letter-spacing: 0.03em;\n      text-transform: uppercase;\n    }\n\n    .power-browser-settings-override-badge-v2.inherited {\n      color: #536071;\n      background: #f0f2f5;\n      border-color: #d9dde4;\n    }\n\n    .power-browser-settings-use-global-v2 {\n      padding: 3px 7px;\n      color: #4655a5;\n      background: #f2f4ff;\n      border: 1px solid #d4dafb;\n      border-radius: 6px;\n      font-size: 9px;\n      font-weight: 700;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-use-global-v2:hover {\n      color: #e9004c;\n      background: #fff;\n      border-color: #ef9db9;\n    }\n\n    .power-browser-settings-profile-v2,\n    .power-browser-settings-update-v2 {\n      grid-template-columns: minmax(0, 1fr) auto;\n    }\n\n    .power-browser-settings-profile-name-v2 {\n      box-sizing: border-box;\n      width: min(360px, 100%);\n      padding: 7px 9px;\n      color: #303442;\n      background: #fff;\n      border: 1px solid #d9dbe2;\n      border-radius: 7px;\n      font: 600 12px Inter, sans-serif;\n    }\n\n    .power-browser-settings-profile-actions-v2 {\n      display: flex;\n      align-items: center;\n      gap: 7px;\n    }\n\n    .power-browser-settings-profile-actions-v2 button {\n      padding: 7px 9px;\n      color: #4e5360;\n      background: #fff;\n      border: 1px solid #d9dbe2;\n      border-radius: 7px;\n      font-size: 10px;\n      font-weight: 650;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-profile-actions-v2\n      .power-browser-settings-profile-clear-v2 {\n      color: #a12840;\n      border-color: #efbdc7;\n    }\n\n    #settingsButton {\n      position: relative;\n    }\n\n    #settingsButton.power-browser-update-available-v2::after {\n      position: absolute;\n      top: 5px;\n      right: 5px;\n      width: 8px;\n      height: 8px;\n      background: #e9004c;\n      border: 2px solid #fff;\n      border-radius: 50%;\n      content: \"\";\n    }\n\n    .power-browser-settings-file-input-v2 {\n      display: none !important;\n    }\n\n    .power-browser-command-overlay-v2 {\n      position: fixed;\n      inset: 0;\n      display: none;\n      background: rgba(19, 23, 34, 0.48);\n      backdrop-filter: blur(3px);\n      z-index: 2147483646;\n    }\n\n    .power-browser-command-overlay-v2.open {\n      display: block;\n    }\n\n    .power-browser-command-dialog-v2 {\n      position: fixed;\n      top: clamp(70px, 14vh, 150px);\n      left: 50%;\n      display: none;\n      width: min(640px, calc(100vw - 32px));\n      max-height: min(560px, 72vh);\n      overflow: hidden;\n      transform: translateX(-50%);\n      color: #282c3a;\n      background: #fff;\n      border: 1px solid rgba(233, 0, 76, 0.2);\n      border-radius: 13px;\n      box-shadow: 0 28px 80px rgba(20, 24, 35, 0.3);\n      font-family: Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      z-index: 2147483647;\n    }\n\n    .power-browser-command-dialog-v2.open {\n      display: flex;\n      flex-direction: column;\n    }\n\n    .power-browser-command-input-v2 {\n      box-sizing: border-box;\n      width: 100%;\n      padding: 17px 18px;\n      color: #282c3a;\n      background: #fff;\n      border: 0;\n      border-bottom: 1px solid #e5e6eb;\n      outline: 0;\n      font-size: 16px;\n    }\n\n    .power-browser-command-results-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 3px;\n      padding: 7px;\n      overflow-y: auto;\n    }\n\n    .power-browser-command-result-v2 {\n      padding: 11px 12px;\n      color: #303442;\n      background: transparent;\n      border: 0;\n      border-radius: 8px;\n      font: 500 13px Inter, sans-serif;\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-command-result-v2:hover,\n    .power-browser-command-result-v2.active {\n      color: #78102f;\n      background: #fff0f5;\n    }\n\n    .power-browser-command-empty-v2 {\n      padding: 26px 18px;\n      color: #777d8c;\n      font-size: 12px;\n      text-align: center;\n    }\n\n    .power-browser-education-overlay-v2 {\n      position: fixed;\n      inset: 0;\n      display: none;\n      background: rgba(19, 23, 34, 0.5);\n      backdrop-filter: blur(4px);\n      z-index: 2147483646;\n    }\n\n    .power-browser-education-overlay-v2.open {\n      display: block;\n    }\n\n    .power-browser-education-dialog-v2 {\n      position: fixed;\n      top: 50%;\n      left: 50%;\n      display: none;\n      width: min(680px, calc(100vw - 32px));\n      max-height: min(760px, calc(100vh - 32px));\n      overflow: hidden;\n      transform: translate(-50%, -50%);\n      color: #2d3140;\n      background: #f7f7f9;\n      border: 1px solid rgba(233, 0, 76, 0.24);\n      border-radius: 16px;\n      box-shadow: 0 32px 100px rgba(15, 18, 28, 0.34);\n      font-family: Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\",\n        sans-serif;\n      z-index: 2147483647;\n    }\n\n    .power-browser-education-dialog-v2.open {\n      display: flex;\n      flex-direction: column;\n    }\n\n    .power-browser-education-header-v2 {\n      display: flex;\n      align-items: flex-start;\n      justify-content: space-between;\n      gap: 20px;\n      padding: 24px 26px 20px;\n      color: #fff;\n      background: #292d3d;\n    }\n\n    .power-browser-education-eyebrow-v2 {\n      display: block;\n      margin-bottom: 6px;\n      color: #ff8eb3;\n      font-size: 10px;\n      font-weight: 800;\n      letter-spacing: 0.09em;\n      text-transform: uppercase;\n    }\n\n    .power-browser-education-header-v2 h2 {\n      margin: 0;\n      padding: 0;\n      color: inherit;\n      font-size: 24px;\n      letter-spacing: -0.03em;\n    }\n\n    .power-browser-education-header-v2 p {\n      max-width: 520px;\n      margin: 7px 0 0;\n      color: #c4c8d3;\n      font-size: 12px;\n      line-height: 1.55;\n    }\n\n    .power-browser-education-close-v2 {\n      flex: 0 0 auto;\n      width: 34px;\n      height: 34px;\n      padding: 0;\n      color: #e0e2e8;\n      background: rgba(255, 255, 255, 0.08);\n      border: 0;\n      border-radius: 8px;\n      font-size: 22px;\n      line-height: 1;\n      cursor: pointer;\n    }\n\n    .power-browser-education-close-v2:hover {\n      color: #fff;\n      background: rgba(255, 255, 255, 0.16);\n    }\n\n    .power-browser-education-body-v2 {\n      display: grid;\n      grid-template-columns: repeat(2, minmax(0, 1fr));\n      gap: 12px;\n      min-height: 0;\n      padding: 18px;\n      overflow-y: auto;\n    }\n\n    .power-browser-education-feature-v2 {\n      display: grid;\n      grid-template-columns: auto minmax(0, 1fr);\n      align-items: start;\n      gap: 11px;\n      padding: 15px;\n      background: #fff;\n      border: 1px solid #e1e3e8;\n      border-radius: 11px;\n    }\n\n    .power-browser-education-icon-v2 {\n      display: inline-flex;\n      align-items: center;\n      justify-content: center;\n      width: 32px;\n      height: 32px;\n      color: #9c1742;\n      background: #ffe3ec;\n      border-radius: 9px;\n      font-size: 13px;\n      font-weight: 800;\n      line-height: 1;\n    }\n\n    .power-browser-education-feature-v2 > div > strong,\n    .power-browser-education-feature-v2 > div > span {\n      display: block;\n    }\n\n    .power-browser-education-feature-v2 strong {\n      color: #303442;\n      font-size: 12px;\n    }\n\n    .power-browser-education-feature-v2 div > span {\n      margin-top: 5px;\n      color: #737986;\n      font-size: 10px;\n      line-height: 1.5;\n    }\n\n    .power-browser-education-footer-v2 {\n      display: flex;\n      justify-content: flex-end;\n      gap: 8px;\n      padding: 14px 18px;\n      background: #fff;\n      border-top: 1px solid #e1e3e8;\n    }\n\n    .power-browser-education-primary-v2,\n    .power-browser-education-secondary-v2 {\n      min-height: 38px;\n      padding: 9px 14px;\n      border: 1px solid #d4d6dd;\n      border-radius: 8px;\n      font: 700 11px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\",\n        sans-serif;\n      cursor: pointer;\n    }\n\n    .power-browser-education-secondary-v2 {\n      color: #444a58;\n      background: #fff;\n    }\n\n    .power-browser-education-secondary-v2:hover {\n      color: #e9004c;\n      background: #fff7fa;\n      border-color: #ef9db9;\n    }\n\n    .power-browser-education-primary-v2 {\n      color: #fff;\n      background: #e9004c;\n      border-color: #e9004c;\n    }\n\n    .power-browser-education-primary-v2:hover {\n      background: #c90042;\n      border-color: #c90042;\n    }\n\n    .power-browser-sr-only-v2 {\n      position: fixed !important;\n      width: 1px !important;\n      height: 1px !important;\n      padding: 0 !important;\n      overflow: hidden !important;\n      clip: rect(0, 0, 0, 0) !important;\n      white-space: nowrap !important;\n      border: 0 !important;\n    }\n\n    .power-browser-dark-v2.power-browser-command-dialog-v2,\n    .power-browser-dark-v2.power-browser-education-dialog-v2 {\n      color: #f4f5f7;\n      background: #1f2330;\n      border-color: #494f60;\n    }\n\n    .power-browser-dark-v2 .power-browser-command-input-v2,\n    .power-browser-dark-v2 .power-browser-command-result-v2 {\n      color: #f4f5f7;\n      background: #282d3b;\n      border-color: #404657;\n    }\n\n    .power-browser-dark-v2 .power-browser-command-result-v2:hover,\n    .power-browser-dark-v2 .power-browser-command-result-v2.active {\n      color: #fff;\n      background: #343949;\n    }\n\n    .power-browser-dark-v2 .power-browser-command-empty-v2,\n    .power-browser-dark-v2 .power-browser-education-feature-v2 div > span {\n      color: #aeb4c2;\n    }\n\n    .power-browser-dark-v2 .power-browser-education-feature-v2,\n    .power-browser-dark-v2 .power-browser-education-footer-v2 {\n      color: #f4f5f7;\n      background: #282d3b;\n      border-color: #404657;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-education-feature-v2\n      strong {\n      color: #f4f5f7;\n    }\n\n    .power-browser-dark-v2 .power-browser-education-icon-v2 {\n      color: #ff9cbd;\n      background: #4b2838;\n    }\n\n    .power-browser-dark-v2 .power-browser-education-secondary-v2 {\n      color: #d5d8e0;\n      background: #282d3b;\n      border-color: #565c6d;\n    }\n\n    .power-browser-betty-theme-v2.power-browser-command-dialog-v2,\n    .power-browser-betty-theme-v2.power-browser-education-dialog-v2 {\n      border-color: #7189ff;\n      box-shadow: 0 28px 90px rgba(57, 90, 252, 0.28);\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-education-header-v2 {\n      background: linear-gradient(\n        259deg,\n        rgb(233, 0, 76) 0%,\n        rgb(57, 90, 252) 52%,\n        rgb(17, 171, 209) 100%\n      );\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-education-eyebrow-v2,\n    .power-browser-betty-theme-v2\n      .power-browser-education-header-v2\n      p {\n      color: rgba(255, 255, 255, 0.86);\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-command-result-v2:hover,\n    .power-browser-betty-theme-v2\n      .power-browser-command-result-v2.active {\n      color: #233fc4;\n      background: linear-gradient(\n        90deg,\n        rgba(233, 0, 76, 0.08),\n        rgba(57, 90, 252, 0.12),\n        rgba(17, 171, 209, 0.1)\n      );\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-education-icon-v2 {\n      color: #314fcf;\n      background: #e8edff;\n    }\n\n    :is(\n        .power-browser-settings-dialog-v2,\n        .power-browser-model-search-dialog-v2,\n        .power-browser-artifact-dialog-v2,\n        .power-browser-command-dialog-v2,\n        .power-browser-education-dialog-v2\n      )\n      :is(button, a, input, select, textarea):focus-visible {\n      outline: 2px solid #e9004c;\n      outline-offset: 2px;\n    }\n\n    :is(\n        .power-browser-settings-dialog-v2,\n        .power-browser-model-search-dialog-v2,\n        .power-browser-artifact-dialog-v2,\n        .power-browser-command-dialog-v2,\n        .power-browser-education-dialog-v2\n      )\n      :is(button, a, input, select, textarea) {\n      transition:\n        color 140ms ease,\n        background-color 140ms ease,\n        border-color 140ms ease,\n        box-shadow 140ms ease;\n    }\n\n    :is(\n        .power-browser-settings-dialog-v2,\n        .power-browser-model-search-dialog-v2,\n        .power-browser-artifact-dialog-v2,\n        .power-browser-command-dialog-v2,\n        .power-browser-education-dialog-v2\n      )\n      :is(button, input, select, textarea):disabled {\n      opacity: 0.62;\n    }\n\n    :is(\n        .power-browser-dark-v2,\n        .power-browser-betty-theme-v2\n      )\n      :is(button, a, input, select, textarea):focus-visible {\n      outline-color: #ff5c91;\n    }\n\n    .power-browser-betty-theme-v2\n      :is(button, a, input, select, textarea):focus-visible {\n      outline-color: #395afc;\n    }\n\n    .power-browser-settings-info-title-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 12px;\n      margin-bottom: 14px;\n      color: #303442;\n      font-size: 13px;\n      font-weight: 700;\n    }\n\n    .power-browser-settings-info-status-v2 {\n      display: inline-flex;\n      align-items: center;\n      padding: 3px 7px;\n      color: #23603e;\n      background: #e8f7ef;\n      border: 1px solid #bde8cf;\n      border-radius: 999px;\n      font-size: 9px;\n      font-weight: 750;\n      letter-spacing: 0.04em;\n      text-transform: uppercase;\n    }\n\n    .power-browser-settings-info-grid-v2 {\n      display: grid;\n      grid-template-columns: repeat(2, minmax(0, 1fr));\n      gap: 12px 20px;\n      margin: 0;\n    }\n\n    .power-browser-settings-info-item-v2 {\n      min-width: 0;\n    }\n\n    .power-browser-settings-info-item-v2 dt {\n      margin: 0 0 3px;\n      color: #8a8f9d;\n      font-size: 9px;\n      font-weight: 700;\n      letter-spacing: 0.05em;\n      text-transform: uppercase;\n    }\n\n    .power-browser-settings-info-item-v2 dd {\n      margin: 0;\n      overflow-wrap: anywhere;\n      color: #303442;\n      font: 11px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;\n    }\n\n    .power-browser-settings-info-value-v2 {\n      display: flex;\n      align-items: flex-start;\n      gap: 6px;\n    }\n\n    .power-browser-settings-info-value-v2 dd {\n      min-width: 0;\n      flex: 1;\n    }\n\n    .power-browser-settings-copy-value-v2 {\n      flex: 0 0 auto;\n      padding: 2px 5px;\n      color: #656b79;\n      background: #f3f4f7;\n      border: 1px solid #dfe1e7;\n      border-radius: 5px;\n      font-size: 8px;\n      font-weight: 700;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-copy-value-v2:hover {\n      color: #e9004c;\n      background: #fff;\n      border-color: #ef9db9;\n    }\n\n    .power-browser-settings-diagnostics-v2 {\n      display: grid;\n      grid-template-columns: repeat(2, minmax(0, 1fr));\n      gap: 10px;\n    }\n\n    .power-browser-settings-timeline-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 6px;\n      margin: 0;\n      padding: 0;\n      list-style: none;\n    }\n\n    .power-browser-settings-timeline-v2 li {\n      display: flex;\n      flex-direction: column;\n      gap: 2px;\n      padding: 9px 11px;\n      color: #343844;\n      background: #fff;\n      border: 1px solid #e0e2e7;\n      border-left: 3px solid #9ca1ad;\n      border-radius: 7px;\n    }\n\n    .power-browser-settings-timeline-v2 li[data-status=\"success\"],\n    .power-browser-settings-timeline-v2 li[data-status=\"ready\"] {\n      border-left-color: #24945f;\n    }\n\n    .power-browser-settings-timeline-v2 li[data-status=\"error\"],\n    .power-browser-settings-timeline-v2\n      li[data-status=\"manual-login-required\"] {\n      border-left-color: #d14343;\n    }\n\n    .power-browser-settings-timeline-v2\n      li[data-status=\"loading\"],\n    .power-browser-settings-timeline-v2\n      li[data-status=\"reauthenticating\"] {\n      border-left-color: #395afc;\n    }\n\n    .power-browser-settings-timeline-v2 li span {\n      color: #777d8c;\n      font-size: 10px;\n    }\n\n    .power-browser-settings-timeline-v2 li strong {\n      font-size: 11px;\n      font-weight: 550;\n    }\n\n    .power-browser-settings-diagnostic-v2 {\n      padding: 13px 14px;\n      background: #fff;\n      border: 1px solid #e4e5ea;\n      border-left: 4px solid #8a8f9d;\n      border-radius: 9px;\n    }\n\n    .power-browser-settings-diagnostic-v2[data-status=\"loading\"] {\n      border-left-color: #395afc;\n    }\n\n    .power-browser-settings-diagnostic-v2[data-status=\"success\"] {\n      border-left-color: #22935c;\n    }\n\n    .power-browser-settings-diagnostic-v2[data-status=\"warning\"] {\n      border-left-color: #d78b14;\n    }\n\n    .power-browser-settings-diagnostic-v2[data-status=\"error\"] {\n      border-left-color: #d02d3d;\n    }\n\n    .power-browser-settings-diagnostic-v2 strong {\n      display: block;\n      margin-bottom: 4px;\n      color: #303442;\n      font-size: 11px;\n    }\n\n    .power-browser-settings-diagnostic-v2 span {\n      display: block;\n      color: #777d8c;\n      font-size: 10px;\n      line-height: 1.45;\n    }\n\n    .power-browser-settings-actions-v2 {\n      display: flex;\n      align-items: center;\n      flex-wrap: wrap;\n      gap: 8px;\n    }\n\n    .power-browser-settings-action-v2 {\n      padding: 8px 11px;\n      color: #3f4554;\n      background: #fff;\n      border: 1px solid #d4d6dd;\n      border-radius: 7px;\n      font-size: 10px;\n      font-weight: 700;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-action-v2:hover {\n      color: #e9004c;\n      border-color: #ef9db9;\n    }\n\n    .power-browser-settings-action-v2:disabled {\n      color: #989dab;\n      background: #f1f2f5;\n      cursor: wait;\n    }\n\n    .power-browser-settings-operation-status-v2 {\n      color: #656b79;\n      font-size: 10px;\n    }\n\n    .power-browser-settings-operation-status-v2[data-status=\"success\"] {\n      color: #167346;\n    }\n\n    .power-browser-settings-operation-status-v2[data-status=\"error\"] {\n      color: #c52a3a;\n    }\n\n    .power-browser-settings-info-empty-v2 {\n      padding: 22px;\n      color: #777d8c;\n      background: #fff;\n      border: 1px dashed #d5d7de;\n      border-radius: 11px;\n      font-size: 12px;\n      line-height: 1.5;\n      text-align: center;\n    }\n\n    .power-browser-settings-danger-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 20px;\n      padding: 18px;\n      background: #fff7f7;\n      border: 1px solid #f3b8b8;\n      border-radius: 11px;\n    }\n\n    .power-browser-settings-danger-v2 strong {\n      display: block;\n      margin-bottom: 4px;\n      color: #8f1d1d;\n      font-size: 13px;\n    }\n\n    .power-browser-settings-danger-v2 span {\n      display: block;\n      color: #9b4a4a;\n      font-size: 11px;\n      line-height: 1.45;\n    }\n\n    .power-browser-settings-danger-button-v2 {\n      flex: 0 0 auto;\n      padding: 9px 12px;\n      color: #fff;\n      background: #c62828;\n      border: 1px solid #a91f1f;\n      border-radius: 7px;\n      font-size: 11px;\n      font-weight: 700;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-danger-button-v2:hover {\n      background: #a91f1f;\n    }\n\n    .power-browser-settings-copy-v2 strong {\n      display: block;\n      color: #303442;\n      font-size: 13px;\n      font-weight: 650;\n    }\n\n    .power-browser-settings-label-row-v2 {\n      display: flex;\n      align-items: center;\n      flex-wrap: wrap;\n      gap: 7px;\n    }\n\n    .power-browser-settings-badge-v2 {\n      display: inline-flex;\n      align-items: center;\n      padding: 2px 6px;\n      color: #6d3bd1;\n      background: #f0eaff;\n      border: 1px solid #ded0ff;\n      border-radius: 999px;\n      font-size: 9px;\n      font-weight: 700;\n      letter-spacing: 0.03em;\n      line-height: 1.2;\n      text-transform: uppercase;\n    }\n\n    .power-browser-settings-description-v2 {\n      display: block;\n      margin-top: 4px;\n      color: #777d8c;\n      font-size: 11px;\n      line-height: 1.45;\n    }\n\n    .power-browser-settings-theme-picker-v2 {\n      display: grid;\n      grid-template-columns: repeat(3, minmax(76px, 1fr));\n      gap: 8px;\n      width: min(310px, 100%);\n    }\n\n    .power-browser-settings-choice-picker-v2 {\n      display: grid;\n      grid-template-columns: repeat(2, minmax(110px, 1fr));\n      gap: 6px;\n      width: min(300px, 100%);\n    }\n\n    .power-browser-settings-choice-option-v2 {\n      padding: 9px 12px;\n      color: #555a68;\n      background: #fff;\n      border: 1px solid #d9dbe1;\n      border-radius: 9px;\n      font: 650 10px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-choice-option-v2:hover {\n      border-color: #aeb2bf;\n    }\n\n    .power-browser-settings-choice-option-v2.active {\n      color: #262a3a;\n      border-color: #e9004c;\n      box-shadow: 0 0 0 2px rgba(233, 0, 76, 0.12);\n    }\n\n    .power-browser-settings-theme-option-v2 {\n      display: flex;\n      min-width: 0;\n      flex-direction: column;\n      gap: 7px;\n      padding: 7px;\n      color: #555a68;\n      background: #fff;\n      border: 1px solid #d9dbe1;\n      border-radius: 9px;\n      font: 650 10px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-theme-option-v2:hover {\n      border-color: #aeb2bf;\n    }\n\n    .power-browser-settings-theme-option-v2.active {\n      color: #262a3a;\n      border-color: #e9004c;\n      box-shadow: 0 0 0 2px rgba(233, 0, 76, 0.12);\n    }\n\n    .power-browser-settings-size-picker-v2 {\n      display: grid;\n      grid-template-columns: repeat(5, minmax(52px, 1fr));\n      gap: 6px;\n      width: min(430px, 100%);\n    }\n\n    .power-browser-settings-size-option-v2 {\n      display: flex;\n      min-width: 0;\n      flex-direction: column;\n      gap: 6px;\n      padding: 6px;\n      color: #555a68;\n      background: #fff;\n      border: 1px solid #d9dbe1;\n      border-radius: 9px;\n      font: 650 10px Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      text-align: center;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-size-option-v2:hover {\n      border-color: #aeb2bf;\n    }\n\n    .power-browser-settings-size-option-v2.active {\n      color: #262a3a;\n      border-color: #e9004c;\n      box-shadow: 0 0 0 2px rgba(233, 0, 76, 0.12);\n    }\n\n    .power-browser-settings-size-preview-v2 {\n      position: relative;\n      display: grid;\n      height: 38px;\n      place-items: center;\n      overflow: hidden;\n      color: #444957;\n      background: #f4f5f8;\n      border: 1px solid rgba(31, 35, 48, 0.12);\n      border-radius: 6px;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"dialog\"]\n      .power-browser-settings-size-preview-v2::before {\n      width: 68%;\n      height: 62%;\n      content: \"\";\n      background: #fff;\n      border: 1px solid #b9bdc8;\n      border-radius: 3px;\n      box-shadow: inset 7px 0 0 #333847;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"dialog\"][data-size=\"xs\"]\n      .power-browser-settings-size-preview-v2::before {\n      width: 42%;\n      height: 42%;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"dialog\"][data-size=\"sm\"]\n      .power-browser-settings-size-preview-v2::before {\n      width: 55%;\n      height: 52%;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"dialog\"][data-size=\"lg\"]\n      .power-browser-settings-size-preview-v2::before {\n      width: 82%;\n      height: 72%;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"dialog\"][data-size=\"xl\"]\n      .power-browser-settings-size-preview-v2::before {\n      width: 94%;\n      height: 82%;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"text\"]\n      .power-browser-settings-size-preview-v2::before {\n      content: \"Aa\";\n      font-size: 14px;\n      font-weight: 700;\n      line-height: 1;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"text\"][data-size=\"xs\"]\n      .power-browser-settings-size-preview-v2::before {\n      font-size: 9px;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"text\"][data-size=\"sm\"]\n      .power-browser-settings-size-preview-v2::before {\n      font-size: 11px;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"text\"][data-size=\"lg\"]\n      .power-browser-settings-size-preview-v2::before {\n      font-size: 17px;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"text\"][data-size=\"xl\"]\n      .power-browser-settings-size-preview-v2::before {\n      font-size: 20px;\n    }\n\n    .power-browser-settings-theme-preview-v2 {\n      position: relative;\n      display: block;\n      height: 34px;\n      overflow: hidden;\n      background: #f7f7f9;\n      border: 1px solid rgba(31, 35, 48, 0.12);\n      border-radius: 6px;\n    }\n\n    .power-browser-settings-theme-preview-v2::before {\n      position: absolute;\n      top: 7px;\n      right: 7px;\n      left: 7px;\n      height: 7px;\n      content: \"\";\n      background: #fff;\n      border-radius: 4px;\n      box-shadow:\n        0 9px 0 #e4e5ea,\n        0 18px 0 #f0f1f4;\n    }\n\n    .power-browser-settings-theme-option-v2[data-theme=\"dark\"]\n      .power-browser-settings-theme-preview-v2 {\n      background: #1f2330;\n      border-color: #494f60;\n    }\n\n    .power-browser-settings-theme-option-v2[data-theme=\"dark\"]\n      .power-browser-settings-theme-preview-v2::before {\n      background: #343949;\n      box-shadow:\n        0 9px 0 #282d3b,\n        0 18px 0 #404657;\n    }\n\n    .power-browser-settings-theme-option-v2[data-theme=\"betty\"]\n      .power-browser-settings-theme-preview-v2 {\n      background:\n        linear-gradient(\n          259deg,\n          rgb(233, 0, 76) 0%,\n          rgb(57, 90, 252) 51.9162%,\n          rgb(17, 171, 209) 100%\n        );\n      border-color: transparent;\n    }\n\n    .power-browser-settings-theme-option-v2[data-theme=\"betty\"]\n      .power-browser-settings-theme-preview-v2::before {\n      background: rgba(255, 255, 255, 0.94);\n      box-shadow:\n        0 9px 0 rgba(255, 255, 255, 0.68),\n        0 18px 0 rgba(255, 255, 255, 0.4);\n    }\n\n    .power-browser-settings-toggle-v2 {\n      position: relative;\n      display: inline-flex;\n      width: 42px;\n      height: 24px;\n      flex: 0 0 42px;\n    }\n\n    .power-browser-settings-toggle-v2 input {\n      position: absolute;\n      opacity: 0;\n      pointer-events: none;\n    }\n\n    .power-browser-settings-toggle-track-v2 {\n      width: 100%;\n      border-radius: 999px;\n      background: #c8cbd3;\n      cursor: pointer;\n      transition: background 0.18s ease;\n    }\n\n    .power-browser-settings-toggle-track-v2::after {\n      position: absolute;\n      top: 3px;\n      left: 3px;\n      width: 18px;\n      height: 18px;\n      content: \"\";\n      background: #fff;\n      border-radius: 50%;\n      box-shadow: 0 2px 5px rgba(20, 24, 35, 0.22);\n      transition: transform 0.18s ease;\n    }\n\n    .power-browser-settings-toggle-v2 input:checked + .power-browser-settings-toggle-track-v2 {\n      background: #e9004c;\n    }\n\n    .power-browser-settings-toggle-v2 input:checked + .power-browser-settings-toggle-track-v2::after {\n      transform: translateX(18px);\n    }\n\n    .power-browser-settings-toggle-v2 input:focus-visible + .power-browser-settings-toggle-track-v2 {\n      outline: 3px solid rgba(233, 0, 76, 0.22);\n      outline-offset: 2px;\n    }\n\n    .power-browser-settings-toggle-v2\n      input:disabled\n      + .power-browser-settings-toggle-track-v2 {\n      cursor: not-allowed;\n    }\n\n    .power-browser-settings-shortcut-v2 {\n      width: 170px;\n      padding: 8px 10px;\n      border: 1px solid #d4d6dd;\n      border-radius: 7px;\n      color: #303442;\n      background: #fbfbfc;\n      font: 12px ui-monospace, SFMono-Regular, Consolas, monospace;\n    }\n\n    .power-browser-settings-shortcut-v2:focus {\n      border-color: #e9004c;\n      outline: 3px solid rgba(233, 0, 76, 0.12);\n    }\n\n    .power-browser-settings-footer-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      padding: 12px 26px;\n      color: #777d8c;\n      background: #fff;\n      border-top: 1px solid #e8e9ed;\n      font-size: 11px;\n    }\n\n    .power-browser-settings-reset-v2 {\n      padding: 7px 10px;\n      border: 1px solid #d9dbe1;\n      border-radius: 7px;\n      color: #555a68;\n      background: #fff;\n      font-size: 11px;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-reset-v2:hover {\n      color: #e9004c;\n      border-color: #f0a0ba;\n      background: #fff5f8;\n    }\n\n    .power-browser-icon-only-v2 #dropdownMenu > a span,\n    .power-browser-icon-only-v2 #dropdownMenu > button span,\n    .power-browser-icon-only-v2 .power-browser-state-toggle-label-v2 {\n      display: none;\n    }\n\n    .power-browser-icon-only-v2.power-browser-show-sandbox-name-v2\n      .power-browser-state-toggle-label-v2 {\n      display: inline;\n    }\n\n    .power-browser-setting-hidden-v2 {\n      display: none !important;\n    }\n\n    .power-browser-dark-v2 .dropdown-1aaab757-b16d-413a-9499-a72197bb1732,\n    .power-browser-dark-v2 .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > a,\n    .power-browser-dark-v2 .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > button,\n    .power-browser-dark-v2 .power-browser-state-toggle-v2 {\n      color: #f4f5f7;\n      background: #262a3a;\n    }\n\n    .power-browser-dark-v2 .power-browser-navigation-handle-v2 {\n      color: #f4f5f7;\n      background: rgba(38, 42, 58, 0.97);\n      border-color: #444a5b;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-choice-option-v2 {\n      color: #d5d8e0;\n      background: #282d3b;\n      border-color: #565c6d;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-choice-option-v2:hover {\n      border-color: #737b91;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-choice-option-v2.active {\n      color: #fff;\n      border-color: #ff5c91;\n      box-shadow: 0 0 0 2px rgba(255, 92, 145, 0.14);\n    }\n\n    .power-browser-dark-v2 {\n      scrollbar-color: #5d6476 #202431;\n    }\n\n    .power-browser-dark-v2 ::-webkit-scrollbar {\n      width: 10px;\n      height: 10px;\n    }\n\n    .power-browser-dark-v2 ::-webkit-scrollbar-track {\n      background: #202431;\n    }\n\n    .power-browser-dark-v2 ::-webkit-scrollbar-thumb {\n      background: #5d6476;\n      border: 2px solid #202431;\n      border-radius: 999px;\n    }\n\n    .power-browser-dark-v2 ::-webkit-scrollbar-thumb:hover {\n      background: #737b91;\n    }\n\n    .power-browser-dark-v2 .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > a:hover,\n    .power-browser-dark-v2 .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > button:hover,\n    .power-browser-dark-v2 .power-browser-state-toggle-v2:hover {\n      background: #343949;\n    }\n\n    .power-browser-dark-v2 .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f,\n    .power-browser-dark-v2 .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f:hover {\n      color: #858b9b !important;\n      background: #343947 !important;\n    }\n\n    .power-browser-dark-v2 .power-browser-state-menu-v2,\n    .power-browser-dark-v2 .power-browser-state-option-v2 {\n      color: #f4f5f7;\n      background: #262a3a;\n      border-color: #444a5b;\n    }\n\n    .power-browser-dark-v2 .power-browser-state-option-v2:hover {\n      background: #343949;\n    }\n\n    .power-browser-dark-v2 .power-browser-state-option-v2.no-access,\n    .power-browser-dark-v2 .power-browser-state-option-v2.no-access:hover {\n      color: #858b9b;\n      background: #343947;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2,\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2 > a,\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2 > button,\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2 > .power-browser-state-switcher-v2 > .power-browser-state-toggle-v2 {\n      color: #4a111b !important;\n      background: #ff9c9c !important;\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b.power-browser-hotfix-active-v2\n      .power-browser-navigation-handle-v2 {\n      color: #4a111b !important;\n      background: #ff9c9c !important;\n      border-color: #e47d83 !important;\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b.power-browser-hotfix-active-v2\n      .power-browser-navigation-handle-v2:hover {\n      background: #ffd1d1 !important;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2 > a:hover,\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2 > button:hover,\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2 > .power-browser-state-switcher-v2 > .power-browser-state-toggle-v2:hover {\n      background: #ffd1d1 !important;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2\n      > .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f,\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2\n      > .power-browser-state-switcher-v2\n      > .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f {\n      color: #805c63 !important;\n      background: #e2bcbc !important;\n      cursor: not-allowed !important;\n    }\n\n    .power-browser-shift-hidden-v2 {\n      visibility: hidden !important;\n      pointer-events: none !important;\n    }\n\n    .power-browser-b5-highlighting-v2 .pane .body .action_diagram .event.active .symbol {\n      box-shadow: 0 0 15px 2px rgba(255, 126, 117, 1);\n    }\n\n    .power-browser-b5-password-v2 {\n      filter: blur(3px);\n      transition: filter 0.25s ease;\n    }\n\n    .power-browser-b5-password-v2:hover,\n    .power-browser-b5-password-v2:focus {\n      filter: blur(0);\n    }\n\n    .power-browser-dark-v2.power-browser-model-search-dialog-v2 {\n      color: #f4f5f7;\n      background: #242836;\n      border-color: #494f60;\n    }\n\n    .power-browser-dark-v2 .power-browser-model-search-header-v2,\n    .power-browser-dark-v2 .power-browser-model-search-footer-v2 {\n      background: #242836;\n      border-color: #444a5b;\n    }\n\n    .power-browser-dark-v2 .power-browser-model-search-input-v2,\n    .power-browser-dark-v2 .power-browser-model-search-title-v2 {\n      color: #f4f5f7;\n    }\n\n    .power-browser-dark-v2 .power-browser-model-search-open-v2 {\n      color: #d5d8e0;\n      background: #282d3b;\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2 .power-browser-model-search-open-v2:hover,\n    .power-browser-dark-v2\n      .power-browser-model-search-open-v2:focus-visible {\n      color: #ff9cbd;\n      background: #343949;\n      border-color: #8d5268;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-model-search-backoffice-v2 {\n      color: #fff;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-model-search-backoffice-v2:hover,\n    .power-browser-dark-v2\n      .power-browser-model-search-backoffice-v2:focus-visible {\n      color: #fff;\n      background: #343949;\n      border-color: #737b91;\n    }\n\n    .power-browser-dark-v2 .power-browser-model-search-result-v2:hover,\n    .power-browser-dark-v2 .power-browser-model-search-result-v2.active,\n    .power-browser-dark-v2 .power-browser-model-search-backoffice-v2:hover {\n      background: #343949;\n    }\n\n    .power-browser-dark-v2.power-browser-artifact-dialog-v2 {\n      color: #f4f5f7;\n      background: #1f2330;\n      border-color: #494f60;\n    }\n\n    .power-browser-dark-v2 .power-browser-artifact-tabs-v2,\n    .power-browser-dark-v2 .power-browser-artifact-browser-v2,\n    .power-browser-dark-v2 .power-browser-artifact-details-v2,\n    .power-browser-dark-v2 .power-browser-artifact-entry-v2,\n    .power-browser-dark-v2 .power-browser-artifact-health-item-v2,\n    .power-browser-dark-v2 .power-browser-artifact-snapshot-v2,\n    .power-browser-dark-v2 .power-browser-artifact-diff-group-v2 {\n      color: #f4f5f7;\n      background: #282d3b;\n      border-color: #404657;\n    }\n\n    .power-browser-dark-v2 .power-browser-artifact-search-v2,\n    .power-browser-dark-v2\n      .power-browser-artifact-code-secondary-v2 {\n      color: #f4f5f7;\n      background: #202431;\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2 .power-browser-artifact-entry-v2:hover,\n    .power-browser-dark-v2 .power-browser-artifact-entry-v2.active,\n    .power-browser-dark-v2\n      .power-browser-artifact-tabs-v2\n      button:hover,\n    .power-browser-dark-v2\n      .power-browser-artifact-tabs-v2\n      button.active {\n      color: #fff;\n      background: #343949;\n    }\n\n    .power-browser-dark-v2.power-browser-settings-dialog-v2 .power-browser-settings-main-v2,\n    .power-browser-dark-v2.power-browser-settings-dialog-v2 .power-browser-settings-content-v2 {\n      background: #1f2330;\n    }\n\n    .power-browser-dark-v2.power-browser-settings-dialog-v2 {\n      --power-browser-settings-flash-rgb: 255, 92, 145;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-header-v2,\n    .power-browser-dark-v2 .power-browser-settings-search-v2,\n    .power-browser-dark-v2 .power-browser-settings-footer-v2,\n    .power-browser-dark-v2 .power-browser-settings-card-v2 {\n      background: #282d3b;\n      border-color: #404657;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-sortable-item-v2 {\n      color: #f4f5f7;\n      background: #202431;\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-priority-v2 {\n      color: #d5d8e0;\n      background: #343949;\n      border-color: #565d70;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-search-v2 input {\n      color: #f4f5f7;\n      background: #202431;\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-scope-v2 {\n      color: #f4f5f7;\n      color-scheme: dark;\n      background-color: #202431;\n      background-image: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23f4f5f7' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E\");\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-scope-v2:hover {\n      background-color: #292e3c;\n      border-color: #737b91;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-scope-v2:focus-visible {\n      border-color: #ff5c91;\n      box-shadow: 0 0 0 3px rgba(255, 92, 145, 0.14);\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-heading-v2 h2,\n    .power-browser-dark-v2 .power-browser-settings-copy-v2 strong,\n    .power-browser-dark-v2 .power-browser-settings-info-title-v2,\n    .power-browser-dark-v2 .power-browser-settings-info-item-v2 dd {\n      color: #f4f5f7;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-info-empty-v2 {\n      color: #aeb4c2;\n      background: #282d3b;\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-diagnostic-v2,\n    .power-browser-dark-v2\n      .power-browser-settings-action-v2 {\n      color: #d5d8e0;\n      background: #282d3b;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-diagnostic-v2 {\n      border-top-color: #4a5061;\n      border-right-color: #4a5061;\n      border-bottom-color: #4a5061;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-action-v2 {\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-timeline-v2\n      li {\n      color: #d5d8e0;\n      background: #282d3b;\n      border-top-color: #4a5061;\n      border-right-color: #4a5061;\n      border-bottom-color: #4a5061;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-timeline-v2\n      li\n      span {\n      color: #aeb4c2;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-diagnostic-v2 strong {\n      color: #f4f5f7;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-copy-value-v2 {\n      color: #c8ccd6;\n      background: #343949;\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-danger-v2 {\n      background: #421f25;\n      border-color: #75404a;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-danger-v2 strong {\n      color: #ffccd3;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-danger-v2 span {\n      color: #e7aab4;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-close-v2 {\n      color: #c8ccd6;\n      background: #363b4b;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-close-v2:hover {\n      color: #ff8eb3;\n      background: #472938;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-reset-v2 {\n      color: #d5d8e0;\n      background: #282d3b;\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-reset-v2:hover {\n      color: #ff9cbd;\n      background: #3d2834;\n      border-color: #8d5268;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-update-v2\n      .power-browser-settings-profile-actions-v2\n      button {\n      color: #d5d8e0;\n      background: #282d3b;\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-update-v2\n      .power-browser-settings-profile-actions-v2\n      button:not(:disabled):hover,\n    .power-browser-dark-v2\n      .power-browser-settings-update-v2\n      .power-browser-settings-profile-actions-v2\n      button:not(:disabled):focus-visible {\n      color: #ff9cbd;\n      background: #3d2834;\n      border-color: #8d5268;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-update-v2\n      .power-browser-settings-profile-actions-v2\n      button:disabled {\n      color: #858b9b;\n      background: #343947;\n      border-color: #444a5b;\n      cursor: wait;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-section-v2 {\n      color: #aeb4c2;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-badge-v2 {\n      color: #d8c7ff;\n      background: #3b3155;\n      border-color: #574876;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-shortcut-v2 {\n      color: #f4f5f7;\n      background: #202431;\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-theme-option-v2 {\n      color: #c8ccd6;\n      background: #202431;\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-size-option-v2 {\n      color: #c8ccd6;\n      background: #202431;\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-size-preview-v2 {\n      color: #e5e8ef;\n      background: #292e3c;\n      border-color: #4a5061;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-size-option-v2[data-size-kind=\"dialog\"]\n      .power-browser-settings-size-preview-v2::before {\n      background: #343949;\n      border-color: #737b91;\n      box-shadow: inset 7px 0 0 #171a24;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-theme-option-v2:hover {\n      border-color: #737b91;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-size-option-v2:hover {\n      border-color: #737b91;\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-theme-option-v2.active {\n      color: #fff;\n      border-color: #ff5c91;\n      box-shadow: 0 0 0 2px rgba(255, 92, 145, 0.14);\n    }\n\n    .power-browser-dark-v2\n      .power-browser-settings-size-option-v2.active {\n      color: #fff;\n      border-color: #ff5c91;\n      box-shadow: 0 0 0 2px rgba(255, 92, 145, 0.14);\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-alert-v2 {\n      color: #ffc4d7;\n      background: #552134;\n      border-color: #733047;\n    }\n\n    .power-browser-dark-v2 .power-browser-settings-alert-v2 strong {\n      color: #ffe4ed;\n    }\n\n    .power-browser-betty-theme-v2\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {\n      overflow: visible;\n      background:\n        linear-gradient(\n          259deg,\n          rgb(233, 0, 76) 0%,\n          rgb(57, 90, 252) 51.9162%,\n          rgb(17, 171, 209) 100%\n        )\n        transparent;\n      border-radius: 12px;\n      box-shadow: none;\n    }\n\n    .power-browser-betty-theme-v2 .power-browser-navigation-handle-v2 {\n      color: #fff;\n      background: linear-gradient(\n        259deg,\n        rgb(233, 0, 76) 0%,\n        rgb(57, 90, 252) 52%,\n        rgb(17, 171, 209) 100%\n      );\n      border-color: transparent;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-choice-option-v2.active {\n      border-color: #395afc;\n      box-shadow: 0 0 0 2px rgba(57, 90, 252, 0.14);\n    }\n\n    .power-browser-betty-theme-v2\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      > a,\n    .power-browser-betty-theme-v2\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      > button,\n    .power-browser-betty-theme-v2 .power-browser-state-toggle-v2 {\n      color: #fff;\n      background: transparent;\n    }\n\n    .power-browser-betty-theme-v2\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      > a:hover,\n    .power-browser-betty-theme-v2\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      > button:hover,\n    .power-browser-betty-theme-v2\n      .power-browser-state-toggle-v2:hover {\n      background: rgba(255, 255, 255, 0.16);\n    }\n\n    .power-browser-betty-theme-v2\n      .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f,\n    .power-browser-betty-theme-v2\n      .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f:hover {\n      color: rgba(255, 255, 255, 0.56) !important;\n      background: rgba(25, 30, 72, 0.16) !important;\n    }\n\n    .power-browser-betty-theme-v2 .power-browser-state-menu-v2,\n    .power-browser-betty-theme-v2 .power-browser-state-option-v2 {\n      color: #29304a;\n      background: #fff;\n      border-color: #cad3ff;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-state-option-v2:hover {\n      color: #233fc4;\n      background: #eef2ff;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-state-option-v2.no-access,\n    .power-browser-betty-theme-v2\n      .power-browser-state-option-v2.no-access:hover {\n      color: #9499aa;\n      background: #f1f2f5;\n    }\n\n    .power-browser-betty-theme-v2.power-browser-model-search-dialog-v2 {\n      border-color: #7189ff;\n      box-shadow: 0 26px 80px rgba(57, 90, 252, 0.25);\n    }\n\n    .power-browser-betty-theme-v2.power-browser-artifact-dialog-v2 {\n      border-color: #7189ff;\n      box-shadow: 0 28px 90px rgba(57, 90, 252, 0.28);\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-artifact-header-v2 {\n      background:\n        linear-gradient(\n          259deg,\n          rgb(233, 0, 76) 0%,\n          rgb(57, 90, 252) 52%,\n          rgb(17, 171, 209) 100%\n        );\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-artifact-entry-v2:hover,\n    .power-browser-betty-theme-v2\n      .power-browser-artifact-entry-v2.active,\n    .power-browser-betty-theme-v2\n      .power-browser-artifact-tabs-v2\n      button:hover,\n    .power-browser-betty-theme-v2\n      .power-browser-artifact-tabs-v2\n      button.active {\n      color: #233fc4;\n      background: linear-gradient(\n        90deg,\n        rgba(233, 0, 76, 0.08),\n        rgba(57, 90, 252, 0.12),\n        rgba(17, 171, 209, 0.1)\n      );\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-model-search-result-v2:hover,\n    .power-browser-betty-theme-v2\n      .power-browser-model-search-result-v2.active,\n    .power-browser-betty-theme-v2\n      .power-browser-model-search-backoffice-v2:hover {\n      background: linear-gradient(\n        90deg,\n        rgba(233, 0, 76, 0.08),\n        rgba(57, 90, 252, 0.12),\n        rgba(17, 171, 209, 0.1)\n      );\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-model-search-backoffice-v2 {\n      color: #000;\n    }\n\n    .power-browser-betty-theme-v2.power-browser-settings-dialog-v2 {\n      --power-browser-settings-flash-rgb: 57, 90, 252;\n      border-color: rgba(57, 90, 252, 0.35);\n      box-shadow: 0 32px 100px rgba(42, 61, 160, 0.32);\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-sidebar-v2 {\n      color: #fff;\n      background:\n        linear-gradient(\n          259deg,\n          rgb(233, 0, 76) 0%,\n          rgb(57, 90, 252) 51.9162%,\n          rgb(17, 171, 209) 100%\n        )\n        transparent;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-tab-v2,\n    .power-browser-betty-theme-v2\n      .power-browser-settings-section-link-v2,\n    .power-browser-betty-theme-v2\n      .power-browser-settings-brand-v2\n      span,\n    .power-browser-betty-theme-v2\n      .power-browser-settings-version-v2,\n    .power-browser-betty-theme-v2\n      .power-browser-settings-feedback-v2 {\n      color: #fff;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-tab-v2:hover,\n    .power-browser-betty-theme-v2\n      .power-browser-settings-tab-v2.active {\n      color: #fff;\n      background: rgba(255, 255, 255, 0.18);\n      box-shadow: none;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-section-link-v2:hover,\n    .power-browser-betty-theme-v2\n      .power-browser-settings-section-link-v2.active {\n      color: #fff;\n      border-left-color: #fff;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-main-v2,\n    .power-browser-betty-theme-v2\n      .power-browser-settings-content-v2 {\n      background: #f3f6ff;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-header-v2,\n    .power-browser-betty-theme-v2\n      .power-browser-settings-search-v2,\n    .power-browser-betty-theme-v2\n      .power-browser-settings-footer-v2,\n    .power-browser-betty-theme-v2\n      .power-browser-settings-card-v2 {\n      background: #fff;\n      border-color: #dce2ff;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-sortable-item-v2 {\n      color: #29304a;\n      background: #f8f9ff;\n      border-color: #dce2ff;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-priority-v2 {\n      color: #395afc;\n      border-color: #bec9ff;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-scope-v2 {\n      color: #29304a;\n      background-color: #f8f9ff;\n      border-color: #bec9ff;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-scope-v2:hover {\n      background-color: #eef2ff;\n      border-color: #8ca0ff;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-scope-v2:focus-visible {\n      border-color: #395afc;\n      box-shadow: 0 0 0 3px rgba(57, 90, 252, 0.14);\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-close-v2 {\n      color: #395afc;\n      background: #edf1ff;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-close-v2:hover {\n      color: #e9004c;\n      background: #fff0f5;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-reset-v2 {\n      color: #395afc;\n      background: #fff;\n      border-color: #aebcff;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-reset-v2:hover {\n      color: #e9004c;\n      background: #fff4f8;\n      border-color: #ed8aad;\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-theme-option-v2.active {\n      border-color: #395afc;\n      box-shadow: 0 0 0 2px rgba(57, 90, 252, 0.14);\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-size-option-v2.active {\n      border-color: #395afc;\n      box-shadow: 0 0 0 2px rgba(57, 90, 252, 0.14);\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-settings-version-v2 {\n      color: #fff;\n    }\n\n    .power-browser-settings-dialog-v2[data-dialog-size=\"xs\"] {\n      grid-template-columns: 190px minmax(0, 1fr);\n      width: min(780px, calc(100vw - 32px));\n      height: min(580px, calc(100vh - 32px));\n    }\n\n    .power-browser-settings-dialog-v2[data-dialog-size=\"sm\"] {\n      grid-template-columns: 205px minmax(0, 1fr);\n      width: min(900px, calc(100vw - 32px));\n      height: min(660px, calc(100vh - 32px));\n    }\n\n    .power-browser-settings-dialog-v2[data-dialog-size=\"md\"] {\n      grid-template-columns: 220px minmax(0, 1fr);\n      width: min(1000px, calc(100vw - 32px));\n      height: min(740px, calc(100vh - 32px));\n    }\n\n    .power-browser-settings-dialog-v2[data-dialog-size=\"lg\"] {\n      grid-template-columns: 235px minmax(0, 1fr);\n      width: min(1100px, calc(100vw - 24px));\n      height: min(790px, calc(100vh - 24px));\n    }\n\n    .power-browser-settings-dialog-v2[data-dialog-size=\"xl\"] {\n      grid-template-columns: 250px minmax(0, 1fr);\n      width: min(1200px, calc(100vw - 20px));\n      height: min(860px, calc(100vh - 20px));\n    }\n\n    .power-browser-settings-dialog-v2[data-text-size=\"xs\"] {\n      --pb-settings-font-micro: 7.5px;\n      --pb-settings-font-small: 9px;\n      --pb-settings-font-body: 11px;\n      --pb-settings-font-input: 10px;\n      --pb-settings-font-title: 17px;\n      --pb-settings-font-large: 12px;\n    }\n\n    .power-browser-settings-dialog-v2[data-text-size=\"sm\"] {\n      --pb-settings-font-micro: 8px;\n      --pb-settings-font-small: 10px;\n      --pb-settings-font-body: 12px;\n      --pb-settings-font-input: 11px;\n      --pb-settings-font-title: 18px;\n      --pb-settings-font-large: 13.5px;\n    }\n\n    .power-browser-settings-dialog-v2[data-text-size=\"lg\"] {\n      --pb-settings-font-micro: 10px;\n      --pb-settings-font-small: 12.5px;\n      --pb-settings-font-body: 15px;\n      --pb-settings-font-input: 14px;\n      --pb-settings-font-title: 23px;\n      --pb-settings-font-large: 17px;\n    }\n\n    .power-browser-settings-dialog-v2[data-text-size=\"xl\"] {\n      --pb-settings-font-micro: 11px;\n      --pb-settings-font-small: 14px;\n      --pb-settings-font-body: 17px;\n      --pb-settings-font-input: 16px;\n      --pb-settings-font-title: 26px;\n      --pb-settings-font-large: 19px;\n    }\n\n    .power-browser-settings-dialog-v2 .power-browser-settings-tab-v2,\n    .power-browser-settings-dialog-v2 .power-browser-settings-footer-v2,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-diagnostic-v2 strong {\n      font-size: var(--pb-settings-font-body);\n    }\n\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-brand-v2 strong {\n      font-size: var(--pb-settings-font-large);\n    }\n\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-heading-v2 h2 {\n      font-size: var(--pb-settings-font-title);\n    }\n\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-copy-v2 strong,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-info-title-v2 {\n      font-size: var(--pb-settings-font-large);\n    }\n\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-section-link-v2,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-description-v2,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-info-item-v2 dd,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-diagnostic-v2 span,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-operation-status-v2,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-brand-v2 span,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-feedback-v2,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-version-v2,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-theme-option-v2,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-size-option-v2 {\n      font-size: var(--pb-settings-font-small);\n    }\n\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-heading-v2 p,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-search-v2 input,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-section-v2,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-shortcut-v2,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-action-v2,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-reset-v2,\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-danger-button-v2 {\n      font-size: var(--pb-settings-font-input);\n    }\n\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-info-item-v2 dt {\n      font-size: var(--pb-settings-font-micro);\n    }\n\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-badge-v2 {\n      font-size: var(--pb-settings-font-micro);\n    }\n\n    @media (max-width: 720px) {\n      .power-browser-settings-dialog-v2,\n      .power-browser-settings-dialog-v2.open {\n        grid-template-columns: 1fr;\n        grid-template-rows: auto minmax(0, 1fr);\n      }\n\n      .power-browser-settings-sidebar-v2 {\n        padding: 14px;\n      }\n\n      .power-browser-settings-brand-v2,\n      .power-browser-settings-version-v2 {\n        display: none;\n      }\n\n      .power-browser-settings-tabs-v2 {\n        height: auto;\n        flex: none;\n        flex-direction: row;\n        overflow-x: auto;\n        overflow-y: hidden;\n        touch-action: pan-x;\n      }\n\n      .power-browser-settings-feedback-v2 {\n        width: auto;\n        flex: 0 0 auto;\n        margin-top: 8px;\n        text-align: center;\n      }\n\n      .power-browser-settings-tab-v2 {\n        width: auto;\n        white-space: nowrap;\n      }\n\n      .power-browser-settings-section-links-v2 {\n        flex: none;\n        flex-direction: row;\n        padding: 0;\n      }\n\n      .power-browser-settings-section-link-v2 {\n        border-left: 0;\n        border-bottom: 1px solid rgba(255, 255, 255, 0.16);\n        white-space: nowrap;\n      }\n\n      .power-browser-settings-card-v2 {\n        grid-template-columns: minmax(0, 1fr);\n      }\n\n      .power-browser-settings-shortcut-v2 {\n        width: 100%;\n        box-sizing: border-box;\n      }\n\n      .power-browser-settings-scope-v2 {\n        width: min(220px, 42vw);\n        min-width: 180px;\n      }\n\n      .power-browser-settings-info-grid-v2 {\n        grid-template-columns: minmax(0, 1fr);\n      }\n\n      .power-browser-settings-diagnostics-v2 {\n        grid-template-columns: minmax(0, 1fr);\n      }\n\n      .power-browser-settings-danger-v2 {\n        align-items: stretch;\n        flex-direction: column;\n      }\n\n      .power-browser-settings-theme-picker-v2 {\n        width: 100%;\n      }\n\n      .power-browser-settings-size-picker-v2 {\n        width: 100%;\n      }\n\n      .power-browser-settings-choice-picker-v2 {\n        width: 100%;\n      }\n\n      .power-browser-education-body-v2 {\n        grid-template-columns: minmax(0, 1fr);\n      }\n\n      .power-browser-education-header-v2 {\n        padding: 20px;\n      }\n\n      .power-browser-education-footer-v2 {\n        align-items: stretch;\n        flex-direction: column-reverse;\n      }\n    }\n\n    @media (prefers-reduced-motion: reduce) {\n      .power-browser-navigation-auto-hide-v2,\n      .power-browser-navigation-handle-v2 svg {\n        transition-duration: 0.01ms !important;\n      }\n\n      :is(\n          .power-browser-settings-dialog-v2,\n          .power-browser-model-search-dialog-v2,\n          .power-browser-artifact-dialog-v2,\n          .power-browser-command-dialog-v2,\n          .power-browser-education-dialog-v2,\n          .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b\n        )\n        *,\n      :is(\n          .power-browser-settings-dialog-v2,\n          .power-browser-model-search-dialog-v2,\n          .power-browser-artifact-dialog-v2,\n          .power-browser-command-dialog-v2,\n          .power-browser-education-dialog-v2,\n          .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b\n        )\n        *::before,\n      :is(\n          .power-browser-settings-dialog-v2,\n          .power-browser-model-search-dialog-v2,\n          .power-browser-artifact-dialog-v2,\n          .power-browser-command-dialog-v2,\n          .power-browser-education-dialog-v2,\n          .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b\n        )\n        *::after {\n        scroll-behavior: auto !important;\n        animation-duration: 0.01ms !important;\n        animation-iteration-count: 1 !important;\n        transition-duration: 0.01ms !important;\n      }\n    }\n");
+GM_addStyle("\n    /* Font stacks for every Power Browser element, including the ones it adds\n       to Betty Blocks dialogs, so they are defined on the page root. */\n    :root {\n      --pb-font-sans: Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n      --pb-font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;\n    }\n\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px !important;\n      width: min(900px, calc(100vw - 48px)) !important;\n      max-width: min(900px, calc(100vw - 48px)) !important;\n      height: min(880px, calc(100vh - 88px)) !important;\n      min-height: min(720px, calc(100vh - 88px)) !important;\n      max-height: calc(100vh - 88px) !important;\n      grid-template-rows: auto minmax(0, 1fr) auto auto !important;\n      overflow: hidden !important;\n      transform: translateX(-50%) !important;\n    }\n\n    .power-browser-action-playground-dialog-v2\n      > .box-border.overflow-auto {\n      min-height: 0 !important;\n      overflow-x: hidden !important;\n      overflow-y: auto !important;\n      padding-right: 6px;\n    }\n\n    .power-browser-action-playground-dialog-v2\n      > .flex.flex-row.justify-between.gap-2 {\n      position: relative;\n      z-index: 1;\n      flex-shrink: 0;\n      background: white;\n    }\n\n    .power-browser-action-playground-dialog-v2\n      [data-power-browser-action-headers-v2] {\n      padding-bottom: 4px;\n    }\n\n    .power-browser-action-playground-dialog-v2\n      [data-power-browser-action-headers-v2]\n      textarea {\n      min-height: 112px;\n    }\n\n    .power-browser-action-playground-dialog-v2\n      textarea[data-power-browser-action-variables-v2] {\n      max-height: calc(12em + 16px) !important;\n    }\n\n    .power-browser-action-alert-v2 {\n      display: none;\n      margin: 4px 0 12px;\n      padding: 10px 12px;\n      color: #991b1b;\n      background: #fef2f2;\n      border: 1px solid #fecaca;\n      border-radius: 6px;\n      font: 500 12px/1.4 var(--pb-font-sans);\n    }\n\n    .power-browser-action-alert-v2.open {\n      display: block;\n    }\n\n    .power-browser-action-logs-panel-v350 {\n      min-height: 260px;\n      padding: 12px 2px 4px;\n      color: #343844;\n      font: 13px/1.4 var(--pb-font-sans);\n    }\n\n    .power-browser-action-logs-toolbar-v350,\n    .power-browser-action-logs-toolbar-v350 > div {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 8px;\n    }\n\n    .power-browser-action-logs-toolbar-v350 button {\n      padding: 6px 9px;\n      border: 1px solid #d1d5db;\n      border-radius: 5px;\n      background: #fff;\n      cursor: pointer;\n    }\n\n    .power-browser-action-logs-toolbar-v350 button:disabled {\n      opacity: 0.45;\n      cursor: not-allowed;\n    }\n\n    .power-browser-action-logs-list-v350 {\n      margin-top: 12px;\n      overflow: hidden;\n      border: 1px solid #e5e7eb;\n      border-radius: 6px;\n    }\n\n    .power-browser-action-log-row-v350 {\n      display: grid;\n      grid-template-columns: 16px 70px minmax(0, 1fr) 120px auto;\n      align-items: center;\n      gap: 12px;\n      padding: 9px 10px;\n      border-bottom: 1px solid #e5e7eb;\n      border-left: 4px solid #6b7280;\n      color: inherit;\n      cursor: pointer;\n      text-decoration: none;\n    }\n\n    .power-browser-action-log-item-v350:last-child\n      .power-browser-action-log-row-v350 {\n      border-bottom: 0;\n    }\n\n    .power-browser-action-log-row-v350:focus-visible {\n      outline: 2px solid #f97316;\n      outline-offset: -2px;\n    }\n\n    .power-browser-action-log-chevron-v350 {\n      color: #6b7280;\n      font-size: 18px;\n      line-height: 1;\n      text-align: center;\n    }\n\n    .power-browser-action-log-row-v350[data-level=\"error\"] {\n      border-left-color: #b91c1c;\n      background: #fff7f7;\n    }\n\n    .power-browser-action-log-row-v350[data-level=\"warning\"],\n    .power-browser-action-log-row-v350[data-level=\"warn\"] {\n      border-left-color: #b45309;\n    }\n\n    .power-browser-action-log-row-v350[data-level=\"info\"] {\n      border-left-color: #15803d;\n    }\n\n    .power-browser-action-log-level-v350 {\n      padding: 3px 6px;\n      border-radius: 4px;\n      background: #f3f4f6;\n      font-size: 11px;\n      text-align: center;\n      text-transform: capitalize;\n    }\n\n    .power-browser-action-log-message-v350 {\n      min-width: 0;\n      overflow: hidden;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n\n    .power-browser-action-log-service-v350,\n    .power-browser-action-log-row-v350 time {\n      color: #6b7280;\n      font-size: 11px;\n      white-space: nowrap;\n    }\n\n    .power-browser-action-logs-empty-v350 {\n      padding: 30px;\n      color: #6b7280;\n      text-align: center;\n    }\n\n    .power-browser-action-log-details-v350 {\n      padding: 10px 12px 14px 28px;\n      color: #4b5563;\n      background: #fafafa;\n      border-bottom: 1px solid #e5e7eb;\n    }\n\n    .power-browser-action-local-log-v350\n      .power-browser-action-log-row-v350 {\n      border-left-color: #ea580c;\n      background: #fff7ed;\n    }\n\n    .power-browser-action-response-v350 > strong {\n      display: block;\n      margin-bottom: 7px;\n      color: #374151;\n    }\n\n    .power-browser-action-response-v350 > pre {\n      max-height: 360px;\n      margin: 0;\n      padding: 10px;\n      overflow: auto;\n      color: #e5e7eb;\n      background: #1f2937;\n      border-radius: 5px;\n      font: 11px/1.5 var(--pb-font-mono);\n      white-space: pre-wrap;\n      word-break: break-word;\n    }\n\n    /* Navigator bar: a floating dock at the top centre of the page. The\n       container is only as wide as the dock; in auto-hide mode it slides up\n       by its own height, which leaves the handle below it at the top edge. */\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b {\n      position: fixed;\n      top: 0;\n      left: 50%;\n      z-index: 2147483647;\n      box-sizing: border-box;\n      width: max-content;\n      max-width: calc(100vw - 16px);\n      margin: 0;\n      padding: 8px 0 0;\n      color: var(--pb-nav-text);\n      background: transparent !important;\n      box-shadow: none !important;\n      font: 500 13px/18px var(--pb-font-sans);\n      letter-spacing: normal;\n      text-align: left;\n      transform: translateX(-50%);\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b [hidden] {\n      display: none !important;\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b *,\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b *::before,\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b *::after {\n      box-sizing: border-box;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {\n      position: relative;\n      display: flex !important;\n      flex-wrap: wrap;\n      align-items: center;\n      justify-content: center;\n      gap: 4px;\n      width: max-content;\n      max-width: 100%;\n      margin: 0;\n      padding: 5px;\n      color: var(--pb-nav-text-muted);\n      background: var(--pb-nav-bg);\n      border: 1px solid var(--pb-nav-border);\n      border-radius: 16px;\n      box-shadow: var(--pb-nav-shadow);\n      white-space: nowrap;\n    }\n\n    .power-browser-dock-group-v2 {\n      display: flex;\n      flex-wrap: wrap;\n      align-items: center;\n      justify-content: center;\n      gap: 4px;\n    }\n\n    .power-browser-dock-group-divided-v2::before {\n      width: 1px;\n      height: 24px;\n      margin: 0 5px;\n      content: \"\";\n      background: var(--pb-nav-divider);\n    }\n\n    .power-browser-dock-group-wrapped-v2::before {\n      visibility: hidden;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 .power-browser-nav-item-v2 {\n      position: relative;\n      display: inline-flex;\n      align-items: center;\n      justify-content: center;\n      gap: 8px;\n      min-width: 44px;\n      height: 44px;\n      margin: 0;\n      padding: 0 12px;\n      color: var(--pb-nav-text-muted);\n      background: transparent;\n      border: 0;\n      border-radius: 11px;\n      box-shadow: none;\n      font: inherit;\n      text-decoration: none;\n      text-transform: none;\n      white-space: nowrap;\n      cursor: pointer;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      .power-browser-nav-item-v2:hover {\n      color: var(--pb-nav-text);\n      background: var(--pb-nav-item-hover);\n      text-decoration: none;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      .power-browser-nav-item-v2:focus-visible {\n      outline: 2px solid var(--pb-nav-text);\n      outline-offset: 1px;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      .power-browser-nav-item-v2:is([aria-current=\"page\"], [aria-expanded=\"true\"]) {\n      color: var(--pb-nav-text);\n      background: var(--pb-nav-item-active);\n      font-weight: 600;\n    }\n\n    /* The current destination carries a short bar under its icon, so the\n       state never depends on the background colour alone. */\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      .power-browser-nav-item-v2[aria-current=\"page\"]::after {\n      position: absolute;\n      bottom: 5px;\n      left: 14px;\n      width: 16px;\n      height: 3px;\n      content: \"\";\n      background: var(--pb-nav-accent);\n      border-radius: 2px;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 .power-browser-nav-item-v2 svg {\n      flex: 0 0 auto;\n      width: 20px;\n      height: 20px;\n      margin: 0;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      .power-browser-nav-item-v2\n      svg:not(.power-browser-stroke-icon-v2) {\n      fill: currentColor;\n    }\n\n    .power-browser-nav-label-v2 {\n      max-width: 200px;\n      overflow: hidden;\n      text-overflow: ellipsis;\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b:not(.power-browser-icon-only-v2)\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      .power-browser-nav-labelled-v2:not(.power-browser-state-toggle-v2) {\n      padding: 0 10px;\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b:not(.power-browser-icon-only-v2)\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      .power-browser-nav-labelled-v2[aria-current=\"page\"]::after {\n      left: 12px;\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b:not(.power-browser-icon-only-v2)\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      #buttonRuntimeModelSearch {\n      padding: 0 12px;\n      background: var(--pb-nav-item-hover);\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b:not(.power-browser-icon-only-v2)\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      #buttonRuntimeModelSearch:hover {\n      background: var(--pb-nav-item-active);\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f {\n      color: var(--pb-nav-text-disabled) !important;\n      background: transparent !important;\n      cursor: not-allowed !important;\n      pointer-events: none;\n    }\n\n    /* The bearer button keeps pointer events while disabled so that its\n       tooltip can explain why the token is unavailable. */\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      #buttonCopyBearer.button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f {\n      pointer-events: auto;\n    }\n\n    .power-browser-hidden-v2,\n    .power-browser-settings-file-input-v2,\n    .power-browser-setting-hidden-v2 {\n      display: none !important;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      .power-browser-bearer-copied-v2 {\n      color: var(--pb-nav-text) !important;\n      background: var(--pb-nav-success) !important;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      .power-browser-bearer-error-v2 {\n      color: var(--pb-nav-text) !important;\n      background: var(--pb-nav-danger) !important;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      #settingsButton.power-browser-update-available-v2::after {\n      position: absolute;\n      top: 9px;\n      right: 9px;\n      width: 8px;\n      height: 8px;\n      content: \"\";\n      background: var(--pb-nav-accent);\n      border-radius: 50%;\n      box-shadow: 0 0 0 2px var(--pb-nav-bg);\n    }\n\n    .power-browser-environment-badge-v2 {\n      margin: 0 2px;\n      padding: 3px 8px;\n      color: var(--pb-nav-text);\n      background: var(--pb-nav-item-active);\n      border-radius: 6px;\n      font: 700 11px/16px var(--pb-font-sans);\n      letter-spacing: 0.04em;\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b[data-environment=\"production\"]\n      .power-browser-environment-badge-v2 {\n      background: var(--pb-nav-danger);\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b[data-environment=\"production\"]\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {\n      box-shadow:\n        0 0 0 2px var(--pb-nav-danger),\n        var(--pb-nav-shadow);\n    }\n\n    /* Hotfix mode recolours the whole dock as a warning and adds a dashed\n       outline, so it reads as a warning without relying on colour. */\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b.power-browser-hotfix-active-v2 {\n      --pb-nav-bg: var(--pb-hotfix-bg);\n      --pb-nav-border: var(--pb-hotfix-outline);\n      --pb-nav-text: var(--pb-hotfix-text);\n      --pb-nav-text-muted: var(--pb-hotfix-text);\n      --pb-nav-text-disabled: var(--pb-hotfix-outline);\n      --pb-nav-item-hover: var(--pb-hotfix-hover);\n      --pb-nav-item-active: var(--pb-hotfix-active);\n      --pb-nav-divider: var(--pb-hotfix-active);\n      --pb-nav-accent: var(--pb-hotfix-text);\n    }\n\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b.power-browser-hotfix-active-v2\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {\n      outline: 2px dashed var(--pb-hotfix-outline);\n      outline-offset: 2px;\n    }\n\n    .power-browser-nav-tooltip-v2 {\n      position: absolute;\n      top: 0;\n      left: 0;\n      z-index: 4;\n      width: max-content;\n      max-width: min(320px, calc(100vw - 16px));\n      padding: 5px 9px;\n      color: var(--pb-tooltip-text);\n      background: var(--pb-tooltip-bg);\n      border: 1px solid var(--pb-tooltip-border);\n      border-radius: 8px;\n      box-shadow: var(--pb-tooltip-shadow);\n      font: 500 12px/16px var(--pb-font-sans);\n      white-space: normal;\n    }\n\n    .power-browser-navigation-handle-v2 {\n      position: absolute;\n      top: 100%;\n      left: 50%;\n      display: none;\n      align-items: flex-start;\n      justify-content: center;\n      width: 72px;\n      height: 44px;\n      margin: 0;\n      padding: 0;\n      background: transparent;\n      border: 0;\n      transform: translateX(-50%);\n      cursor: pointer;\n    }\n\n    .power-browser-navigation-handle-tab-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: center;\n      width: 64px;\n      height: 22px;\n      color: var(--pb-nav-text-muted);\n      background: var(--pb-nav-bg);\n      border: 1px solid var(--pb-nav-border);\n      border-top: 0;\n      border-radius: 0 0 11px 11px;\n    }\n\n    .power-browser-navigation-handle-v2:hover\n      .power-browser-navigation-handle-tab-v2 {\n      color: var(--pb-nav-text);\n    }\n\n    .power-browser-navigation-handle-tab-v2 svg {\n      width: 16px;\n      height: 16px;\n      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);\n    }\n\n    .power-browser-navigation-auto-hide-v2 {\n      transform: translate(-50%, -100%);\n      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);\n      will-change: transform;\n    }\n\n    .power-browser-navigation-auto-hide-v2.power-browser-navigation-open-v2 {\n      transform: translate(-50%, 0);\n    }\n\n    /* The hidden dock sits just above the viewport; without this its shadow,\n       production ring and hotfix outline would show along the top edge. */\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b.power-browser-navigation-auto-hide-v2:not(.power-browser-navigation-open-v2)\n      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {\n      outline: none;\n      box-shadow: none;\n    }\n\n    .power-browser-navigation-auto-hide-v2\n      .power-browser-navigation-handle-v2 {\n      display: flex;\n    }\n\n    .power-browser-navigation-auto-hide-v2.power-browser-navigation-open-v2\n      .power-browser-navigation-handle-tab-v2\n      svg {\n      transform: rotate(180deg);\n    }\n\n    .power-browser-state-switcher-v2 {\n      position: relative;\n      display: inline-flex;\n    }\n\n    .power-browser-state-toggle-label-v2 {\n      max-width: 180px;\n    }\n\n    .power-browser-state-toggle-chevron-v2 {\n      display: inline-flex;\n      margin-left: -2px;\n    }\n\n    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732\n      .power-browser-state-toggle-chevron-v2\n      svg {\n      width: 16px;\n      height: 16px;\n      transition: transform 140ms ease;\n    }\n\n    .power-browser-state-toggle-v2[aria-expanded=\"true\"]\n      .power-browser-state-toggle-chevron-v2\n      svg {\n      transform: rotate(180deg);\n    }\n\n    .power-browser-icon-only-v2:not(.power-browser-show-sandbox-name-v2)\n      .power-browser-state-toggle-chevron-v2 {\n      display: none;\n    }\n\n    .power-browser-state-menu-v2,\n    .power-browser-state-status-v2 {\n      position: absolute;\n      top: calc(100% + 14px);\n      left: 0;\n      z-index: 3;\n      display: none;\n      flex-direction: column;\n      max-width: calc(100vw - 16px);\n      color: var(--pb-text-control);\n      background: var(--pb-menu-bg);\n      border: 1px solid var(--pb-menu-border);\n      border-radius: 14px;\n      box-shadow: var(--pb-menu-shadow);\n      font: 400 13px/18px var(--pb-font-sans);\n      text-align: left;\n      white-space: normal;\n      cursor: default;\n    }\n\n    .power-browser-state-menu-v2 {\n      gap: 2px;\n      width: 360px;\n      max-height: calc(100vh - 96px);\n      padding: 8px;\n      overflow-y: auto;\n      overscroll-behavior: contain;\n    }\n\n    .power-browser-state-switcher-v2.open .power-browser-state-menu-v2 {\n      display: flex;\n    }\n\n    .power-browser-state-menu-header-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 2px;\n      padding: 8px 10px 10px;\n    }\n\n    .power-browser-state-menu-header-v2 strong {\n      color: var(--pb-text-control);\n      font-weight: 600;\n    }\n\n    .power-browser-state-menu-header-v2 span,\n    .power-browser-state-option-v2 small {\n      color: var(--pb-text-muted);\n      font: 500 12px/16px var(--pb-font-sans);\n    }\n\n    /* Rows are 44px high with a 2px gap, which the connector height below\n       relies on: each connector reaches up to the row it belongs under. */\n    .power-browser-state-option-v2 {\n      position: relative;\n      display: flex;\n      flex: 0 0 44px;\n      align-items: center;\n      gap: 8px;\n      width: 100%;\n      height: 44px;\n      margin: 0;\n      padding: 0 10px 0\n        calc(\n          10px + var(--power-browser-depth, 0) * 20px +\n            min(var(--power-browser-depth, 0), 1) * 4px\n        );\n      color: var(--pb-text-control);\n      background: transparent;\n      border: 0;\n      border-radius: 9px;\n      font: 500 13px/18px var(--pb-font-sans);\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-state-option-v2 > span:first-child {\n      flex: 1;\n      min-width: 0;\n      overflow: hidden;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n\n    .power-browser-state-option-v2 small {\n      flex: 0 1 auto;\n      max-width: 50%;\n      overflow: hidden;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n\n    .power-browser-state-option-nested-v2::before {\n      position: absolute;\n      bottom: 21px;\n      left: calc(var(--power-browser-depth) * 20px - 4px);\n      width: 10px;\n      height: calc(var(--power-browser-tree-span) * 46px - 16px);\n      content: \"\";\n      border-bottom: 1.5px solid var(--pb-menu-tree-line);\n      border-left: 1.5px solid var(--pb-menu-tree-line);\n      border-radius: 0 0 0 5px;\n      pointer-events: none;\n    }\n\n    .power-browser-state-option-v2:hover:not(:disabled),\n    .power-browser-state-option-v2:focus-visible {\n      background: var(--pb-menu-item-hover);\n    }\n\n    .power-browser-state-option-v2:focus-visible {\n      outline: 2px solid var(--pb-focus-ring);\n      outline-offset: -2px;\n    }\n\n    .power-browser-state-option-root-v2,\n    .power-browser-state-option-v2.current {\n      font-weight: 600;\n    }\n\n    .power-browser-state-option-v2.current {\n      background: var(--pb-menu-item-hover);\n      cursor: default;\n    }\n\n    .power-browser-state-current-v2 {\n      display: inline-flex;\n      color: var(--pb-text-accent);\n    }\n\n    .power-browser-state-current-v2 svg {\n      width: 16px;\n      height: 16px;\n    }\n\n    .power-browser-state-option-v2.no-access,\n    .power-browser-state-option-v2.no-access small {\n      color: var(--pb-menu-disabled-text);\n      cursor: not-allowed;\n    }\n\n    .power-browser-state-group-v2 {\n      display: block;\n      margin: 6px 0 0;\n      padding: 10px 10px 4px;\n      color: var(--pb-text-muted);\n      border-top: 1px solid var(--pb-surface-divider);\n      font: 600 11px/14px var(--pb-font-sans);\n      letter-spacing: 0.06em;\n      text-transform: uppercase;\n    }\n\n    .power-browser-state-status-v2 {\n      gap: 8px;\n      width: 320px;\n      padding: 14px;\n      color: var(--pb-text-muted);\n    }\n\n    /* Bridges the gap to the toggle so the popover stays open while the\n       pointer moves onto it. */\n    .power-browser-state-status-v2::before {\n      position: absolute;\n      bottom: 100%;\n      left: 0;\n      width: 100%;\n      height: 14px;\n      content: \"\";\n    }\n\n    .power-browser-state-switcher-v2:not([data-status=\"ready\"]):hover\n      .power-browser-state-status-v2,\n    .power-browser-state-switcher-v2:not([data-status=\"ready\"]):focus-within\n      .power-browser-state-status-v2 {\n      display: flex;\n    }\n\n    .power-browser-state-status-v2 strong {\n      color: var(--pb-text-control);\n      font-weight: 600;\n    }\n\n    .power-browser-state-status-actions-v2 {\n      display: flex;\n      flex-wrap: wrap;\n      gap: 8px;\n      margin-top: 4px;\n    }\n\n    /* Shared button styles for the redesigned surfaces. */\n    .power-browser-button-v2,\n    .power-browser-button-primary-v2,\n    .power-browser-button-danger-v2 {\n      display: inline-flex;\n      align-items: center;\n      justify-content: center;\n      gap: 8px;\n      min-height: 44px;\n      margin: 0;\n      padding: 0 16px;\n      color: var(--pb-text);\n      background: var(--pb-surface);\n      border: 1px solid var(--pb-control-border);\n      border-radius: 11px;\n      font: 600 13px/18px var(--pb-font-sans);\n      text-align: center;\n      text-decoration: none;\n      white-space: nowrap;\n      cursor: pointer;\n    }\n\n    .power-browser-button-v2:hover:not(:disabled) {\n      background: var(--pb-surface-muted);\n    }\n\n    .power-browser-button-primary-v2 {\n      color: var(--pb-primary-text);\n      background: var(--pb-primary-bg);\n      border-color: var(--pb-primary-bg);\n    }\n\n    .power-browser-button-primary-v2:hover:not(:disabled) {\n      background: var(--pb-primary-hover-bg);\n      border-color: var(--pb-primary-hover-bg);\n    }\n\n    .power-browser-button-danger-v2 {\n      color: #fff;\n      background: var(--pb-danger-button-bg);\n      border-color: var(--pb-danger-button-bg);\n    }\n\n    .power-browser-button-danger-v2:hover:not(:disabled) {\n      background: var(--pb-danger-button-hover-bg);\n      border-color: var(--pb-danger-button-hover-bg);\n    }\n\n    :is(\n        .power-browser-button-v2,\n        .power-browser-button-primary-v2,\n        .power-browser-button-danger-v2\n      ):disabled {\n      cursor: not-allowed;\n      opacity: 0.55;\n    }\n\n    :is(\n        .power-browser-button-v2,\n        .power-browser-button-primary-v2,\n        .power-browser-button-danger-v2\n      ):focus-visible {\n      outline: 2px solid var(--pb-focus-ring);\n      outline-offset: 2px;\n    }\n\n    .power-browser-link-v2 {\n      display: inline-flex;\n      align-items: center;\n      align-self: flex-start;\n      min-height: 28px;\n      margin: 0;\n      padding: 0;\n      color: var(--pb-text-accent);\n      background: none;\n      border: 0;\n      font: 600 13px/18px var(--pb-font-sans);\n      text-align: left;\n      text-decoration: none;\n      cursor: pointer;\n    }\n\n    .power-browser-link-v2:hover {\n      color: var(--pb-text-accent-hover);\n      text-decoration: underline;\n    }\n\n    .power-browser-link-v2:focus-visible {\n      outline: 2px solid var(--pb-focus-ring);\n      outline-offset: 2px;\n    }\n\n    .power-browser-chip-v2 {\n      position: relative;\n      display: inline-flex;\n      align-items: center;\n      padding: 2px 8px;\n      color: var(--pb-chip-text);\n      background: var(--pb-chip-bg);\n      border-radius: 999px;\n      font: 700 11px/16px var(--pb-font-sans);\n      white-space: nowrap;\n    }\n\n    .power-browser-chip-v2[data-tone=\"info\"] {\n      color: var(--pb-chip-info-text);\n      background: var(--pb-chip-info-bg);\n    }\n\n    .power-browser-chip-v2[data-tone=\"warn\"] {\n      color: var(--pb-chip-warn-text);\n      background: var(--pb-chip-warn-bg);\n    }\n\n    .power-browser-chip-v2[data-tone=\"success\"] {\n      color: var(--pb-chip-success-text);\n      background: var(--pb-chip-success-bg);\n    }\n\n    .power-browser-model-search-overlay-v2,\n    .power-browser-artifact-overlay-v2,\n    .power-browser-settings-overlay-v2,\n    .power-browser-command-overlay-v2,\n    .power-browser-education-overlay-v2 {\n      position: fixed;\n      inset: 0;\n      display: none;\n      background: rgba(19, 23, 34, 0.5);\n      backdrop-filter: blur(4px);\n      z-index: 2147483646;\n    }\n\n    .power-browser-model-search-overlay-v2.open,\n    .power-browser-artifact-overlay-v2.open,\n    .power-browser-settings-overlay-v2.open,\n    .power-browser-command-overlay-v2.open,\n    .power-browser-education-overlay-v2.open {\n      display: block;\n    }\n\n    .power-browser-model-search-overlay-v2 {\n      background: rgba(20, 24, 35, 0.45);\n      backdrop-filter: blur(2px);\n    }\n\n    .power-browser-model-search-dialog-v2,\n    .power-browser-artifact-dialog-v2,\n    .power-browser-settings-dialog-v2,\n    .power-browser-command-dialog-v2,\n    .power-browser-education-dialog-v2 {\n      position: fixed;\n      left: 50%;\n      display: none;\n      overflow: hidden;\n      font-family: var(--pb-font-sans);\n      z-index: 2147483647;\n    }\n\n    .power-browser-model-search-dialog-v2.open,\n    .power-browser-command-dialog-v2.open,\n    .power-browser-education-dialog-v2.open {\n      display: flex;\n      flex-direction: column;\n    }\n\n    :root[data-power-browser-native-search-proxy=\"true\"] #searchbox,\n    #searchbox[data-power-browser-quick-switcher-proxy=\"true\"] {\n      display: none !important;\n    }\n\n    .power-browser-model-search-dialog-v2 {\n      top: clamp(55px, 10vh, 120px);\n      width: min(720px, calc(100vw - 32px));\n      max-height: min(720px, 80vh);\n      transform: translateX(-50%);\n      color: var(--pb-text, #262a3a);\n      background: var(--pb-search-bg, #fff);\n      border: 1px solid var(--pb-dialog-border, rgba(233, 0, 76, 0.2));\n      border-radius: 14px;\n      box-shadow: var(--pb-search-shadow, 0 28px 80px rgba(20, 24, 35, 0.28));\n    }\n\n    .power-browser-model-search-header-v2 {\n      display: flex;\n      align-items: center;\n      gap: 12px;\n      padding: 16px 18px;\n      background: var(--pb-search-bg, transparent);\n      border-bottom: 1px solid var(--pb-search-border, #e6e7eb);\n    }\n\n    .power-browser-model-search-header-v2 svg {\n      width: 20px;\n      height: 20px;\n      fill: #e9004c;\n    }\n\n    .power-browser-model-search-input-v2 {\n      flex: 1;\n      min-width: 0;\n      padding: 0;\n      border: 0;\n      outline: 0;\n      color: var(--pb-text, #262a3a);\n      background: transparent;\n      font: 500 17px var(--pb-font-sans);\n    }\n\n    .power-browser-model-search-shortcut-v2,\n    .power-browser-model-search-count-v2 {\n      color: #777d8c;\n      font-size: 12px;\n      white-space: nowrap;\n    }\n\n    .power-browser-model-search-results-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 4px;\n      min-width: 0;\n      margin: 0;\n      padding: 8px;\n      overflow-x: hidden;\n      overflow-y: auto;\n      overscroll-behavior: contain;\n      list-style: none;\n    }\n\n    .power-browser-model-search-result-row-v2 {\n      display: grid;\n      grid-template-columns: minmax(0, 1fr) auto;\n      align-items: stretch;\n      gap: 4px;\n      min-width: 0;\n    }\n\n    .power-browser-model-search-result-v2 {\n      box-sizing: border-box;\n      display: grid;\n      grid-template-columns: auto minmax(0, 1fr) auto;\n      align-items: center;\n      gap: 12px;\n      min-width: 0;\n      width: 100%;\n      padding: 11px 12px;\n      border: 0;\n      border-radius: 8px;\n      color: #262a3a;\n      background: transparent;\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-model-search-result-v2:hover,\n    .power-browser-model-search-result-v2.active {\n      background: var(--pb-highlight-bg, #fff0f5);\n    }\n\n    .power-browser-model-search-chip-v2 {\n      min-width: 58px;\n      padding: 4px 7px;\n      border-radius: 999px;\n      color: #6b2541;\n      background: #ffdbe8;\n      font-size: 10px;\n      font-weight: 700;\n      text-align: center;\n      text-transform: uppercase;\n    }\n\n    .power-browser-model-search-chip-v2.property {\n      color: #24546c;\n      background: #dceff8;\n    }\n\n    .power-browser-model-search-chip-v2.relation {\n      color: #614e13;\n      background: #fff0b8;\n    }\n\n    .power-browser-model-search-chip-v2.navigation {\n      color: #3d4050;\n      background: #e7e9ef;\n    }\n\n    .power-browser-model-search-chip-v2.page {\n      color: #31543a;\n      background: #dff2e3;\n    }\n\n    .power-browser-model-search-chip-v2.action {\n      color: #58398a;\n      background: #eadffd;\n    }\n\n    .power-browser-model-search-chip-v2.view {\n      color: #6b4521;\n      background: #f8e6ce;\n    }\n\n    .power-browser-model-search-copy-v2 {\n      min-width: 0;\n    }\n\n    .power-browser-model-search-title-v2 {\n      display: block;\n      overflow: hidden;\n      color: var(--pb-text, #262a3a);\n      font-size: 14px;\n      font-weight: 650;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n\n    .power-browser-model-search-meta-v2 {\n      display: block;\n      margin-top: 3px;\n      overflow: hidden;\n      color: #777d8c;\n      font-size: 11px;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n\n    .power-browser-model-search-open-v2 {\n      box-sizing: border-box;\n      padding: 5px 8px;\n      border: 1px solid var(--pb-field-border, #d9dbe2);\n      border-radius: 6px;\n      color: var(--pb-text-secondary, #4e5360);\n      background: var(--pb-surface, #fff);\n      font-size: 11px;\n      white-space: nowrap;\n      cursor: pointer;\n      appearance: none;\n    }\n\n    .power-browser-model-search-open-v2:hover,\n    .power-browser-model-search-open-v2:focus-visible {\n      border-color: var(--pb-search-open-border, #e9004c);\n      color: var(--pb-text-accent, #e9004c);\n      background: var(--pb-surface-hover, #fff);\n      outline: none;\n    }\n\n    .power-browser-model-search-backoffice-v2 {\n      box-sizing: border-box;\n      display: inline-flex;\n      align-items: center;\n      justify-content: center;\n      min-width: 42px;\n      width: 42px;\n      padding: 0;\n      border: 1px solid transparent;\n      border-radius: 8px;\n      color: var(--pb-backoffice-text, #000);\n      background: transparent;\n      cursor: pointer;\n    }\n\n    .power-browser-model-search-backoffice-v2:hover,\n    .power-browser-model-search-backoffice-v2:focus-visible {\n      color: var(--pb-backoffice-text, #e9004c);\n      background: var(--pb-surface-hover, #fff0f5);\n      border-color: var(--pb-border-hover, #ffd0df);\n      outline: none;\n    }\n\n    .power-browser-model-search-backoffice-v2 svg {\n      width: 18px;\n      height: 18px;\n      fill: currentColor;\n    }\n\n    .power-browser-model-search-empty-v2 {\n      padding: 32px 20px;\n      color: #777d8c;\n      font-size: 13px;\n      text-align: center;\n    }\n\n    .power-browser-model-search-footer-v2 {\n      display: flex;\n      justify-content: space-between;\n      gap: 12px;\n      padding: 9px 16px;\n      color: #777d8c;\n      background: var(--pb-search-bg, #f7f7f9);\n      border-top: 1px solid var(--pb-search-border, #e6e7eb);\n      font-size: 11px;\n    }\n\n    .power-browser-artifact-dialog-v2 {\n      top: 50%;\n      width: min(1120px, calc(100vw - 32px));\n      height: min(800px, calc(100vh - 32px));\n      transform: translate(-50%, -50%);\n      color: var(--pb-text, #282c3a);\n      background: var(--pb-dialog-bg, #f7f7f9);\n      border: 1px solid var(--pb-dialog-border, rgba(233, 0, 76, 0.2));\n      border-radius: 16px;\n      box-shadow: var(--pb-dialog-shadow, 0 32px 100px rgba(15, 18, 28, 0.34));\n    }\n\n    .power-browser-artifact-dialog-v2.open {\n      display: grid;\n      grid-template-rows: auto auto minmax(0, 1fr);\n    }\n\n    .power-browser-artifact-header-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 16px;\n      padding: 17px 20px;\n      color: #fff;\n      background: var(--pb-header-bg, #262a3a);\n    }\n\n    .power-browser-artifact-header-v2 strong,\n    .power-browser-artifact-header-v2 span {\n      display: block;\n    }\n\n    .power-browser-artifact-header-v2 strong {\n      font-size: 17px;\n    }\n\n    .power-browser-artifact-header-v2 span {\n      margin-top: 3px;\n      color: #adb2c1;\n      font-size: 10px;\n    }\n\n    .power-browser-artifact-close-v2 {\n      width: 32px;\n      height: 32px;\n      color: #d9dce5;\n      background: rgba(255, 255, 255, 0.08);\n      border: 0;\n      border-radius: 7px;\n      font-size: 21px;\n      cursor: pointer;\n    }\n\n    .power-browser-artifact-tabs-v2 {\n      display: flex;\n      gap: 4px;\n      padding: 8px 14px;\n      background: var(--pb-surface, #fff);\n      border-bottom: 1px solid var(--pb-surface-border, #e2e4e9);\n    }\n\n    .power-browser-artifact-tabs-v2 button {\n      padding: 8px 11px;\n      color: #5c6270;\n      background: transparent;\n      border: 0;\n      border-radius: 7px;\n      font-size: 11px;\n      font-weight: 650;\n      cursor: pointer;\n    }\n\n    .power-browser-artifact-tabs-v2 button:hover,\n    .power-browser-artifact-tabs-v2 button.active {\n      color: var(--pb-text-highlight, #8d1238);\n      background: var(--pb-highlight-bg, #fff0f5);\n    }\n\n    .power-browser-artifact-body-v2 {\n      min-height: 0;\n      padding: 16px;\n      overflow: auto;\n    }\n\n    .power-browser-artifact-split-v2 {\n      display: grid;\n      grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.2fr);\n      gap: 14px;\n      height: 100%;\n      min-height: 0;\n    }\n\n    .power-browser-artifact-browser-v2,\n    .power-browser-artifact-details-v2 {\n      min-height: 0;\n      overflow: hidden;\n      background: var(--pb-surface, #fff);\n      border: 1px solid var(--pb-surface-border, #e1e3e8);\n      border-radius: 10px;\n    }\n\n    .power-browser-artifact-browser-v2 {\n      display: grid;\n      grid-template-rows: auto minmax(0, 1fr);\n    }\n\n    .power-browser-artifact-details-v2 {\n      padding: 14px;\n      overflow: auto;\n    }\n\n    .power-browser-artifact-search-v2 {\n      box-sizing: border-box;\n      width: calc(100% - 20px);\n      margin: 10px;\n      padding: 9px 11px;\n      color: var(--pb-text, #303442);\n      background: var(--pb-field-bg, #f8f8fa);\n      border: 1px solid var(--pb-field-border, #d8dae1);\n      border-radius: 7px;\n      outline: none;\n      font-size: 11px;\n    }\n\n    .power-browser-artifact-results-v2 {\n      display: flex;\n      min-height: 0;\n      flex-direction: column;\n      gap: 3px;\n      padding: 0 7px 8px;\n      overflow: auto;\n    }\n\n    .power-browser-artifact-entry-v2 {\n      display: grid;\n      grid-template-columns: auto minmax(0, 1fr);\n      align-items: center;\n      gap: 9px;\n      width: 100%;\n      padding: 9px 10px;\n      color: var(--pb-text, #303442);\n      background: var(--pb-surface, transparent);\n      border: 0;\n      border-radius: 7px;\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-artifact-entry-v2:hover,\n    .power-browser-artifact-entry-v2.active {\n      background: #fff0f5;\n    }\n\n    .power-browser-artifact-entry-v2 strong,\n    .power-browser-artifact-entry-v2 small {\n      display: block;\n      overflow: hidden;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n\n    .power-browser-artifact-entry-v2 strong {\n      font-size: 11px;\n    }\n\n    .power-browser-artifact-entry-v2 small {\n      margin-top: 3px;\n      color: #858a97;\n      font-size: 9px;\n    }\n\n    .power-browser-artifact-kind-v2 {\n      padding: 3px 6px;\n      color: #603047;\n      background: #ffe0eb;\n      border-radius: 999px;\n      font-size: 8px;\n      font-weight: 750;\n      text-transform: uppercase;\n    }\n\n    .power-browser-artifact-detail-heading-v2,\n    .power-browser-artifact-section-header-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 12px;\n      margin-bottom: 12px;\n    }\n\n    .power-browser-artifact-detail-heading-v2 h3 {\n      margin: 0;\n      font-size: 15px;\n    }\n\n    .power-browser-artifact-detail-heading-v2 span,\n    .power-browser-artifact-section-header-v2 span,\n    .power-browser-artifact-snapshot-v2 span {\n      display: block;\n      margin-top: 4px;\n      color: #7c818e;\n      font-size: 9px;\n    }\n\n    .power-browser-artifact-detail-heading-v2 > div:last-child,\n    .power-browser-artifact-snapshot-v2 > div:last-child {\n      display: flex;\n      gap: 6px;\n    }\n\n    .power-browser-artifact-action-v2,\n    .power-browser-artifact-primary-v2 {\n      padding: 7px 9px;\n      color: #4e5360;\n      background: #fff;\n      border: 1px solid #d7d9df;\n      border-radius: 6px;\n      font-size: 9px;\n      font-weight: 700;\n      cursor: pointer;\n    }\n\n    .power-browser-artifact-action-v2.danger {\n      color: #a12840;\n      border-color: #efbdc7;\n    }\n\n    .power-browser-artifact-action-v2:disabled {\n      opacity: 0.45;\n      cursor: not-allowed;\n    }\n\n    .power-browser-artifact-code-v2 {\n      box-sizing: border-box;\n      max-height: 55vh;\n      margin: 0;\n      padding: 13px;\n      overflow: auto;\n      color: #e8e9ee;\n      background: #20232e;\n      border-radius: 8px;\n      font: 10px/1.5 var(--pb-font-mono);\n      white-space: pre-wrap;\n      overflow-wrap: anywhere;\n    }\n\n    .power-browser-artifact-code-secondary-v2 {\n      max-height: 220px;\n      margin-top: 10px;\n      color: var(--pb-text, #424755);\n      background: var(--pb-field-bg, #f2f3f6);\n    }\n\n    .power-browser-artifact-empty-v2 {\n      padding: 30px 18px;\n      color: #7c818e;\n      font-size: 11px;\n      text-align: center;\n    }\n\n    .power-browser-artifact-relationship-list-v2,\n    .power-browser-artifact-health-list-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 5px;\n    }\n\n    .power-browser-artifact-relationship-list-v2\n      .power-browser-artifact-entry-v2 {\n      grid-template-columns: 150px auto minmax(0, 1fr);\n      background: var(--pb-surface, #fff);\n      border: 1px solid var(--pb-surface-border, #e1e3e8);\n    }\n\n    .power-browser-artifact-relationship-direction-v2 {\n      color: #6b7080;\n      font-size: 9px;\n    }\n\n    .power-browser-artifact-health-summary-v2 {\n      display: flex;\n      gap: 7px;\n      margin-bottom: 12px;\n    }\n\n    .power-browser-artifact-health-summary-v2 span {\n      padding: 5px 8px;\n      color: #4e5360;\n      background: #fff;\n      border: 1px solid #dfe1e7;\n      border-radius: 999px;\n      font-size: 9px;\n      font-weight: 700;\n      text-transform: uppercase;\n    }\n\n    .power-browser-artifact-health-summary-v2\n      span[data-severity=\"error\"] {\n      color: #a12840;\n      background: #fff0f2;\n      border-color: #efbdc7;\n    }\n\n    .power-browser-artifact-health-summary-v2\n      span[data-severity=\"warning\"] {\n      color: #76510a;\n      background: #fff8dd;\n      border-color: #edda94;\n    }\n\n    .power-browser-artifact-health-item-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 3px;\n      padding: 10px 12px;\n      color: var(--pb-text, #343844);\n      background: var(--pb-surface, #fff);\n      border: 1px solid var(--pb-surface-border, #e0e2e7);\n      border-left: 3px solid var(--pb-surface-border, #9ca1ad);\n      border-radius: 7px;\n      text-align: left;\n    }\n\n    .power-browser-artifact-health-item-v2:not(:disabled) {\n      cursor: pointer;\n    }\n\n    .power-browser-artifact-health-item-v2[data-severity=\"error\"] {\n      border-left-color: var(--pb-surface-border, #c8324f);\n    }\n\n    .power-browser-artifact-health-item-v2[data-severity=\"warning\"] {\n      border-left-color: var(--pb-surface-border, #d19416);\n    }\n\n    .power-browser-artifact-health-item-v2 span {\n      color: #858a97;\n      font-size: 8px;\n      text-transform: uppercase;\n    }\n\n    .power-browser-artifact-health-item-v2 strong {\n      font-size: 10px;\n    }\n\n    .power-browser-artifact-snapshot-layout-v2 {\n      display: grid;\n      grid-template-columns: minmax(280px, 0.7fr) minmax(0, 1.3fr);\n      gap: 14px;\n      min-height: 0;\n    }\n\n    .power-browser-artifact-snapshot-list-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 6px;\n    }\n\n    .power-browser-artifact-snapshot-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 10px;\n      padding: 11px;\n      background: var(--pb-surface, #fff);\n      border: 1px solid var(--pb-surface-border, #e0e2e7);\n      border-radius: 8px;\n    }\n\n    .power-browser-artifact-snapshot-v2 strong {\n      font-size: 10px;\n    }\n\n    .power-browser-artifact-snapshot-diff-v2 {\n      min-width: 0;\n    }\n\n    .power-browser-artifact-snapshot-diff-v2 h3 {\n      margin: 0 0 10px;\n      font-size: 13px;\n    }\n\n    .power-browser-artifact-diff-group-v2 {\n      margin-bottom: 8px;\n      padding: 10px;\n      background: var(--pb-surface, #fff);\n      border: 1px solid var(--pb-surface-border, #e0e2e7);\n      border-radius: 8px;\n    }\n\n    .power-browser-artifact-diff-group-v2 strong {\n      font-size: 10px;\n      text-transform: capitalize;\n    }\n\n    .power-browser-artifact-diff-group-v2 ul {\n      margin: 7px 0 0;\n      padding: 0;\n      list-style: none;\n    }\n\n    .power-browser-artifact-diff-group-v2 li {\n      padding: 2px 0;\n      color: #505563;\n      font: 9px/1.4 var(--pb-font-mono);\n      overflow-wrap: anywhere;\n    }\n\n    .power-browser-artifact-diff-group-v2 li[data-change=\"+\"] {\n      color: #197044;\n    }\n\n    .power-browser-artifact-diff-group-v2 li[data-change=\"−\"] {\n      color: #a12840;\n    }\n\n    @media (max-width: 760px) {\n      .power-browser-artifact-split-v2,\n      .power-browser-artifact-snapshot-layout-v2 {\n        grid-template-columns: 1fr;\n        height: auto;\n      }\n\n      .power-browser-artifact-browser-v2 {\n        min-height: 300px;\n      }\n\n      .power-browser-artifact-tabs-v2 {\n        overflow-x: auto;\n      }\n    }\n\n    .power-browser-artifact-search-v2:focus {\n      background: var(--pb-field-bg, #fff);\n      border-color: var(--pb-field-border, #e9004c);\n      box-shadow: 0 0 0 3px rgba(233, 0, 76, 0.1);\n    }\n\n    .power-browser-settings-overlay-v2 {\n      background: rgba(19, 23, 34, 0.48);\n    }\n\n    /* Settings dialog. Text sizes come from the --pb-settings-font-* tokens,\n       which the text-size setting changes; controls keep their 44px targets\n       at every size. */\n    .power-browser-settings-dialog-v2 {\n      --power-browser-settings-flash-rgb: var(--pb-flash-rgb, 209, 0, 69);\n      --pb-settings-font-micro: 11px;\n      --pb-settings-font-small: 12px;\n      --pb-settings-font-body: 13px;\n      --pb-settings-font-large: 14px;\n      --pb-settings-font-title: 24px;\n      top: 50%;\n      grid-template-columns: 248px minmax(0, 1fr);\n      width: min(1000px, calc(100vw - 32px));\n      height: min(740px, calc(100vh - 32px));\n      color: var(--pb-text);\n      background: var(--pb-surface);\n      border-radius: 16px;\n      box-shadow: var(--pb-settings-shadow, 0 32px 100px rgba(15, 18, 28, 0.32));\n      font-size: var(--pb-settings-font-body);\n      line-height: 1.45;\n      transform: translate(-50%, -50%);\n    }\n\n    .power-browser-settings-dialog-v2.open {\n      display: grid;\n    }\n\n    .power-browser-settings-dialog-v2 [hidden] {\n      display: none !important;\n    }\n\n    .power-browser-settings-sidebar-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 16px;\n      min-width: 0;\n      min-height: 0;\n      overflow: hidden;\n      padding: 20px 14px;\n      color: var(--pb-sidebar-text);\n      background: var(--pb-sidebar-bg);\n      border-right: 1px solid var(--pb-sidebar-border);\n    }\n\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-sidebar-v2\n      :is(button, input):focus-visible {\n      outline-color: var(--pb-sidebar-text-strong);\n    }\n\n    .power-browser-settings-brand-v2 {\n      display: flex;\n      align-items: center;\n      gap: 10px;\n      min-height: 44px;\n      padding: 0 6px;\n    }\n\n    .power-browser-settings-brand-mark-v2 {\n      display: flex;\n      flex: 0 0 30px;\n      align-items: center;\n      justify-content: center;\n      width: 30px;\n      height: 30px;\n      color: var(--pb-sidebar-text-strong);\n      background: var(--pb-brand-mark-bg);\n      border-radius: 9px;\n    }\n\n    .power-browser-settings-brand-mark-v2 svg {\n      width: 18px;\n      height: 18px;\n    }\n\n    .power-browser-settings-brand-name-v2 {\n      display: flex;\n      flex-direction: column;\n      min-width: 0;\n    }\n\n    .power-browser-settings-brand-name-v2 strong {\n      color: var(--pb-sidebar-text-strong);\n      font-size: var(--pb-settings-font-large);\n      font-weight: 600;\n      line-height: 1.3;\n    }\n\n    .power-browser-settings-version-v2 {\n      color: var(--pb-sidebar-muted);\n      font-size: var(--pb-settings-font-small);\n      line-height: 1.35;\n    }\n\n    .power-browser-settings-search-v2 {\n      display: flex;\n      flex: 0 0 auto;\n      align-items: center;\n      gap: 8px;\n      min-height: 44px;\n      padding: 0 12px;\n      color: var(--pb-sidebar-muted);\n      background: var(--pb-sidebar-field);\n      border-radius: 11px;\n    }\n\n    .power-browser-settings-search-v2:focus-within {\n      box-shadow: 0 0 0 2px var(--pb-sidebar-text-strong);\n    }\n\n    .power-browser-settings-search-icon-v2 {\n      display: inline-flex;\n    }\n\n    .power-browser-settings-search-icon-v2 svg {\n      width: 16px;\n      height: 16px;\n      fill: currentColor;\n    }\n\n    .power-browser-settings-search-v2 input {\n      flex: 1;\n      min-width: 0;\n      height: 40px;\n      margin: 0;\n      padding: 0;\n      color: var(--pb-sidebar-text-strong);\n      background: transparent;\n      border: 0;\n      font: inherit;\n      font-size: var(--pb-settings-font-body);\n    }\n\n    .power-browser-settings-dialog-v2\n      .power-browser-settings-search-v2\n      input:focus-visible {\n      outline: none;\n    }\n\n    .power-browser-settings-search-v2 input::placeholder {\n      color: var(--pb-sidebar-muted);\n      opacity: 1;\n    }\n\n    .power-browser-settings-tabs-v2 {\n      display: flex;\n      flex: 1 1 0;\n      flex-direction: column;\n      gap: 2px;\n      min-height: 0;\n      overflow-y: auto;\n      overscroll-behavior: contain;\n      scrollbar-width: none;\n    }\n\n    .power-browser-settings-tabs-v2::-webkit-scrollbar {\n      display: none;\n    }\n\n    .power-browser-settings-tab-v2,\n    .power-browser-settings-feedback-v2 {\n      display: flex;\n      flex: 0 0 auto;\n      align-items: center;\n      gap: 10px;\n      min-height: 44px;\n      margin: 0;\n      padding: 0 12px;\n      color: var(--pb-sidebar-text);\n      background: transparent;\n      border: 0;\n      border-radius: 11px;\n      font: 500 var(--pb-settings-font-body) / 1.3 var(--pb-font-sans);\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-tab-v2 svg {\n      flex: 0 0 18px;\n      width: 18px;\n      height: 18px;\n    }\n\n    .power-browser-settings-tab-v2:hover,\n    .power-browser-settings-feedback-v2:hover {\n      color: var(--pb-sidebar-text-strong);\n      background: var(--pb-sidebar-hover);\n    }\n\n    .power-browser-settings-tab-v2.active {\n      color: var(--pb-sidebar-text-strong);\n      background: var(--pb-sidebar-highlight);\n      font-weight: 600;\n    }\n\n    .power-browser-settings-feedback-v2 {\n      justify-content: center;\n      gap: 8px;\n      color: var(--pb-sidebar-text-strong);\n      border: 1px solid var(--pb-sidebar-outline);\n    }\n\n    .power-browser-settings-feedback-v2 svg {\n      width: 14px;\n      height: 14px;\n      fill: currentColor;\n    }\n\n    .power-browser-settings-main-v2 {\n      display: flex;\n      flex-direction: column;\n      min-width: 0;\n      min-height: 0;\n      overflow: hidden;\n      background: var(--pb-settings-bg);\n    }\n\n    /* The close button keeps the top-right corner while the title and the\n       scope control wrap in a narrow dialog. */\n    .power-browser-settings-header-v2 {\n      position: relative;\n      display: flex;\n      flex: 0 0 auto;\n      flex-wrap: wrap;\n      align-items: flex-start;\n      gap: 12px 16px;\n      padding: 20px 76px 16px 28px;\n      background: var(--pb-surface);\n    }\n\n    .power-browser-settings-header-v2:has(\n        + .power-browser-settings-sections-v2[hidden]\n      ) {\n      border-bottom: 1px solid var(--pb-surface-border);\n    }\n\n    .power-browser-settings-heading-v2 {\n      display: flex;\n      flex: 1 1 240px;\n      flex-direction: column;\n      gap: 4px;\n      min-width: 0;\n    }\n\n    .power-browser-settings-heading-v2 h2 {\n      margin: 0;\n      padding: 0;\n      color: var(--pb-text);\n      font: 700 var(--pb-settings-font-title) / 1.25 var(--pb-font-sans);\n    }\n\n    .power-browser-settings-heading-v2 p {\n      margin: 0;\n      color: var(--pb-text-muted);\n      font-size: var(--pb-settings-font-body);\n      line-height: 1.5;\n    }\n\n    /* Segmented controls: the edit scope and the choice settings. */\n    .power-browser-settings-scope-v2,\n    .power-browser-settings-choice-picker-v2 {\n      display: inline-flex;\n      flex: 0 0 auto;\n      flex-wrap: wrap;\n      padding: 3px;\n      background: var(--pb-surface-muted);\n      border-radius: 11px;\n    }\n\n    .power-browser-settings-scope-v2 button,\n    .power-browser-settings-choice-option-v2 {\n      min-height: 38px;\n      margin: 0;\n      padding: 0 14px;\n      color: var(--pb-text-muted);\n      background: transparent;\n      border: 0;\n      border-radius: 9px;\n      font: 500 var(--pb-settings-font-body) / 1.3 var(--pb-font-sans);\n      white-space: nowrap;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-scope-v2 button:hover:not(:disabled),\n    .power-browser-settings-choice-option-v2:hover {\n      color: var(--pb-text);\n    }\n\n    .power-browser-settings-scope-v2 button[aria-pressed=\"true\"],\n    .power-browser-settings-choice-option-v2.active {\n      color: var(--pb-text);\n      background: var(--pb-segment-active-bg);\n      box-shadow: var(--pb-segment-shadow);\n      font-weight: 600;\n    }\n\n    .power-browser-settings-scope-v2 button:disabled {\n      cursor: not-allowed;\n    }\n\n    .power-browser-settings-close-v2 {\n      position: absolute;\n      top: 20px;\n      right: 20px;\n      display: inline-flex;\n      align-items: center;\n      justify-content: center;\n      width: 44px;\n      height: 44px;\n      margin: 0;\n      padding: 0;\n      color: var(--pb-text-muted);\n      background: transparent;\n      border: 0;\n      border-radius: 11px;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-close-v2:hover {\n      color: var(--pb-text);\n      background: var(--pb-surface-muted);\n    }\n\n    .power-browser-settings-close-v2 svg {\n      width: 20px;\n      height: 20px;\n    }\n\n    .power-browser-settings-sections-v2 {\n      display: flex;\n      flex: 0 0 auto;\n      flex-wrap: wrap;\n      column-gap: 18px;\n      padding: 0 28px;\n      background: var(--pb-surface);\n      border-bottom: 1px solid var(--pb-surface-border);\n    }\n\n    .power-browser-settings-section-link-v2 {\n      display: inline-flex;\n      align-items: center;\n      min-height: 40px;\n      margin: 0 0 -1px;\n      padding: 0 4px;\n      color: var(--pb-text-muted);\n      background: transparent;\n      border: 0;\n      border-bottom: 2px solid transparent;\n      font: 500 var(--pb-settings-font-body) / 1.3 var(--pb-font-sans);\n      cursor: pointer;\n    }\n\n    .power-browser-settings-section-link-v2:hover {\n      color: var(--pb-text);\n    }\n\n    .power-browser-settings-section-link-v2[aria-current=\"true\"] {\n      color: var(--pb-text);\n      border-bottom-color: var(--pb-accent);\n      font-weight: 600;\n    }\n\n    .power-browser-settings-alert-v2 {\n      display: none;\n      flex: 0 0 auto;\n      align-items: center;\n      justify-content: space-between;\n      gap: 16px;\n      padding: 12px 28px;\n      color: var(--pb-alert-text);\n      background: var(--pb-alert-bg);\n      border-bottom: 1px solid var(--pb-alert-border);\n      font-size: var(--pb-settings-font-body);\n    }\n\n    .power-browser-settings-alert-v2.open {\n      display: flex;\n    }\n\n    .power-browser-settings-alert-v2 strong {\n      display: block;\n      margin-bottom: 2px;\n      color: var(--pb-alert-title);\n    }\n\n    .power-browser-settings-content-v2 {\n      flex: 1;\n      min-height: 0;\n      padding: 20px 28px 24px;\n      overflow-y: auto;\n      overscroll-behavior: contain;\n    }\n\n    .power-browser-settings-list-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 12px;\n    }\n\n    .power-browser-settings-section-v2 {\n      margin: 12px 0 -4px;\n      padding: 0 2px;\n      scroll-margin-top: 12px;\n      color: var(--pb-text-muted);\n      font: 600 var(--pb-settings-font-micro) / 1.4 var(--pb-font-sans);\n      letter-spacing: 0.06em;\n      text-transform: uppercase;\n    }\n\n    .power-browser-settings-section-v2:first-child {\n      margin-top: 0;\n    }\n\n    .power-browser-settings-group-v2,\n    .power-browser-settings-card-v2 {\n      background: var(--pb-surface);\n      border: 1px solid var(--pb-surface-border);\n      border-radius: 14px;\n    }\n\n    .power-browser-settings-group-v2 {\n      display: flex;\n      flex-direction: column;\n    }\n\n    .power-browser-settings-card-v2 {\n      padding: 16px 18px;\n    }\n\n    .power-browser-settings-row-v2,\n    .power-browser-settings-update-v2,\n    .power-browser-settings-profile-v2 {\n      display: flex;\n      flex-wrap: wrap;\n      align-items: center;\n      gap: 12px 20px;\n    }\n\n    .power-browser-settings-row-v2 {\n      margin: 0;\n      padding: 12px 18px;\n      color: inherit;\n      background: transparent;\n      border: 0;\n      border-bottom: 1px solid var(--pb-surface-divider);\n      font: inherit;\n      text-align: left;\n    }\n\n    .power-browser-settings-row-v2:first-child {\n      border-radius: 13px 13px 0 0;\n    }\n\n    .power-browser-settings-row-v2:last-child {\n      border-bottom: 0;\n      border-radius: 0 0 13px 13px;\n    }\n\n    .power-browser-settings-row-v2:only-child {\n      border-radius: 13px;\n    }\n\n    .power-browser-settings-row-v2 > :last-child:not(:first-child),\n    .power-browser-settings-update-v2 > :last-child,\n    .power-browser-settings-profile-v2 > :last-child {\n      margin-left: auto;\n    }\n\n    .power-browser-settings-row-list-v2\n      > .power-browser-settings-sortable-list-v2 {\n      flex: 1 1 100%;\n      margin-left: 0;\n    }\n\n    .power-browser-settings-row-v2.setting-disabled {\n      opacity: 0.55;\n    }\n\n    .power-browser-settings-row-v2.setting-flash {\n      animation: power-browser-settings-flash-v2 1.65s ease;\n    }\n\n    @keyframes power-browser-settings-flash-v2 {\n      0%,\n      100% {\n        background: transparent;\n        box-shadow: none;\n      }\n\n      18%,\n      55% {\n        background: rgba(var(--power-browser-settings-flash-rgb), 0.06);\n        box-shadow: inset 0 0 0 2px rgb(var(--power-browser-settings-flash-rgb));\n      }\n    }\n\n    .power-browser-settings-search-result-v2 {\n      width: 100%;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-search-result-v2:hover {\n      background: var(--pb-surface-muted);\n    }\n\n    .power-browser-settings-copy-v2 {\n      display: flex;\n      flex: 1 1 260px;\n      flex-direction: column;\n      gap: 2px;\n      min-width: 0;\n    }\n\n    .power-browser-settings-label-row-v2 {\n      display: flex;\n      flex-wrap: wrap;\n      align-items: center;\n      gap: 4px 8px;\n    }\n\n    .power-browser-settings-copy-v2 strong {\n      color: var(--pb-text);\n      font-size: var(--pb-settings-font-large);\n      font-weight: 600;\n      line-height: 1.4;\n    }\n\n    .power-browser-settings-description-v2 {\n      display: block;\n      color: var(--pb-text-muted);\n      font-size: var(--pb-settings-font-body);\n      line-height: 1.45;\n    }\n\n    .power-browser-settings-dialog-v2 .power-browser-chip-v2 {\n      font-size: var(--pb-settings-font-micro);\n    }\n\n    .power-browser-settings-dialog-v2 .power-browser-link-v2 {\n      font-size: var(--pb-settings-font-small);\n    }\n\n    .power-browser-chip-v2[data-tone=\"flag\"] {\n      color: var(--pb-badge-text);\n      background: var(--pb-badge-bg);\n    }\n\n    .power-browser-chip-v2[data-tone=\"danger\"] {\n      color: var(--pb-chip-danger-text);\n      background: var(--pb-chip-danger-bg);\n    }\n\n    .power-browser-settings-toggle-v2 {\n      position: relative;\n      display: inline-flex;\n      flex: 0 0 auto;\n      align-items: center;\n      height: 44px;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-toggle-v2 input {\n      position: absolute;\n      width: 1px;\n      height: 1px;\n      margin: 0;\n      opacity: 0;\n      pointer-events: none;\n    }\n\n    .power-browser-settings-toggle-track-v2 {\n      position: relative;\n      display: block;\n      width: 44px;\n      height: 26px;\n      background: var(--pb-switch-off);\n      border-radius: 999px;\n      transition: background 0.18s ease;\n    }\n\n    .power-browser-settings-toggle-track-v2::after {\n      position: absolute;\n      top: 3px;\n      left: 3px;\n      width: 20px;\n      height: 20px;\n      content: \"\";\n      background: var(--pb-switch-knob);\n      border-radius: 50%;\n      box-shadow: 0 1px 3px rgba(20, 24, 35, 0.3);\n      transition: transform 0.18s ease;\n    }\n\n    .power-browser-settings-toggle-v2\n      input:checked\n      + .power-browser-settings-toggle-track-v2 {\n      background: var(--pb-switch-on);\n    }\n\n    .power-browser-settings-toggle-v2\n      input:checked\n      + .power-browser-settings-toggle-track-v2::after {\n      transform: translateX(18px);\n    }\n\n    .power-browser-settings-toggle-v2\n      input:focus-visible\n      + .power-browser-settings-toggle-track-v2 {\n      outline: 2px solid var(--pb-focus-ring);\n      outline-offset: 2px;\n    }\n\n    .power-browser-settings-toggle-v2\n      input:disabled\n      + .power-browser-settings-toggle-track-v2 {\n      cursor: not-allowed;\n    }\n\n    .power-browser-settings-theme-picker-v2,\n    .power-browser-settings-size-picker-v2 {\n      display: flex;\n      flex: 0 1 auto;\n      flex-wrap: wrap;\n      gap: 8px;\n    }\n\n    .power-browser-settings-size-picker-v2 {\n      gap: 6px;\n    }\n\n    .power-browser-settings-theme-option-v2,\n    .power-browser-settings-size-option-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 6px;\n      width: 92px;\n      margin: 0;\n      padding: 6px 6px 8px;\n      color: var(--pb-text);\n      background: var(--pb-surface);\n      border: 1px solid var(--pb-control-border);\n      border-radius: 11px;\n      font: 500 var(--pb-settings-font-small) / 1.3 var(--pb-font-sans);\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-settings-size-option-v2 {\n      width: 60px;\n      text-align: center;\n    }\n\n    .power-browser-settings-theme-option-v2:hover,\n    .power-browser-settings-size-option-v2:hover {\n      border-color: var(--pb-text-muted);\n    }\n\n    .power-browser-settings-theme-option-v2.active,\n    .power-browser-settings-size-option-v2.active {\n      padding: 5px 5px 7px;\n      border: 2px solid var(--pb-accent);\n      font-weight: 600;\n    }\n\n    /* The swatches depict each theme, so they keep their colours in every\n       theme. */\n    .power-browser-settings-theme-preview-v2 {\n      display: block;\n      height: 34px;\n      background: #f1f2f6;\n      border: 1px solid #d5d9e3;\n      border-radius: 7px;\n    }\n\n    .power-browser-settings-theme-option-v2[data-theme=\"dark\"]\n      .power-browser-settings-theme-preview-v2 {\n      background: #1c1f2b;\n      border-color: #1c1f2b;\n    }\n\n    .power-browser-settings-theme-option-v2[data-theme=\"betty\"]\n      .power-browser-settings-theme-preview-v2 {\n      background: #395afc;\n      border-color: #395afc;\n    }\n\n    .power-browser-settings-size-preview-v2 {\n      display: grid;\n      height: 30px;\n      place-items: center;\n      overflow: hidden;\n      color: var(--pb-text);\n      background: var(--pb-surface-muted);\n      border-radius: 6px;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"dialog\"]\n      .power-browser-settings-size-preview-v2::before {\n      box-sizing: border-box;\n      width: 68%;\n      height: 62%;\n      content: \"\";\n      background: var(--pb-surface);\n      border: 1px solid var(--pb-control-border);\n      border-radius: 3px;\n      box-shadow: inset 6px 0 0 var(--pb-sidebar-bg);\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"dialog\"][data-size=\"xs\"]\n      .power-browser-settings-size-preview-v2::before {\n      width: 42%;\n      height: 42%;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"dialog\"][data-size=\"sm\"]\n      .power-browser-settings-size-preview-v2::before {\n      width: 55%;\n      height: 52%;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"dialog\"][data-size=\"lg\"]\n      .power-browser-settings-size-preview-v2::before {\n      width: 82%;\n      height: 72%;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"dialog\"][data-size=\"xl\"]\n      .power-browser-settings-size-preview-v2::before {\n      width: 94%;\n      height: 82%;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"text\"]\n      .power-browser-settings-size-preview-v2::before {\n      content: \"Aa\";\n      font-size: 14px;\n      font-weight: 700;\n      line-height: 1;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"text\"][data-size=\"xs\"]\n      .power-browser-settings-size-preview-v2::before {\n      font-size: 9px;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"text\"][data-size=\"sm\"]\n      .power-browser-settings-size-preview-v2::before {\n      font-size: 11px;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"text\"][data-size=\"lg\"]\n      .power-browser-settings-size-preview-v2::before {\n      font-size: 17px;\n    }\n\n    .power-browser-settings-size-option-v2[data-size-kind=\"text\"][data-size=\"xl\"]\n      .power-browser-settings-size-preview-v2::before {\n      font-size: 20px;\n    }\n\n    .power-browser-settings-shortcut-v2,\n    .power-browser-settings-profile-name-v2 {\n      box-sizing: border-box;\n      width: 180px;\n      height: 44px;\n      margin: 0;\n      padding: 0 12px;\n      color: var(--pb-text);\n      background: var(--pb-field-bg);\n      border: 1px solid var(--pb-field-border);\n      border-radius: 11px;\n      font: 500 var(--pb-settings-font-body) / 1 var(--pb-font-mono);\n    }\n\n    .power-browser-settings-number-v2 {\n      width: 96px;\n      font-family: var(--pb-font-sans);\n    }\n\n    .power-browser-settings-profile-name-v2 {\n      width: min(360px, 100%);\n      font-family: var(--pb-font-sans);\n      font-weight: 600;\n    }\n\n    .power-browser-settings-sortable-list-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 6px;\n      min-width: 0;\n    }\n\n    .power-browser-settings-sortable-item-v2 {\n      display: flex;\n      align-items: center;\n      gap: 10px;\n      min-width: 0;\n      min-height: 48px;\n      padding: 2px 8px 2px 10px;\n      color: var(--pb-text);\n      background: var(--pb-surface);\n      border: 1px solid var(--pb-surface-border);\n      border-radius: 11px;\n      cursor: grab;\n      touch-action: none;\n      user-select: none;\n      -webkit-user-drag: none;\n    }\n\n    .power-browser-settings-sortable-item-v2:focus-visible {\n      outline: 2px solid var(--pb-focus-ring);\n      outline-offset: 2px;\n    }\n\n    .power-browser-settings-sortable-item-v2.dragging {\n      opacity: 0.5;\n    }\n\n    .power-browser-settings-sortable-list-v2.dragging,\n    .power-browser-settings-sortable-list-v2.dragging * {\n      cursor: grabbing !important;\n    }\n\n    html.power-browser-settings-sorting-v2,\n    html.power-browser-settings-sorting-v2 * {\n      cursor: grabbing !important;\n      user-select: none !important;\n      -webkit-user-drag: none !important;\n    }\n\n    .power-browser-settings-drag-handle-v2 {\n      display: inline-flex;\n      width: 20px;\n      height: 20px;\n      color: var(--pb-text-muted);\n    }\n\n    .power-browser-settings-drag-handle-v2 svg {\n      width: 100%;\n      height: 100%;\n    }\n\n    .power-browser-settings-priority-v2 {\n      display: inline-flex;\n      flex: 0 0 24px;\n      align-items: center;\n      justify-content: center;\n      width: 24px;\n      height: 24px;\n      color: var(--pb-text-muted);\n      background: var(--pb-surface-muted);\n      border-radius: 50%;\n      font-size: var(--pb-settings-font-micro);\n      font-weight: 700;\n    }\n\n    .power-browser-settings-sortable-item-v2 > strong {\n      flex: 1;\n      min-width: 0;\n      overflow: hidden;\n      font-size: var(--pb-settings-font-body);\n      font-weight: 600;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n    }\n\n    .power-browser-settings-info-card-v2 {\n      display: block;\n    }\n\n    .power-browser-settings-info-title-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 12px;\n      margin-bottom: 12px;\n      color: var(--pb-text);\n      font-size: var(--pb-settings-font-large);\n      font-weight: 600;\n      line-height: 1.4;\n    }\n\n    .power-browser-settings-info-grid-v2 {\n      display: grid;\n      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));\n      gap: 12px 20px;\n      margin: 0;\n    }\n\n    .power-browser-settings-info-item-v2 {\n      min-width: 0;\n    }\n\n    .power-browser-settings-info-item-v2 dt {\n      margin: 0 0 3px;\n      color: var(--pb-text-muted);\n      font-size: var(--pb-settings-font-micro);\n      font-weight: 600;\n      letter-spacing: 0.05em;\n      text-transform: uppercase;\n    }\n\n    .power-browser-settings-info-value-v2 {\n      display: flex;\n      align-items: flex-start;\n      gap: 8px;\n    }\n\n    .power-browser-settings-info-item-v2 dd {\n      flex: 1;\n      min-width: 0;\n      margin: 0;\n      overflow-wrap: anywhere;\n      color: var(--pb-text);\n      font: var(--pb-settings-font-small) / 1.45 var(--pb-font-mono);\n    }\n\n    .power-browser-settings-dialog-v2 .power-browser-settings-copy-value-v2 {\n      min-height: 28px;\n      padding: 0 10px;\n      border-radius: 8px;\n      font-size: var(--pb-settings-font-small);\n    }\n\n    .power-browser-settings-data-v2 .power-browser-settings-info-title-v2 {\n      margin-bottom: 2px;\n    }\n\n    .power-browser-settings-data-v2 .power-browser-settings-actions-v2 {\n      margin-top: 14px;\n    }\n\n    .power-browser-settings-diagnostics-v2 {\n      display: grid;\n      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));\n      gap: 12px;\n    }\n\n    .power-browser-settings-diagnostic-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 4px;\n      padding: 14px 16px 14px 14px;\n      color: var(--pb-text-muted);\n      background: var(--pb-surface);\n      border: 1px solid var(--pb-surface-border);\n      border-left: 4px solid var(--pb-status-idle);\n      border-radius: 12px;\n      font-size: var(--pb-settings-font-small);\n      line-height: 1.45;\n    }\n\n    .power-browser-settings-diagnostic-v2[data-status=\"loading\"] {\n      border-left-color: var(--pb-status-loading);\n    }\n\n    .power-browser-settings-diagnostic-v2[data-status=\"success\"] {\n      border-left-color: var(--pb-status-success);\n    }\n\n    .power-browser-settings-diagnostic-v2[data-status=\"warning\"] {\n      border-left-color: var(--pb-status-warning);\n    }\n\n    .power-browser-settings-diagnostic-v2[data-status=\"error\"] {\n      border-left-color: var(--pb-status-error);\n    }\n\n    .power-browser-settings-diagnostic-title-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 8px;\n    }\n\n    .power-browser-settings-diagnostic-title-v2 strong {\n      color: var(--pb-text);\n      font-size: var(--pb-settings-font-body);\n      font-weight: 600;\n    }\n\n    .power-browser-settings-actions-v2,\n    .power-browser-settings-profile-actions-v2 {\n      display: flex;\n      flex-wrap: wrap;\n      align-items: center;\n      gap: 8px;\n    }\n\n    .power-browser-settings-operation-status-v2 {\n      color: var(--pb-text-muted);\n      font-size: var(--pb-settings-font-small);\n    }\n\n    .power-browser-settings-operation-status-v2[data-status=\"success\"] {\n      color: var(--pb-chip-success-text);\n    }\n\n    .power-browser-settings-operation-status-v2[data-status=\"error\"] {\n      color: var(--pb-chip-danger-text);\n    }\n\n    .power-browser-settings-profile-clear-v2 {\n      color: var(--pb-chip-danger-text);\n    }\n\n    .power-browser-settings-timeline-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 6px;\n      margin: 0;\n      padding: 0;\n      list-style: none;\n    }\n\n    .power-browser-settings-timeline-v2 li {\n      display: flex;\n      flex-direction: column;\n      gap: 2px;\n      padding: 10px 12px;\n      color: var(--pb-text);\n      background: var(--pb-surface);\n      border: 1px solid var(--pb-surface-border);\n      border-left: 3px solid var(--pb-status-idle);\n      border-radius: 10px;\n    }\n\n    .power-browser-settings-timeline-v2\n      li:is([data-status=\"success\"], [data-status=\"ready\"]) {\n      border-left-color: var(--pb-status-success);\n    }\n\n    .power-browser-settings-timeline-v2\n      li:is([data-status=\"error\"], [data-status=\"manual-login-required\"]) {\n      border-left-color: var(--pb-status-error);\n    }\n\n    .power-browser-settings-timeline-v2\n      li:is([data-status=\"loading\"], [data-status=\"reauthenticating\"]) {\n      border-left-color: var(--pb-status-loading);\n    }\n\n    .power-browser-settings-timeline-v2 li[data-status=\"warning\"] {\n      border-left-color: var(--pb-status-warning);\n    }\n\n    .power-browser-settings-timeline-v2 li span {\n      color: var(--pb-text-muted);\n      font-size: var(--pb-settings-font-small);\n    }\n\n    .power-browser-settings-timeline-v2 li strong {\n      font-size: var(--pb-settings-font-body);\n      font-weight: 500;\n    }\n\n    .power-browser-settings-info-empty-v2 {\n      padding: 22px;\n      color: var(--pb-text-muted);\n      background: var(--pb-surface);\n      border: 1px dashed var(--pb-control-border);\n      border-radius: 14px;\n      text-align: center;\n    }\n\n    .power-browser-settings-danger-v2 {\n      display: flex;\n      flex-wrap: wrap;\n      align-items: center;\n      justify-content: space-between;\n      gap: 12px 20px;\n      padding: 16px 18px;\n      background: var(--pb-danger-bg);\n      border: 1px solid var(--pb-danger-border);\n      border-radius: 14px;\n    }\n\n    .power-browser-settings-danger-v2 strong {\n      display: block;\n      margin-bottom: 2px;\n      color: var(--pb-danger-title);\n      font-size: var(--pb-settings-font-large);\n      font-weight: 600;\n    }\n\n    .power-browser-settings-danger-v2 span {\n      display: block;\n      color: var(--pb-danger-text);\n    }\n\n    .power-browser-settings-footer-v2 {\n      display: flex;\n      flex: 0 0 auto;\n      align-items: center;\n      justify-content: space-between;\n      gap: 12px;\n      padding: 10px 28px;\n      color: var(--pb-text-muted);\n      background: var(--pb-surface);\n      border-top: 1px solid var(--pb-surface-border);\n      font-size: var(--pb-settings-font-small);\n    }\n\n    .power-browser-settings-dialog-v2\n      :is(\n        .power-browser-button-v2,\n        .power-browser-button-primary-v2,\n        .power-browser-button-danger-v2\n      ) {\n      font-size: var(--pb-settings-font-body);\n    }\n\n    .power-browser-settings-dialog-v2[data-dialog-size=\"xs\"] {\n      grid-template-columns: 200px minmax(0, 1fr);\n      width: min(780px, calc(100vw - 32px));\n      height: min(580px, calc(100vh - 32px));\n    }\n\n    .power-browser-settings-dialog-v2[data-dialog-size=\"sm\"] {\n      grid-template-columns: 224px minmax(0, 1fr);\n      width: min(900px, calc(100vw - 32px));\n      height: min(660px, calc(100vh - 32px));\n    }\n\n    .power-browser-settings-dialog-v2[data-dialog-size=\"md\"] {\n      grid-template-columns: 248px minmax(0, 1fr);\n      width: min(1000px, calc(100vw - 32px));\n      height: min(740px, calc(100vh - 32px));\n    }\n\n    .power-browser-settings-dialog-v2[data-dialog-size=\"lg\"] {\n      grid-template-columns: 256px minmax(0, 1fr);\n      width: min(1100px, calc(100vw - 24px));\n      height: min(790px, calc(100vh - 24px));\n    }\n\n    .power-browser-settings-dialog-v2[data-dialog-size=\"xl\"] {\n      grid-template-columns: 264px minmax(0, 1fr);\n      width: min(1200px, calc(100vw - 20px));\n      height: min(860px, calc(100vh - 20px));\n    }\n\n    .power-browser-settings-dialog-v2[data-text-size=\"xs\"] {\n      --pb-settings-font-micro: 9.5px;\n      --pb-settings-font-small: 10.5px;\n      --pb-settings-font-body: 11.5px;\n      --pb-settings-font-large: 12.5px;\n      --pb-settings-font-title: 20px;\n    }\n\n    .power-browser-settings-dialog-v2[data-text-size=\"sm\"] {\n      --pb-settings-font-micro: 10px;\n      --pb-settings-font-small: 11px;\n      --pb-settings-font-body: 12px;\n      --pb-settings-font-large: 13px;\n      --pb-settings-font-title: 22px;\n    }\n\n    .power-browser-settings-dialog-v2[data-text-size=\"lg\"] {\n      --pb-settings-font-micro: 12px;\n      --pb-settings-font-small: 13.5px;\n      --pb-settings-font-body: 15px;\n      --pb-settings-font-large: 16px;\n      --pb-settings-font-title: 27px;\n    }\n\n    .power-browser-settings-dialog-v2[data-text-size=\"xl\"] {\n      --pb-settings-font-micro: 13px;\n      --pb-settings-font-small: 15px;\n      --pb-settings-font-body: 17px;\n      --pb-settings-font-large: 18px;\n      --pb-settings-font-title: 30px;\n    }\n\n    .power-browser-command-overlay-v2 {\n      background: rgba(19, 23, 34, 0.48);\n      backdrop-filter: blur(3px);\n    }\n\n    .power-browser-command-dialog-v2 {\n      top: clamp(70px, 14vh, 150px);\n      width: min(640px, calc(100vw - 32px));\n      max-height: min(560px, 72vh);\n      transform: translateX(-50%);\n      color: var(--pb-text, #282c3a);\n      background: var(--pb-dialog-bg, #fff);\n      border: 1px solid var(--pb-dialog-border, rgba(233, 0, 76, 0.2));\n      border-radius: 13px;\n      box-shadow: var(--pb-dialog-shadow, 0 28px 80px rgba(20, 24, 35, 0.3));\n    }\n\n    .power-browser-command-input-v2 {\n      box-sizing: border-box;\n      width: 100%;\n      padding: 17px 18px;\n      color: var(--pb-text, #282c3a);\n      background: var(--pb-surface, #fff);\n      border: 0;\n      border-bottom: 1px solid var(--pb-surface-border, #e5e6eb);\n      outline: 0;\n      font-size: 16px;\n    }\n\n    .power-browser-command-results-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 3px;\n      padding: 7px;\n      overflow-y: auto;\n    }\n\n    .power-browser-command-result-v2 {\n      padding: 11px 12px;\n      color: var(--pb-text, #303442);\n      background: var(--pb-surface, transparent);\n      border: 0;\n      border-radius: 8px;\n      font: 500 13px Inter, sans-serif;\n      text-align: left;\n      cursor: pointer;\n    }\n\n    .power-browser-command-result-v2:hover,\n    .power-browser-command-result-v2.active {\n      color: var(--pb-text-highlight, #78102f);\n      background: var(--pb-highlight-bg, #fff0f5);\n    }\n\n    .power-browser-command-empty-v2 {\n      padding: 26px 18px;\n      color: var(--pb-text-muted, #777d8c);\n      font-size: 12px;\n      text-align: center;\n    }\n\n    .power-browser-education-dialog-v2 {\n      top: 50%;\n      width: min(560px, calc(100vw - 32px));\n      max-height: min(760px, calc(100vh - 32px));\n      color: var(--pb-text);\n      background: var(--pb-dialog-bg);\n      border-radius: 16px;\n      box-shadow:\n        0 0 0 1px var(--pb-surface-border),\n        var(--pb-dialog-shadow, 0 32px 100px rgba(15, 18, 28, 0.34));\n      transform: translate(-50%, -50%);\n    }\n\n    .power-browser-education-header-v2 {\n      display: flex;\n      flex: 0 0 auto;\n      flex-direction: column;\n      gap: 10px;\n      padding: 20px 20px 24px 28px;\n      color: var(--pb-header-title);\n      background: var(--pb-header-bg);\n    }\n\n    .power-browser-education-header-row-v2 {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 12px;\n    }\n\n    .power-browser-education-eyebrow-v2 {\n      padding: 4px 10px;\n      color: var(--pb-header-title);\n      background: var(--pb-header-chip-bg);\n      border-radius: 999px;\n      font: 600 12px/16px var(--pb-font-sans);\n    }\n\n    .power-browser-education-header-v2 h2 {\n      margin: 0;\n      padding: 0;\n      color: var(--pb-header-title);\n      font: 700 28px/34px var(--pb-font-sans);\n    }\n\n    .power-browser-education-header-v2 p {\n      margin: 0 8px 0 0;\n      color: var(--pb-header-text);\n      font: 400 14px/21px var(--pb-font-sans);\n    }\n\n    .power-browser-education-header-v2 p:empty {\n      display: none;\n    }\n\n    .power-browser-education-close-v2 {\n      display: inline-flex;\n      flex: 0 0 auto;\n      align-items: center;\n      justify-content: center;\n      width: 44px;\n      height: 44px;\n      margin: 0;\n      padding: 0;\n      color: var(--pb-header-text);\n      background: transparent;\n      border: 0;\n      border-radius: 11px;\n      cursor: pointer;\n    }\n\n    .power-browser-education-close-v2:hover {\n      color: var(--pb-header-title);\n      background: var(--pb-header-hover);\n    }\n\n    .power-browser-education-dialog-v2\n      .power-browser-education-close-v2:focus-visible {\n      outline-color: var(--pb-header-title);\n    }\n\n    .power-browser-education-close-v2 svg {\n      width: 20px;\n      height: 20px;\n    }\n\n    .power-browser-education-body-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 12px;\n      min-height: 0;\n      padding: 24px 28px;\n      overflow-y: auto;\n      overscroll-behavior: contain;\n    }\n\n    .power-browser-education-feature-v2 {\n      display: flex;\n      gap: 14px;\n      padding: 16px;\n      background: var(--pb-surface);\n      border: 1px solid var(--pb-surface-border);\n      border-radius: 14px;\n    }\n\n    .power-browser-education-icon-v2 {\n      display: flex;\n      flex: 0 0 40px;\n      align-items: center;\n      justify-content: center;\n      width: 40px;\n      height: 40px;\n      color: var(--pb-edu-icon-text);\n      background: var(--pb-edu-icon-bg);\n      border-radius: 10px;\n    }\n\n    .power-browser-education-icon-v2 svg {\n      width: 20px;\n      height: 20px;\n    }\n\n    .power-browser-education-icon-v2 svg:not(.power-browser-stroke-icon-v2) {\n      fill: currentColor;\n    }\n\n    .power-browser-education-feature-copy-v2 {\n      display: flex;\n      flex: 1;\n      flex-direction: column;\n      gap: 6px;\n      min-width: 0;\n    }\n\n    .power-browser-education-feature-title-v2 {\n      display: flex;\n      flex-wrap: wrap;\n      align-items: center;\n      gap: 8px;\n    }\n\n    .power-browser-education-feature-title-v2 h3 {\n      margin: 0;\n      padding: 0;\n      color: var(--pb-text);\n      font: 600 15px/22px var(--pb-font-sans);\n    }\n\n    .power-browser-education-feature-copy-v2 p {\n      margin: 0;\n      color: var(--pb-text-muted);\n      font: 400 13px/20px var(--pb-font-sans);\n    }\n\n    .power-browser-education-changes-v2 {\n      display: flex;\n      flex-direction: column;\n      gap: 8px;\n      margin-top: 8px;\n    }\n\n    .power-browser-education-changes-v2 h3 {\n      margin: 0;\n      padding: 0;\n      color: var(--pb-text-muted);\n      font: 600 12px/16px var(--pb-font-sans);\n      letter-spacing: 0.06em;\n      text-transform: uppercase;\n    }\n\n    .power-browser-education-changes-v2 ul {\n      display: flex;\n      flex-direction: column;\n      gap: 4px;\n      margin: 0;\n      padding: 0 0 0 18px;\n      color: var(--pb-text);\n      font: 400 13px/20px var(--pb-font-sans);\n    }\n\n    .power-browser-education-footer-v2 {\n      display: flex;\n      flex: 0 0 auto;\n      align-items: center;\n      justify-content: space-between;\n      gap: 12px;\n      padding: 16px 28px 20px;\n      background: var(--pb-dialog-bg);\n      border-top: 1px solid var(--pb-surface-border);\n    }\n\n    .power-browser-education-footer-v2 .power-browser-education-secondary-v2 {\n      min-height: 44px;\n    }\n\n    .power-browser-education-footer-v2 .power-browser-education-primary-v2 {\n      padding: 0 22px;\n      font-size: 14px;\n    }\n\n    .power-browser-artifact-primary-v2 {\n      color: #fff;\n      background: #e9004c;\n      border-color: #e9004c;\n    }\n\n    /* Text for screen readers only. Unlike the live region it stays inside\n       its positioned parent, so it never widens a scrolling container.\n       Navigator labels use it as each control's name: the labels mode shows\n       them on destinations and Quick switcher+, and the sandbox name also\n       shows while \"Show application name\" is on. */\n    .power-browser-visually-hidden-v2,\n    .power-browser-icon-only-v2\n      .power-browser-nav-label-v2:not(.power-browser-state-toggle-label-v2),\n    .power-browser-icon-only-v2:not(.power-browser-show-sandbox-name-v2)\n      .power-browser-state-toggle-label-v2,\n    .power-browser-nav-item-v2:not(.power-browser-nav-labelled-v2)\n      > .power-browser-nav-label-v2 {\n      position: absolute !important;\n      width: 1px !important;\n      height: 1px !important;\n      margin: -1px !important;\n      padding: 0 !important;\n      overflow: hidden !important;\n      clip-path: inset(50%) !important;\n      white-space: nowrap !important;\n      border: 0 !important;\n    }\n\n    .power-browser-sr-only-v2 {\n      position: fixed !important;\n      width: 1px !important;\n      height: 1px !important;\n      padding: 0 !important;\n      overflow: hidden !important;\n      clip: rect(0, 0, 0, 0) !important;\n      white-space: nowrap !important;\n      border: 0 !important;\n    }\n\n    /* Theme tokens. Older rules carry the light value as the var() fallback.\n       The redesigned surfaces (the navigator bar, the settings dialog and the\n       What's new dialog) declare their light values in the first block below.\n       The dark and Betty blocks override tokens on every themed surface; a\n       token a theme block leaves out keeps its light value. Text pairs are at\n       least 4.5:1 and icons and control boundaries at least 3:1 in every\n       theme; tree lines and group dividers are decorative. */\n    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b,\n    .power-browser-settings-dialog-v2,\n    .power-browser-education-dialog-v2 {\n      /* Graphite chrome: the navigator dock and its tooltips. */\n      --pb-nav-bg: #1c1f2b;\n      --pb-nav-border: transparent;\n      --pb-nav-shadow: 0 12px 32px rgba(20, 24, 35, 0.28);\n      --pb-nav-text: #fff;\n      --pb-nav-text-muted: #c9cdd9;\n      --pb-nav-text-disabled: #6b7080;\n      --pb-nav-item-hover: rgba(255, 255, 255, 0.08);\n      --pb-nav-item-active: rgba(255, 255, 255, 0.14);\n      --pb-nav-divider: rgba(255, 255, 255, 0.16);\n      --pb-nav-accent: #ff3d7f;\n      --pb-nav-danger: #c83232;\n      --pb-nav-success: #1f7a4d;\n      --pb-tooltip-bg: #1c1f2b;\n      --pb-tooltip-text: #fff;\n      --pb-tooltip-border: transparent;\n      --pb-tooltip-shadow: 0 6px 16px rgba(20, 24, 35, 0.24);\n      /* Hotfix mode recolours the dock the same way in every theme. */\n      --pb-hotfix-bg: #ff9c9c;\n      --pb-hotfix-text: #4a111b;\n      --pb-hotfix-hover: rgba(74, 17, 27, 0.12);\n      --pb-hotfix-active: rgba(74, 17, 27, 0.2);\n      --pb-hotfix-outline: #a3121f;\n      /* Graphite chrome: the settings sidebar and the What's new header. */\n      --pb-sidebar-bg: #1c1f2b;\n      --pb-sidebar-border: transparent;\n      --pb-sidebar-text: #c9cdd9;\n      --pb-sidebar-text-strong: #fff;\n      --pb-sidebar-muted: #a9aebd;\n      --pb-sidebar-hover: rgba(255, 255, 255, 0.08);\n      --pb-sidebar-highlight: rgba(255, 255, 255, 0.14);\n      --pb-sidebar-field: rgba(255, 255, 255, 0.08);\n      --pb-sidebar-outline: rgba(255, 255, 255, 0.22);\n      --pb-brand-mark-bg: #d10045;\n      --pb-header-bg: #1c1f2b;\n      --pb-header-title: #fff;\n      --pb-header-text: #c9cdd9;\n      --pb-header-chip-bg: rgba(255, 255, 255, 0.14);\n      --pb-header-hover: rgba(255, 255, 255, 0.08);\n      /* Light surfaces: menus, dialog bodies, cards and controls. */\n      --pb-text: #1c1f2b;\n      --pb-text-muted: #4a5061;\n      --pb-text-control: #1c1f2b;\n      --pb-text-accent: #a30036;\n      --pb-text-accent-hover: #7a0028;\n      --pb-dialog-bg: #fff;\n      --pb-settings-bg: #f7f8fb;\n      --pb-surface: #fff;\n      --pb-surface-muted: #f1f2f6;\n      --pb-surface-border: #e1e4ec;\n      --pb-surface-divider: #eceef3;\n      --pb-field-bg: #fff;\n      --pb-field-border: #8a90a2;\n      --pb-control-border: #c9cdd9;\n      --pb-menu-bg: #fff;\n      --pb-menu-border: #dfe2ea;\n      --pb-menu-shadow: 0 18px 40px rgba(20, 24, 35, 0.2);\n      --pb-menu-item-hover: #f1f2f6;\n      --pb-menu-disabled-text: #6b7180;\n      --pb-menu-tree-line: #b4bac8;\n      --pb-accent: #d10045;\n      --pb-focus-ring: #d10045;\n      --pb-primary-bg: #d10045;\n      --pb-primary-hover-bg: #b0003a;\n      --pb-primary-text: #fff;\n      --pb-switch-off: #8a90a2;\n      --pb-switch-on: #d10045;\n      --pb-switch-knob: #fff;\n      --pb-chip-bg: #f1f2f6;\n      --pb-chip-text: #4a5061;\n      --pb-chip-info-bg: #dbe6ff;\n      --pb-chip-info-text: #1d3fa8;\n      --pb-chip-warn-bg: #fde7c5;\n      --pb-chip-warn-text: #7a3d00;\n      --pb-chip-success-bg: #d6f2e1;\n      --pb-chip-success-text: #17603a;\n      --pb-chip-danger-bg: #fde2e2;\n      --pb-chip-danger-text: #9b1c1c;\n      --pb-badge-bg: #f0eaff;\n      --pb-badge-text: #6d3bd1;\n      --pb-segment-active-bg: #fff;\n      --pb-segment-shadow: 0 1px 3px rgba(20, 24, 35, 0.16);\n      --pb-alert-bg: #ffe4ed;\n      --pb-alert-border: #ffc1d5;\n      --pb-alert-text: #6e1836;\n      --pb-alert-title: #4f1027;\n      --pb-danger-bg: #fff7f7;\n      --pb-danger-border: #f3b8b8;\n      --pb-danger-title: #8f1d1d;\n      --pb-danger-text: #9b4a4a;\n      --pb-edu-icon-bg: #f1f2f6;\n      --pb-edu-icon-text: #1c1f2b;\n      --pb-danger-button-bg: #c62828;\n      --pb-danger-button-hover-bg: #a91f1f;\n      --pb-status-idle: #8a8f9d;\n      --pb-status-loading: #395afc;\n      --pb-status-success: #22935c;\n      --pb-status-warning: #d78b14;\n      --pb-status-error: #d02d3d;\n    }\n\n    .power-browser-dark-v2 {\n      scrollbar-color: #5d6476 #202431;\n      --pb-text: #f4f5f7;\n      --pb-text-secondary: #d5d8e0;\n      --pb-text-muted: #aeb4c2;\n      --pb-text-accent: #ff9cbd;\n      --pb-text-accent-hover: #ffc1d5;\n      --pb-text-highlight: #fff;\n      --pb-text-control: #f4f5f7;\n      --pb-dialog-bg: #1f2330;\n      --pb-dialog-border: #494f60;\n      --pb-surface: #282d3b;\n      --pb-surface-muted: #343949;\n      --pb-surface-border: #404657;\n      --pb-surface-divider: #363b4b;\n      --pb-surface-hover: #343949;\n      --pb-highlight-bg: #343949;\n      --pb-field-bg: #202431;\n      --pb-field-border: #7a8196;\n      --pb-control-border: #565c6d;\n      --pb-border-hover: #737b91;\n      --pb-accent: #ff5c91;\n      --pb-focus-ring: #ff5c91;\n      --pb-switch-off: #7a8196;\n      --pb-switch-on: #e8457e;\n      --pb-nav-bg: #171a23;\n      --pb-nav-border: rgba(255, 255, 255, 0.14);\n      --pb-nav-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);\n      --pb-tooltip-bg: #2c3140;\n      --pb-tooltip-border: rgba(255, 255, 255, 0.16);\n      --pb-tooltip-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);\n      --pb-menu-bg: #262a3a;\n      --pb-menu-border: #444a5b;\n      --pb-menu-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);\n      --pb-menu-item-hover: #343949;\n      --pb-menu-disabled-text: #858b9b;\n      --pb-menu-tree-line: #5a6173;\n      --pb-search-bg: #242836;\n      --pb-search-border: #444a5b;\n      --pb-search-open-border: #8d5268;\n      --pb-backoffice-text: #fff;\n      --pb-sidebar-bg: #171a23;\n      --pb-sidebar-border: rgba(255, 255, 255, 0.08);\n      --pb-header-bg: #171a23;\n      --pb-chip-bg: #343949;\n      --pb-chip-text: #c8ccd6;\n      --pb-chip-info-bg: #24345e;\n      --pb-chip-info-text: #b8cbff;\n      --pb-chip-warn-bg: #4a3416;\n      --pb-chip-warn-text: #ffd59a;\n      --pb-chip-success-bg: #183d2a;\n      --pb-chip-success-text: #9be0b9;\n      --pb-chip-danger-bg: #4a1f24;\n      --pb-chip-danger-text: #ffc0c7;\n      --pb-segment-active-bg: #3a4052;\n      --pb-segment-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);\n      --pb-edu-icon-bg: #343949;\n      --pb-edu-icon-text: #f4f5f7;\n      --pb-settings-bg: #1f2330;\n      --pb-flash-rgb: 255, 92, 145;\n      --pb-badge-text: #d8c7ff;\n      --pb-badge-bg: #3b3155;\n      --pb-danger-bg: #421f25;\n      --pb-danger-border: #75404a;\n      --pb-danger-title: #ffccd3;\n      --pb-danger-text: #e7aab4;\n      --pb-alert-text: #ffc4d7;\n      --pb-alert-bg: #552134;\n      --pb-alert-border: #733047;\n      --pb-alert-title: #ffe4ed;\n    }\n\n    /* Betty Blocks theme: the graphite chrome becomes Betty blue. White text\n       on #395afc is 5.2:1, so hover and current states darken the blue\n       instead of lightening it. */\n    .power-browser-betty-theme-v2 {\n      --pb-text-highlight: #233fc4;\n      --pb-text-control: #29304a;\n      --pb-text-accent: #233fc4;\n      --pb-text-accent-hover: #1a2f99;\n      --pb-dialog-border: #7189ff;\n      --pb-dialog-shadow: 0 28px 90px rgba(57, 90, 252, 0.28);\n      --pb-highlight-bg: linear-gradient(\n        90deg,\n        rgba(233, 0, 76, 0.08),\n        rgba(57, 90, 252, 0.12),\n        rgba(17, 171, 209, 0.1)\n      );\n      --pb-surface-muted: #eef2ff;\n      --pb-surface-border: #dce2ff;\n      --pb-surface-divider: #e6ebff;\n      --pb-control-border: #bec9ff;\n      --pb-accent: #395afc;\n      --pb-focus-ring: #395afc;\n      --pb-primary-bg: #395afc;\n      --pb-primary-hover-bg: #2a45cf;\n      --pb-switch-on: #395afc;\n      --pb-nav-bg: #395afc;\n      --pb-nav-shadow: 0 12px 32px rgba(57, 90, 252, 0.3);\n      --pb-nav-text-muted: #fff;\n      --pb-nav-text-disabled: #9fb0fe;\n      --pb-nav-item-hover: #3350e8;\n      --pb-nav-item-active: #2a45cf;\n      --pb-nav-divider: rgba(255, 255, 255, 0.35);\n      --pb-nav-accent: #fff;\n      --pb-menu-bg: #fff;\n      --pb-menu-border: #cad3ff;\n      --pb-menu-shadow: 0 18px 40px rgba(57, 90, 252, 0.22);\n      --pb-menu-item-hover: #eef2ff;\n      --pb-menu-tree-line: #aebcff;\n      --pb-search-shadow: 0 26px 80px rgba(57, 90, 252, 0.25);\n      --pb-backoffice-text: #000;\n      --pb-chip-bg: #eef2ff;\n      --pb-edu-icon-text: #314fcf;\n      --pb-edu-icon-bg: #e8edff;\n      --pb-settings-bg: #f3f6ff;\n      --pb-settings-shadow: 0 32px 100px rgba(42, 61, 160, 0.32);\n      --pb-flash-rgb: 57, 90, 252;\n      --pb-sidebar-bg: #395afc;\n      --pb-sidebar-text: #fff;\n      --pb-sidebar-muted: #f2f4ff;\n      --pb-sidebar-hover: #3350e8;\n      --pb-sidebar-highlight: #2a45cf;\n      --pb-sidebar-field: #2f4de0;\n      --pb-sidebar-outline: rgba(255, 255, 255, 0.6);\n      --pb-brand-mark-bg: #e9004c;\n      --pb-header-bg: #395afc;\n      --pb-header-text: #fff;\n      --pb-header-chip-bg: #2a45cf;\n      --pb-header-hover: #3350e8;\n    }\n\n    .power-browser-navigation-handle-v2:focus-visible,\n    .power-browser-settings-feedback-v2:focus-visible,\n    :is(\n        .power-browser-settings-dialog-v2,\n        .power-browser-model-search-dialog-v2,\n        .power-browser-artifact-dialog-v2,\n        .power-browser-command-dialog-v2,\n        .power-browser-education-dialog-v2\n      )\n      :is(button, a, input, select, textarea):focus-visible {\n      outline: 2px solid var(--pb-focus-ring, #d10045);\n      outline-offset: 2px;\n    }\n\n    :is(\n        .power-browser-settings-dialog-v2,\n        .power-browser-model-search-dialog-v2,\n        .power-browser-artifact-dialog-v2,\n        .power-browser-command-dialog-v2,\n        .power-browser-education-dialog-v2\n      )\n      :is(button, a, input, select, textarea) {\n      transition:\n        color 140ms ease,\n        background-color 140ms ease,\n        border-color 140ms ease,\n        box-shadow 140ms ease;\n    }\n\n    :is(\n        .power-browser-settings-dialog-v2,\n        .power-browser-model-search-dialog-v2,\n        .power-browser-artifact-dialog-v2,\n        .power-browser-command-dialog-v2,\n        .power-browser-education-dialog-v2\n      )\n      :is(button, input, select, textarea):disabled {\n      opacity: 0.62;\n    }\n\n    .power-browser-dark-v2 ::-webkit-scrollbar {\n      width: 10px;\n      height: 10px;\n    }\n\n    .power-browser-dark-v2 ::-webkit-scrollbar-track {\n      background: #202431;\n    }\n\n    .power-browser-dark-v2 ::-webkit-scrollbar-thumb {\n      background: #5d6476;\n      border: 2px solid #202431;\n      border-radius: 999px;\n    }\n\n    .power-browser-dark-v2 ::-webkit-scrollbar-thumb:hover {\n      background: #737b91;\n    }\n\n    .power-browser-shift-hidden-v2 {\n      visibility: hidden !important;\n      pointer-events: none !important;\n    }\n\n    .power-browser-b5-highlighting-v2 .pane .body .action_diagram .event.active .symbol {\n      box-shadow: 0 0 15px 2px rgba(255, 126, 117, 1);\n    }\n\n    .power-browser-b5-password-v2 {\n      filter: blur(3px);\n      transition: filter 0.25s ease;\n    }\n\n    .power-browser-b5-password-v2:hover,\n    .power-browser-b5-password-v2:focus {\n      filter: blur(0);\n    }\n\n    :is(\n        .power-browser-dark-v2,\n        .power-browser-betty-theme-v2\n      )\n      .power-browser-artifact-entry-v2:is(:hover, .active) {\n      color: var(--pb-text-highlight);\n      background: var(--pb-highlight-bg);\n    }\n\n    .power-browser-betty-theme-v2\n      .power-browser-model-search-backoffice-v2:hover {\n      background: var(--pb-highlight-bg);\n    }\n\n    @media (max-width: 720px) {\n      .power-browser-settings-dialog-v2[data-dialog-size],\n      .power-browser-settings-dialog-v2.open {\n        grid-template-columns: minmax(0, 1fr);\n        grid-template-rows: auto minmax(0, 1fr);\n      }\n\n      .power-browser-settings-sidebar-v2 {\n        gap: 10px;\n        padding: 12px;\n        border-right: 0;\n        border-bottom: 1px solid var(--pb-sidebar-border);\n      }\n\n      .power-browser-settings-brand-v2 {\n        display: none;\n      }\n\n      .power-browser-settings-tabs-v2 {\n        flex: none;\n        flex-direction: row;\n        overflow-x: auto;\n        overflow-y: hidden;\n        touch-action: pan-x;\n      }\n\n      .power-browser-settings-tab-v2 {\n        white-space: nowrap;\n      }\n\n      .power-browser-settings-header-v2 {\n        padding: 16px 68px 12px 20px;\n      }\n\n      .power-browser-settings-close-v2 {\n        top: 16px;\n        right: 12px;\n      }\n\n      .power-browser-settings-sections-v2,\n      .power-browser-settings-alert-v2,\n      .power-browser-settings-footer-v2 {\n        padding-right: 20px;\n        padding-left: 20px;\n      }\n\n      .power-browser-settings-content-v2 {\n        padding: 16px 20px 20px;\n      }\n\n      .power-browser-education-header-v2 {\n        padding: 16px 16px 20px 20px;\n      }\n\n      .power-browser-education-body-v2 {\n        padding: 20px;\n      }\n\n      .power-browser-education-footer-v2 {\n        padding: 12px 20px 16px;\n      }\n    }\n\n    @media (prefers-reduced-motion: reduce) {\n      .power-browser-navigation-auto-hide-v2,\n      .power-browser-navigation-handle-v2 svg {\n        transition-duration: 0.01ms !important;\n      }\n\n      :is(\n          .power-browser-settings-dialog-v2,\n          .power-browser-model-search-dialog-v2,\n          .power-browser-artifact-dialog-v2,\n          .power-browser-command-dialog-v2,\n          .power-browser-education-dialog-v2,\n          .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b\n        )\n        *,\n      :is(\n          .power-browser-settings-dialog-v2,\n          .power-browser-model-search-dialog-v2,\n          .power-browser-artifact-dialog-v2,\n          .power-browser-command-dialog-v2,\n          .power-browser-education-dialog-v2,\n          .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b\n        )\n        *::before,\n      :is(\n          .power-browser-settings-dialog-v2,\n          .power-browser-model-search-dialog-v2,\n          .power-browser-artifact-dialog-v2,\n          .power-browser-command-dialog-v2,\n          .power-browser-education-dialog-v2,\n          .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b\n        )\n        *::after {\n        scroll-behavior: auto !important;\n        animation-duration: 0.01ms !important;\n        animation-iteration-count: 1 !important;\n        transition-duration: 0.01ms !important;\n      }\n    }\n\n    /* Next-gen action-step history controls and dialogs */\n    .power-browser-action-history-minimap {\n      overflow: visible !important;\n    }\n\n    .power-browser-action-history-controls {\n      position: absolute;\n      top: calc(100% + 8px);\n      right: 0;\n      z-index: 25;\n      display: flex;\n      gap: 2px;\n      padding: 3px;\n      border: 1px solid #e5e7eb;\n      border-radius: 6px;\n      background: #fff;\n      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);\n    }\n\n    .power-browser-action-history-controls button {\n      display: flex;\n      align-items: center;\n      justify-content: center;\n      width: 28px;\n      height: 28px;\n      padding: 0;\n      border: 0;\n      border-radius: 4px;\n      background: transparent;\n      cursor: pointer;\n      opacity: 0.8;\n    }\n\n    .power-browser-action-history-controls button:hover:not(:disabled),\n    .power-browser-action-history-controls button:focus-visible:not(:disabled) {\n      background: #f3f4f6;\n      opacity: 1;\n      outline: none;\n    }\n\n    .power-browser-action-history-controls button:disabled {\n      cursor: not-allowed;\n      opacity: 0.3;\n    }\n\n    .power-browser-action-history-controls svg {\n      width: 14px;\n      height: 14px;\n      fill: #374151;\n    }\n\n    .power-browser-action-history-overlay {\n      position: fixed;\n      inset: 0;\n      z-index: 2147483004;\n      display: flex;\n      align-items: center;\n      justify-content: center;\n      padding: 24px;\n      background: rgba(15, 23, 42, 0.4);\n    }\n\n    .power-browser-action-history-overlay[aria-hidden=\"true\"] {\n      display: none;\n    }\n\n    .power-browser-action-history-dialog {\n      display: flex;\n      flex-direction: column;\n      width: min(620px, calc(100vw - 48px));\n      max-height: min(720px, calc(100vh - 48px));\n      padding: 20px;\n      border: 1px solid #e5e7eb;\n      border-radius: 10px;\n      background: #fff;\n      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.24);\n      color: #111827;\n    }\n\n    .power-browser-action-history-dialog > header {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 16px;\n    }\n\n    .power-browser-action-history-dialog h2 {\n      margin: 0;\n      font-size: 18px;\n      font-weight: 600;\n    }\n\n    .power-browser-action-history-dialog > header button {\n      display: flex;\n      align-items: center;\n      justify-content: center;\n      width: 30px;\n      height: 30px;\n      padding: 0;\n      border: 0;\n      border-radius: 5px;\n      background: transparent;\n      color: #4b5563;\n      font-size: 24px;\n      line-height: 1;\n      cursor: pointer;\n    }\n\n    .power-browser-action-history-dialog > header button:hover {\n      background: #f3f4f6;\n      color: #111827;\n    }\n\n    .power-browser-action-history-dialog > p {\n      margin: 8px 0 16px;\n      color: #6b7280;\n      font-size: 13px;\n    }\n\n    .power-browser-action-history-list {\n      display: flex;\n      flex-direction: column;\n      gap: 8px;\n      min-height: 0;\n      overflow: auto;\n    }\n\n    .power-browser-action-history-row {\n      display: flex;\n      align-items: center;\n      justify-content: space-between;\n      gap: 16px;\n      padding: 11px 12px;\n      border: 1px solid #e5e7eb;\n      border-radius: 7px;\n      background: #fff;\n    }\n\n    .power-browser-action-history-copy {\n      display: flex;\n      flex-direction: column;\n      min-width: 0;\n      gap: 3px;\n    }\n\n    .power-browser-action-history-copy strong {\n      overflow: hidden;\n      text-overflow: ellipsis;\n      white-space: nowrap;\n      font-size: 13px;\n      font-weight: 600;\n    }\n\n    .power-browser-action-history-copy span {\n      color: #6b7280;\n      font-size: 12px;\n    }\n\n    .power-browser-action-history-row > button {\n      flex: 0 0 auto;\n      padding: 6px 10px;\n      border: 1px solid #d1d5db;\n      border-radius: 5px;\n      background: #fff;\n      color: #374151;\n      font-size: 12px;\n      font-weight: 600;\n      cursor: pointer;\n    }\n\n    .power-browser-action-history-row > button:hover:not(:disabled) {\n      border-color: #9ca3af;\n      background: #f9fafb;\n    }\n\n    .power-browser-action-history-row > button:disabled {\n      cursor: not-allowed;\n      opacity: 0.4;\n    }\n\n    .power-browser-action-history-empty {\n      padding: 28px 12px;\n      text-align: center !important;\n      color: #6b7280 !important;\n    }\n\n    .power-browser-action-version-save {\n      display: flex;\n      gap: 8px;\n      margin: 0 0 16px;\n    }\n\n    .power-browser-action-version-save input {\n      min-width: 0;\n      flex: 1;\n      padding: 8px 10px;\n      border: 1px solid #d1d5db;\n      border-radius: 6px;\n      color: #111827;\n      font-size: 13px;\n      outline: none;\n    }\n\n    .power-browser-action-version-save input:focus {\n      border-color: #6366f1;\n      box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.15);\n    }\n\n    .power-browser-action-version-save button,\n    .power-browser-action-version-actions button {\n      padding: 7px 11px;\n      border: 1px solid #d1d5db;\n      border-radius: 5px;\n      background: #fff;\n      color: #374151;\n      font-size: 12px;\n      font-weight: 600;\n      cursor: pointer;\n    }\n\n    .power-browser-action-version-save button {\n      border-color: #4f46e5;\n      background: #4f46e5;\n      color: #fff;\n    }\n\n    .power-browser-action-version-save button:hover:not(:disabled) {\n      background: #4338ca;\n    }\n\n    .power-browser-action-version-actions {\n      display: flex;\n      flex: 0 0 auto;\n      gap: 6px;\n    }\n\n    .power-browser-action-version-actions button:hover:not(:disabled) {\n      border-color: #9ca3af;\n      background: #f9fafb;\n    }\n\n    .power-browser-action-version-actions button:last-child {\n      color: #dc2626;\n    }\n\n    .power-browser-action-version-save button:disabled,\n    .power-browser-action-version-actions button:disabled {\n      cursor: not-allowed;\n      opacity: 0.45;\n    }\n\n    /* Next-gen paste buttons on canvas edges */\n    .power-browser-action-step-edge-paste {\n      display: none;\n      overflow: visible;\n      pointer-events: none;\n    }\n\n    html.power-browser-action-step-edge-paste-shortcut-active\n      .power-browser-action-step-edge-paste {\n      display: block;\n      pointer-events: all;\n    }\n\n    .react-flow__edge:not(.inactive) > .power-browser-action-step-edge-paste,\n    .react-flow__edge:has(circle.scale-100)\n      > .power-browser-action-step-edge-paste {\n      display: none;\n      pointer-events: none;\n    }\n\n    .power-browser-action-step-edge-paste > div {\n      display: flex;\n      width: 32px;\n      height: 32px;\n      align-items: center;\n      justify-content: center;\n      transform-origin: center;\n    }\n\n    .power-browser-action-step-edge-paste > div.is-new {\n      animation: power-browser-edge-paste-in 0.18s ease-out;\n    }\n\n    .power-browser-action-step-edge-paste button {\n      display: flex;\n      width: 26px;\n      height: 26px;\n      align-items: center;\n      justify-content: center;\n      padding: 0;\n      border: 2px dashed #5597ed;\n      border-radius: 999px;\n      background: #fff;\n      box-shadow: 0 2px 7px rgba(15, 23, 42, 0.18);\n      cursor: pointer;\n      transition:\n        transform 0.15s,\n        background 0.15s,\n        border-color 0.15s;\n    }\n\n    .power-browser-action-step-edge-paste button:hover,\n    .power-browser-action-step-edge-paste button:focus-visible {\n      transform: scale(1.12);\n      background: #eff6ff;\n      border-color: #2563eb;\n      outline: none;\n    }\n\n    .power-browser-action-step-edge-paste button:disabled {\n      cursor: wait;\n      opacity: 0.55;\n    }\n\n    .power-browser-action-step-edge-paste button.is-loading {\n      background: #f3f4f6;\n      border-color: #9ca3af;\n    }\n\n    .power-browser-action-step-edge-paste svg {\n      width: 12px;\n      height: 12px;\n      fill: #2563eb;\n    }\n\n    .power-browser-action-step-edge-paste button.is-loading svg {\n      fill: #9ca3af;\n    }\n\n    @keyframes power-browser-edge-paste-in {\n      from {\n        opacity: 0;\n        transform: scale(0.65);\n      }\n      to {\n        opacity: 1;\n        transform: scale(1);\n      }\n    }\n");
 /*
   Credits:
   PageUI remove uneditable layer: Sven Truschel
@@ -1052,14 +1047,18 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     hasApplicationOverride,
     QUICK_SWITCHER_RESULT_TYPES,
     emptyJsonLeafValues,
+    findCurrentNavigatorDestination,
+    getDockDividerGroups,
     isQuickSwitcherResultPreferences,
     isAuthenticationError: isPowerBrowserAuthenticationError,
     isQuickSwitcherViewCacheFresh,
     isVersionNewer,
+    layoutSandboxMenu,
     normalizeQuickSwitcherResultPreferences,
     normalizeUrlWithoutQuery,
-    normalizeEndpoints: normalizePowerBrowserEndpoints,
+    normalizeEndpoints,
     redactDiagnosticValue,
+    RELEASE_NOTES,
     removeApplicationOverride,
     removeApplicationProfile,
     resolveEditableSetting,
@@ -1083,13 +1082,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           snapshot,
         );
       }
-      if (
-        settingsState?.activeTab === "info" &&
-        settingsState.dialog.classList.contains("open") &&
-        settingsState.navigator
-      ) {
-        renderSettingsTab(settingsState.navigator);
-      }
+      renderOpenSettingsInfoTab();
     },
   });
 
@@ -1140,9 +1133,14 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           }
         : null;
     };
-    const runActionMutationHooks = async (phase, details, captures = []) =>
+    const runActionMutationHooks = async (
+      phase,
+      details,
+      captures = [],
+      hooks = bridge.actionMutationHooks || [],
+    ) =>
       Promise.all(
-        (bridge.actionMutationHooks || []).map(async (hook, index) => {
+        hooks.map(async (hook, index) => {
           try {
             return phase === "before"
               ? await hook.before?.(details)
@@ -1321,19 +1319,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           details &&
           bridge.suppressActionHistory === 0 &&
           bridge.apolloActionHistoryDepth === 0
-            ? await Promise.all(
-                hooks.map(async (hook) => {
-                  try {
-                    return await hook.before?.(details);
-                  } catch (error) {
-                    console.error(
-                      "[Power Browser] Unable to capture action history before mutation.",
-                      error,
-                    );
-                    return null;
-                  }
-                }),
-              )
+            ? await runActionMutationHooks("before", details, [], hooks)
             : null;
         const response = await Reflect.apply(originalFetch, this, [input, init]);
         let succeeded = response.ok;
@@ -1345,18 +1331,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           // Preserve the HTTP success result when the response is not JSON.
         }
         if (succeeded && captures) {
-          await Promise.all(
-            hooks.map(async (hook, index) => {
-              try {
-                await hook.after?.(details, captures[index]);
-              } catch (error) {
-                console.error(
-                  "[Power Browser] Unable to capture action history after mutation.",
-                  error,
-                );
-              }
-            }),
-          );
+          await runActionMutationHooks("after", details, captures, hooks);
         }
         if (succeeded && result && responseHooks.length) {
           await runGraphqlResponseHooks(payload, result);
@@ -1431,6 +1406,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   let nextgenLogDownloaderObserver = null;
   let nextgenLogDownloaderOriginalFetch = null;
   let nextgenLogDownloaderPatchedFetch = null;
+  let nextgenLogDownloaderCaptureActive = false;
   let capturedGroupedLogsFilter = null;
   const capturedGroupedLogsHeaders = {};
   const pendingReloadSettings = new Set();
@@ -1497,11 +1473,88 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       message,
       details: error
         ? {
-            error: error instanceof Error ? error.message : String(error),
+            error: getPowerBrowserErrorMessage(error),
           }
         : undefined,
     });
     logger.warn(`[${source}] ${message}`, error);
+  }
+
+  /**
+   * Returns the message of a thrown Error; other thrown values become a string.
+   *
+   * @param {unknown} error
+   * @param {string} [fallback] message for values that are not an Error
+   * @returns {string}
+   */
+  function getPowerBrowserErrorMessage(error, fallback) {
+    if (error instanceof Error) {
+      return error.message;
+    }
+    return fallback === undefined ? String(error) : fallback;
+  }
+
+  /**
+   * Logs a failed user action and alerts the user with the reason.
+   *
+   * @param {string} logMessage
+   * @param {{ error: unknown }} details logged with the message
+   * @param {string} alertMessage shown before the error message
+   * @returns {void}
+   */
+  function reportPowerBrowserActionError(logMessage, details, alertMessage) {
+    console.error(logMessage, details);
+    window.alert(
+      `${alertMessage}: ${getPowerBrowserErrorMessage(details.error)}`,
+    );
+  }
+
+  /**
+   * Adds a feature stylesheet once, after the page's own stylesheets. Use it
+   * for rules that style Betty Blocks markup or must beat Betty's base styles
+   * at equal specificity; everything else belongs in power-browser.css, which
+   * loads before the page styles.
+   *
+   * @param {string} id
+   * @param {string} css
+   * @returns {void}
+   */
+  function ensurePowerBrowserStyle(id, css) {
+    if (document.getElementById(id)) {
+      return;
+    }
+    const style = document.createElement("style");
+    style.id = id;
+    style.textContent = css;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  /**
+   * @param {object|object[]|null|undefined} applicationFamily
+   * @returns {object[]}
+   */
+  function toApplicationFamilyList(applicationFamily) {
+    if (Array.isArray(applicationFamily)) {
+      return applicationFamily;
+    }
+    return applicationFamily ? [applicationFamily] : [];
+  }
+
+  /**
+   * Sets the disabled state, aria-disabled and NAV_DISABLED_CLASS of a
+   * navigator control. Links have no disabled property and only get the
+   * attribute and class.
+   *
+   * @param {HTMLElement} control
+   * @param {boolean} disabled
+   * @returns {void}
+   */
+  function setNavigatorControlDisabled(control, disabled) {
+    if ("disabled" in control) {
+      control.disabled = disabled;
+    }
+    control.classList.toggle(NAV_DISABLED_CLASS, disabled);
+    control.setAttribute("aria-disabled", String(disabled));
   }
 
   function updateApplicationSwitcherStatus(status, message) {
@@ -1535,8 +1588,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       ...(error
         ? {
             details: {
-              error:
-                error instanceof Error ? error.message : String(error),
+              error: getPowerBrowserErrorMessage(error),
             },
           }
         : {}),
@@ -1544,12 +1596,21 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     if (error) {
       powerBrowserDiagnostics.lastError = {
         source,
-        message:
-          error instanceof Error ? error.message : String(error),
+        message: getPowerBrowserErrorMessage(error),
         updatedAt: new Date().toISOString(),
       };
     }
 
+    renderOpenSettingsInfoTab();
+  }
+
+  /**
+   * Re-renders the settings Info tab when it is the open tab. A closed dialog
+   * is not displayed, and opening it renders the active tab again.
+   *
+   * @returns {void}
+   */
+  function renderOpenSettingsInfoTab() {
     if (
       settingsState?.activeTab === "info" &&
       settingsState.dialog.classList.contains("open") &&
@@ -1691,11 +1752,54 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     return () => powerBrowserNavigationSubscribers.delete(subscriber);
   }
 
+  /**
+   * Creates an element, applies its properties in order and appends children.
+   *
+   * `dataset` is merged into the data attributes, `role` and hyphenated keys
+   * such as `aria-label` become attributes, `on<Event>` functions become
+   * listeners and every other key is assigned as a property. Null and
+   * undefined values are skipped, as are null, undefined and false children.
+   *
+   * @param {string} tag
+   * @param {Record<string, unknown>} [props]
+   * @param {Node|string|false|null|undefined|Array<Node|string|false|null|undefined>} [children]
+   * @returns {HTMLElement}
+   */
+  function el(tag, props = {}, children = []) {
+    const element = document.createElement(tag);
+    Object.entries(props).forEach(([key, value]) => {
+      if (value === null || value === undefined) {
+        return;
+      }
+      if (key === "dataset") {
+        Object.assign(element.dataset, value);
+      } else if (key === "role" || key.includes("-")) {
+        element.setAttribute(key, value);
+      } else if (/^on[A-Z]/.test(key)) {
+        element.addEventListener(key.slice(2).toLowerCase(), value);
+      } else {
+        element[key] = value;
+      }
+    });
+    element.append(
+      ...[children]
+        .flat(Infinity)
+        .filter((child) => child !== null && child !== undefined && child !== false),
+    );
+    return element;
+  }
+
   const powerBrowserModalStates = new WeakMap();
   const powerBrowserActiveModals = new Set();
   const powerBrowserBackgroundStates = new Map();
   let powerBrowserLiveRegion = null;
   let powerBrowserDocumentScrollState = null;
+  const POWER_BROWSER_SCROLL_LOCK_STYLES = [
+    ["documentElement", "overflow", "hidden"],
+    ["documentElement", "overscroll-behavior", "none"],
+    ["body", "overflow", "hidden"],
+    ["body", "overscroll-behavior", "none"],
+  ];
 
   function capturePowerBrowserStyle(element, property) {
     return {
@@ -1720,31 +1824,12 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     if (powerBrowserDocumentScrollState) {
       return;
     }
-    const root = document.documentElement;
-    const body = document.body;
-    powerBrowserDocumentScrollState = {
-      rootOverflow: capturePowerBrowserStyle(root, "overflow"),
-      rootOverscroll: capturePowerBrowserStyle(
-        root,
-        "overscroll-behavior",
-      ),
-      bodyOverflow: capturePowerBrowserStyle(body, "overflow"),
-      bodyOverscroll: capturePowerBrowserStyle(
-        body,
-        "overscroll-behavior",
-      ),
-    };
-    root.style.setProperty("overflow", "hidden", "important");
-    root.style.setProperty(
-      "overscroll-behavior",
-      "none",
-      "important",
+    powerBrowserDocumentScrollState = POWER_BROWSER_SCROLL_LOCK_STYLES.map(
+      ([element, property]) =>
+        capturePowerBrowserStyle(document[element], property),
     );
-    body.style.setProperty("overflow", "hidden", "important");
-    body.style.setProperty(
-      "overscroll-behavior",
-      "none",
-      "important",
+    POWER_BROWSER_SCROLL_LOCK_STYLES.forEach(([element, property, value]) =>
+      document[element].style.setProperty(property, value, "important"),
     );
   }
 
@@ -1752,27 +1837,12 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     if (!powerBrowserDocumentScrollState) {
       return;
     }
-    const root = document.documentElement;
-    const body = document.body;
-    restorePowerBrowserStyle(
-      root,
-      "overflow",
-      powerBrowserDocumentScrollState.rootOverflow,
-    );
-    restorePowerBrowserStyle(
-      root,
-      "overscroll-behavior",
-      powerBrowserDocumentScrollState.rootOverscroll,
-    );
-    restorePowerBrowserStyle(
-      body,
-      "overflow",
-      powerBrowserDocumentScrollState.bodyOverflow,
-    );
-    restorePowerBrowserStyle(
-      body,
-      "overscroll-behavior",
-      powerBrowserDocumentScrollState.bodyOverscroll,
+    POWER_BROWSER_SCROLL_LOCK_STYLES.forEach(([element, property], index) =>
+      restorePowerBrowserStyle(
+        document[element],
+        property,
+        powerBrowserDocumentScrollState[index],
+      ),
     );
     powerBrowserDocumentScrollState = null;
   }
@@ -1849,18 +1919,37 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }, 0);
   }
 
+  /**
+   * Opens a dialog as a modal: traps focus, isolates the page and closes on
+   * Escape. With `toggleOpenClass`, the dialog and overlay also carry the
+   * `open` class while the modal is open.
+   */
   function openPowerBrowserModal({
     dialog,
     overlay = null,
     close,
     initialFocus = null,
     announcement = "",
+    toggleOpenClass = false,
   }) {
     closePowerBrowserModal(dialog, { restoreFocus: false });
+    if (toggleOpenClass) {
+      overlay?.classList.add("open");
+      dialog.classList.add("open");
+    }
     const previouslyFocused =
       document.activeElement instanceof window.HTMLElement
         ? document.activeElement
         : null;
+    const focusInitialTarget = () => {
+      const target =
+        (typeof initialFocus === "function"
+          ? initialFocus()
+          : initialFocus) ||
+        getPowerBrowserFocusableElements(dialog)[0] ||
+        dialog;
+      target.focus?.();
+    };
     const handleKeydown = (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -1892,13 +1981,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     };
     const handleFocusIn = (event) => {
       if (!dialog.contains(event.target)) {
-        const target =
-          (typeof initialFocus === "function"
-            ? initialFocus()
-            : initialFocus) ||
-          getPowerBrowserFocusableElements(dialog)[0] ||
-          dialog;
-        target.focus?.();
+        focusInitialTarget();
       }
     };
     dialog.tabIndex = -1;
@@ -1909,20 +1992,13 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     powerBrowserModalStates.set(dialog, {
       previouslyFocused,
       overlay,
+      toggleOpenClass,
       handleKeydown,
       handleFocusIn,
     });
     powerBrowserActiveModals.add(dialog);
     updatePowerBrowserModalIsolation();
-    window.setTimeout(() => {
-      const target =
-        (typeof initialFocus === "function"
-          ? initialFocus()
-          : initialFocus) ||
-        getPowerBrowserFocusableElements(dialog)[0] ||
-        dialog;
-      target.focus?.();
-    }, 0);
+    window.setTimeout(focusInitialTarget, 0);
     if (announcement) {
       announcePowerBrowser(announcement);
     }
@@ -1937,6 +2013,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       : null;
     if (!dialog || !state) {
       return;
+    }
+    if (state.toggleOpenClass) {
+      state.overlay?.classList.remove("open");
+      dialog.classList.remove("open");
     }
     document.removeEventListener(
       "keydown",
@@ -1957,6 +2037,18 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       state.previouslyFocused.focus();
     }
   }
+  /**
+   * Builds a 24px stroke icon. Stroke icons set their own fill and stroke,
+   * so the rules that fill the older solid icons skip them.
+   *
+   * @param {string} path
+   * @param {number} [strokeWidth]
+   * @returns {string}
+   */
+  function createStrokeIcon(path, strokeWidth = 1.8) {
+    return `<svg class="power-browser-stroke-icon-v2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+  }
+
   const SvgIcons = Object.freeze({
     organization:
       '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.43 10.58v-1.5H11.9v1.5h1.53zm0 2.93v-1.45H11.9v1.45h1.53zM8.77 4.66V3.21H7.23v1.45h1.54zm0 2.98V6.15H7.23v1.49h1.54zm0 2.94v-1.5H7.23v1.5h1.54zm0 2.93v-1.45H7.23v1.45h1.54zM4.1 7.64V6.15H2.57v1.49H4.1zm0 2.94v-1.5H2.57v1.5H4.1zm0 2.93v-1.45H2.57v1.45H4.1zm6.23-5.87H15V15H1V4.66h4.67V3.21L8 1l2.33 2.21v4.43z"/></svg>',
@@ -1972,7 +2064,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     monitor:
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h20v14H14v2h4v2H6v-2h4v-2H2V3zm2 2v10h16V5H4zm3 7V9h2v3H7zm4 0V7h2v5h-2zm4 0V8h2v4h-2z"/></svg>',
     playground:
-      '<svg type="playground" viewBox="0 0 29.999 30" version="1.1" xmlns="http://www.w3.org/2000/svg"><path d="M4.08 22.864l-1.1-.636L15.248.98l1.1.636z"/><path d="M2.727 20.53h24.538v1.272H2.727z"/><path d="M15.486 28.332L3.213 21.246l.636-1.1 12.273 7.086zm10.662-18.47L13.874 2.777l.636-1.1 12.273 7.086z"/><path d="M3.852 9.858l-.636-1.1L15.5 1.67l.636 1.1z"/><path d="M25.922 22.864l-12.27-21.25 1.1-.636 12.27 21.25zM3.7 7.914h1.272v14.172H3.7zm21.328 0H26.3v14.172h-1.272z"/><path d="M15.27 27.793l-.555-.962 10.675-6.163.555.962z"/><path d="M27.985 22.5a2.68 2.68 0 0 1-3.654.981 2.68 2.68 0 0 1-.981-3.654 2.68 2.68 0 0 1 3.654-.981c1.287.743 1.724 2.375.98 3.654M6.642 10.174a2.68 2.68 0 0 1-3.654.981A2.68 2.68 0 0 1 2.007 7.5a2.68 2.68 0 0 1 3.654-.981 2.68 2.68 0 0 1 .981 3.654M2.015 22.5a2.68 2.68 0 0 1 .981-3.654 2.68 2.68 0 0 1 3.654.981 2.68 2.68 0 0 1-.981 3.654c-1.287.735-2.92.3-3.654-.98m21.343-12.326a2.68 2.68 0 0 1 .981-3.654 2.68 2.68 0 0 1 3.654.981 2.68 2.68 0 0 1-.981 3.654 2.68 2.68 0 0 1-3.654-.981M15 30a2.674 2.674 0 1 1 2.674-2.673A2.68 2.68 0 0 1 15 30m0-24.652a2.67 2.67 0 0 1-2.674-2.674 2.67 2.67 0 1 1 5.347 0A2.67 2.67 0 0 1 15 5.347"/></svg>',
+      '<svg type="playground" viewBox="0 0 29.999 30" aria-hidden="true"><path d="M4.08 22.864l-1.1-.636L15.248.98l1.1.636z"/><path d="M2.727 20.53h24.538v1.272H2.727z"/><path d="M15.486 28.332L3.213 21.246l.636-1.1 12.273 7.086zm10.662-18.47L13.874 2.777l.636-1.1 12.273 7.086z"/><path d="M3.852 9.858l-.636-1.1L15.5 1.67l.636 1.1z"/><path d="M25.922 22.864l-12.27-21.25 1.1-.636 12.27 21.25zM3.7 7.914h1.272v14.172H3.7zm21.328 0H26.3v14.172h-1.272z"/><path d="M15.27 27.793l-.555-.962 10.675-6.163.555.962z"/><path d="M27.985 22.5a2.68 2.68 0 0 1-3.654.981 2.68 2.68 0 0 1-.981-3.654 2.68 2.68 0 0 1 3.654-.981c1.287.743 1.724 2.375.98 3.654M6.642 10.174a2.68 2.68 0 0 1-3.654.981A2.68 2.68 0 0 1 2.007 7.5a2.68 2.68 0 0 1 3.654-.981 2.68 2.68 0 0 1 .981 3.654M2.015 22.5a2.68 2.68 0 0 1 .981-3.654 2.68 2.68 0 0 1 3.654.981 2.68 2.68 0 0 1-.981 3.654c-1.287.735-2.92.3-3.654-.98m21.343-12.326a2.68 2.68 0 0 1 .981-3.654 2.68 2.68 0 0 1 3.654.981 2.68 2.68 0 0 1-.981 3.654 2.68 2.68 0 0 1-3.654-.981M15 30a2.674 2.674 0 1 1 2.674-2.673A2.68 2.68 0 0 1 15 30m0-24.652a2.67 2.67 0 0 1-2.674-2.674 2.67 2.67 0 1 1 5.347 0A2.67 2.67 0 0 1 15 5.347"/></svg>',
     copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v12h2V3h12V1zm4 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h12v14z"/></svg>',
     search:
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 1 0 4.9 14.32L20.59 22 22 20.59l-5.68-5.69A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg>',
@@ -1985,7 +2077,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     action:
       '<svg viewBox="0 0 14 14" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M5.69976 0.33991C5.82627 0.12906 6.05412 0.00005 6.3 0.00005L11.9 0.00005C12.16215 0.00005 12.40243 0.1466 12.52239 0.37975C12.64235 0.6129 12.62196 0.89355 12.46962 1.10692L9.41019 4.90005H11.2C11.48306 4.90005 11.73839 5.0706 11.84671 5.33217C11.95504 5.59374 11.89519 5.89482 11.69499 6.09502L3.99499 13.79499C3.75223 14.0378 3.36923 14.06869 3.09072 13.86787C2.81221 13.66715 2.72038 13.29405 2.87392 12.98701L5.16738 8.40004H2.10002C1.84783 8.40004 1.61514 8.26439 1.49088 8.04493C1.36663 7.82548 1.37002 7.55615 1.49978 7.3399L5.69976 0.33991Z"/></svg>',
     nextgenPage:
-      '<svg viewBox="0 0 14 14" aria-hidden="true" fill="none"><g transform="translate(-0.05 -0.05) scale(0.94)"><path id="path6" d="m 8.8671875,2.2148438 a 0.5,0.5 0 0 0 -0.5,0.5 v 2.3242187 c 0,0.4967234 0.4134448,0.9101562 0.9101563,0.9101562 h 2.3242192 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 H 9.3671875 V 2.7148438 a 0.5,0.5 0 0 0 -0.5,-0.5 z m -6.4960937,0 c -0.8366244,0 -1.52539067,0.6887335 -1.52539067,1.5253906 V 13.3125 c 0,0.836624 0.69068667,1.525391 1.52734377,1.525391 h 8.2031251 c 0.836624,0 1.525391,-0.688767 1.525391,-1.525391 V 5.2773437 c 0,-0.2411254 -0.09496,-0.4738681 -0.265625,-0.6445312 L 9.6835938,2.4804688 C 9.5131221,2.3099971 9.2803659,2.2148438 9.0390625,2.2148438 Z m 0,1 H 9.0039063 L 11.101563,5.3125 v 8 c 0,0.296126 -0.229266,0.525391 -0.525391,0.525391 H 2.3730469 c -0.296218,0 -0.5273438,-0.229265 -0.5273438,-0.525391 V 3.7402344 c 0,-0.296218 0.229265,-0.5253906 0.5253907,-0.5253906 z M 4.0820312,0.16210937 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.50000003 h 6.2871098 l 2.785156,2.7851562 v 8.3378904 a 0.5,0.5 0 0 0 0.5,0.5 0.5,0.5 0 0 0 0.5,-0.5 V 3.7402344 A 0.50005,0.50005 0 0 0 14.007813,3.3867188 L 10.929688,0.30859375 A 0.50005,0.50005 0 0 0 10.576172,0.16210937 Z m 0,5.47070313 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.5 h 2.0507813 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 z m 0,2.734375 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.5 H 4.765625 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 z m 0,2.7343755 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.5 h 4.7851563 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 z" baseline-shift="baseline" display="inline" overflow="visible" vector-effect="none" fill="#000000" stroke-linecap="round" stroke-linejoin="round" enable-background="accumulate" stop-color="#000000" stop-opacity="1" opacity="1"></path></g></svg>',
+      '<svg viewBox="0 0 14 14" aria-hidden="true" fill="none"><g transform="translate(-0.05 -0.05) scale(0.94)"><path id="path6" d="m 8.8671875,2.2148438 a 0.5,0.5 0 0 0 -0.5,0.5 v 2.3242187 c 0,0.4967234 0.4134448,0.9101562 0.9101563,0.9101562 h 2.3242192 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 H 9.3671875 V 2.7148438 a 0.5,0.5 0 0 0 -0.5,-0.5 z m -6.4960937,0 c -0.8366244,0 -1.52539067,0.6887335 -1.52539067,1.5253906 V 13.3125 c 0,0.836624 0.69068667,1.525391 1.52734377,1.525391 h 8.2031251 c 0.836624,0 1.525391,-0.688767 1.525391,-1.525391 V 5.2773437 c 0,-0.2411254 -0.09496,-0.4738681 -0.265625,-0.6445312 L 9.6835938,2.4804688 C 9.5131221,2.3099971 9.2803659,2.2148438 9.0390625,2.2148438 Z m 0,1 H 9.0039063 L 11.101563,5.3125 v 8 c 0,0.296126 -0.229266,0.525391 -0.525391,0.525391 H 2.3730469 c -0.296218,0 -0.5273438,-0.229265 -0.5273438,-0.525391 V 3.7402344 c 0,-0.296218 0.229265,-0.5253906 0.5253907,-0.5253906 z M 4.0820312,0.16210937 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.50000003 h 6.2871098 l 2.785156,2.7851562 v 8.3378904 a 0.5,0.5 0 0 0 0.5,0.5 0.5,0.5 0 0 0 0.5,-0.5 V 3.7402344 A 0.50005,0.50005 0 0 0 14.007813,3.3867188 L 10.929688,0.30859375 A 0.50005,0.50005 0 0 0 10.576172,0.16210937 Z m 0,5.47070313 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.5 h 2.0507813 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 z m 0,2.734375 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.5 H 4.765625 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 z m 0,2.7343755 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.5 h 4.7851563 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 z" baseline-shift="baseline" display="inline" overflow="visible" vector-effect="none" fill="currentColor" stroke-linecap="round" stroke-linejoin="round" enable-background="accumulate" stop-color="currentColor" stop-opacity="1" opacity="1"></path></g></svg>',
     nextgenModel:
       '<svg viewBox="0 0 14 14" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M0.70004 3.50005V2.10005C0.70004 0.94026 3.52063 0.00005 7.00001 0.00005C10.47935 0.00005 13.3 0.94026 13.3 2.10005V3.50005C13.3 4.65985 10.47935 5.60005 7.00001 5.60005C3.52063 5.60005 0.70004 4.65985 0.70004 3.50005ZM7.00001 6.82511C10.47935 6.82511 13.3 5.88492 13.3 4.72511V7.70011C13.3 8.8599 10.47935 9.80009 7.00001 9.80009C3.52063 9.80009 0.70004 8.8599 0.70004 7.70011V4.72511C0.70004 5.88492 3.52063 6.82511 7.00001 6.82511ZM13.3 8.92509C13.3 10.0849 10.47935 11.02509 7.00001 11.02509C3.52063 11.02509 0.70004 10.0849 0.70004 8.92509V11.90009C0.70004 13.0599 3.52063 14.00009 7.00001 14.00009C10.47935 14.00009 13.3 13.0599 13.3 11.90009V8.92509Z"/></svg>',
     logs:
@@ -1998,45 +2090,170 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4.90002 1.39999C4.90002 1.01339 4.58661 0.69999 4.20002 0.69999C3.81342 0.69999 3.50002 1.01339 3.50002 1.39999V2.09999H0.70001C0.31341 2.09999 0.00001 2.41339 0.00001 2.79999C0.00001 3.18659 0.31341 3.49999 0.70001 3.49999H6.07336C5.94006 3.83708 5.75548 4.23253 5.52791 4.65294C5.15109 5.34909 4.66989 6.08878 4.13271 6.72956C4.11625 6.71353 4.09949 6.69702 4.08249 6.68001C3.77226 6.36979 3.38491 5.90453 3.07611 5.28694C2.90322 4.94115 2.48275 4.801 2.13696 4.97389C1.79118 5.14678 1.65102 5.56726 1.82391 5.91304C2.21511 6.69545 2.70277 7.28019 3.09254 7.66996C3.11847 7.6959 3.14401 7.721 3.16908 7.74528C2.46015 8.43978 1.87771 8.90286 1.17865 9.13588C0.81189 9.2582 0.61368 9.65457 0.73594 10.02137C0.85819 10.38809 1.25461 10.58636 1.62138 10.46404C2.64963 10.1213 3.45065 9.44003 4.23138 8.66511C4.2923 8.71525 4.35753 8.76768 4.4265 8.82131C4.84103 9.14366 5.44064 9.55141 6.07865 9.76404C6.44542 9.88636 6.84183 9.68809 6.96409 9.32137C7.08634 8.95458 6.88813 8.55817 6.52137 8.43591C6.10938 8.29858 5.659 8.00629 5.28602 7.7162C5.25428 7.6915 5.22346 7.66712 5.19364 7.64317C5.81116 6.90903 6.3471 6.08054 6.75911 5.3194C7.0193 4.83872 7.23544 4.37502 7.39414 3.96666C7.45561 3.8085 7.5113 3.65154 7.55799 3.49999H8.40002C8.78658 3.49999 9.1 3.18659 9.1 2.79999C9.1 2.41339 8.78658 2.09999 8.40002 2.09999H4.90002V1.39999Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M8.40002 5.59999C8.01342 5.59999 7.70002 5.91339 7.70002 6.29999V12.6C7.70002 12.98657 8.01342 13.3 8.40002 13.3H11.69998C12.9598 13.3 14 12.29183 14 11.025C14 10.18316 13.54071 9.4556 12.86285 9.06211C13.07644 8.7176 13.19999 8.31166 13.19999 7.87499C13.19999 6.60819 12.15987 5.59999 10.90005 5.59999H8.40002ZM11.79999 7.87499C11.79999 8.34788 11.40746 8.74999 10.90005 8.74999H9.1V6.99999H10.90005C11.40746 6.99999 11.79999 7.4021 11.79999 7.87499ZM11.69998 10.15H9.1V11.9H11.69998C12.20747 11.9 12.6 11.49785 12.6 11.025C12.6 10.55206 12.20747 10.15 11.69998 10.15Z"/></svg>',
     theme:
       '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M12.63124 0.00011C12.99629 0.00011 13.31566 0.1212 13.58936 0.36339C13.86315 0.60558 14 0.90896 14 1.27355C14 1.60167 13.88266 1.99489 13.64807 2.45323C11.91698 5.72927 10.70466 7.68761 10.01114 8.32823C9.50539 8.80215 8.93708 9.03919 8.30617 9.03919C7.64918 9.03919 7.08475 8.7983 6.61287 8.31652C6.141 7.83474 5.90505 7.26313 5.90505 6.60167C5.90505 5.935 6.14491 5.38292 6.62461 4.94542L11.61449 0.42198C11.92214 0.14073 12.26111 0.00011 12.63124 0.00011ZM5.52182 8.07824C5.72517 8.47407 6.00282 8.81265 6.35478 9.09388C6.70673 9.3751 7.09909 9.57302 7.53186 9.68765L7.53968 10.24231C7.56054 11.35164 7.22292 12.25534 6.52684 12.95324C5.83075 13.65114 4.92219 14.00009 3.80116 14.00009C3.15982 14.00009 2.59148 13.87899 2.09613 13.63679C1.60079 13.39467 1.20321 13.06261 0.9034 12.64077C0.60359 12.21885 0.37808 11.74233 0.22687 11.21102C0.07566 10.67981 0.00005 10.10686 0.00005 9.49226C0.03655 9.51834 0.14344 9.59647 0.32072 9.72668C0.498 9.85688 0.65964 9.97272 0.80564 10.07431C0.95163 10.1759 1.10545 10.27093 1.26709 10.35947C1.42873 10.44802 1.54865 10.4923 1.62686 10.4923C1.84064 10.4923 1.98403 10.39596 2.05703 10.2032C2.18738 9.8595 2.33728 9.56655 2.50674 9.32435C2.6762 9.08215 2.8574 8.88422 3.05032 8.73057C3.24324 8.57693 3.47267 8.45323 3.73859 8.35948C4.00451 8.26573 4.27304 8.19933 4.54416 8.16027C4.8153 8.1212 5.14119 8.09386 5.52182 8.07824Z"/></svg>',
+    check: createStrokeIcon("M5 12l4 4 10-10", 2.4),
+    chevronDown: createStrokeIcon("M6 9l6 6 6-6", 2),
+    close: createStrokeIcon("M6 6l12 12M18 6L6 18", 2),
+    arrowUp: createStrokeIcon("M12 19V6M6 12l6-6 6 6"),
+    eye: createStrokeIcon(
+      "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z",
+    ),
+    keyboard: createStrokeIcon(
+      "M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8",
+    ),
+    sliders: createStrokeIcon("M4 7h8M16 7h4M4 17h4M12 17h8M14 5v4M10 15v4"),
+    info: createStrokeIcon("M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v6M12 7.5h.01"),
+    cube: createStrokeIcon("M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"),
+    bolt: createStrokeIcon("M13 3L5 14h6l-1 7 8-11h-6z"),
+    layout: createStrokeIcon("M3 4h18v16H3zM3 9h18M9 9v11"),
+    window: createStrokeIcon("M3 5h18v14H3zM3 9h18M6.5 7h.01"),
+    cog: createStrokeIcon(
+      "M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1",
+    ),
+    external:
+      '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2h5v5h-1.5V4.56L7.53 9.53 6.47 8.47l4.97-4.97H9V2Z"/><path d="M3.5 3H7v1.5H3.5v8h8V9H13v3.5A1.5 1.5 0 0 1 11.5 14h-8A1.5 1.5 0 0 1 2 12.5v-8A1.5 1.5 0 0 1 3.5 3Z"/></svg>',
   });
 
-  const themeAwareNextgenPageIcon = SvgIcons.nextgenPage.replaceAll(
-    "#000000",
-    "currentColor",
-  );
+  /**
+   * Navigator bar groups in display order. The bar draws a divider between
+   * neighbouring groups that have a visible item.
+   */
+  const NavigatorGroups = Object.freeze(["context", "destinations", "tools"]);
 
+  /**
+   * Navigator bar items in display order within their group. The sandbox
+   * switcher and environment badge follow the context items, and the
+   * settings button follows the tools. In the labels mode, destinations and
+   * items with `showLabel` show their label; every other item stays an icon.
+   */
   const NavigatorItems = Object.freeze([
-    { id: "organizationButton", label: "Organization", icon: SvgIcons.organization },
-    { id: "homePageButton", label: "Home page", icon: SvgIcons.home },
-    { id: "buttonRuntime", label: "Runtime", icon: SvgIcons.runtime, dynamic: true },
-    { id: "buttonPagebuilder", label: "Page Builder", icon: SvgIcons.page, dynamic: true },
-    { id: "buttonProcoderMode", label: "Pro-coder-mode", icon: SvgIcons.code, dynamic: true },
-    { id: "backOfficeButton", label: "Backoffice", icon: SvgIcons.backoffice },
-    { id: "b5Models", label: "B5 models", icon: SvgIcons.model },
-    { id: "monitoringButton", label: "Monitoring", icon: SvgIcons.monitor },
-    { id: "playgroundButton", label: "Playground", icon: SvgIcons.playground },
-    { id: "buttonCopyBearer", label: "Bearer", icon: SvgIcons.copy, dynamic: true, button: true },
-    { id: "nextgenActionsButton", label: "Actions", icon: SvgIcons.action, dynamic: true },
-    { id: "nextgenPagesButton", label: "Pages", icon: themeAwareNextgenPageIcon, dynamic: true },
-    { id: "nextgenModelsButton", label: "Models", icon: SvgIcons.nextgenModel, dynamic: true },
-    { id: "nextgenLogsButton", label: "Logs", icon: SvgIcons.logs, dynamic: true },
-    { id: "nextgenConfigurationsButton", label: "Configurations", icon: SvgIcons.configurations, dynamic: true },
-    { id: "nextgenRolesButton", label: "Roles and permissions", icon: SvgIcons.roles, dynamic: true },
-    { id: "nextgenTranslationsButton", label: "Translations", icon: SvgIcons.translate, dynamic: true },
-    { id: "nextgenThemeBuilderButton", label: "Theme builder", icon: SvgIcons.theme, dynamic: true },
-    { id: "buttonRuntimeModelSearch", label: "Quick switcher+", icon: SvgIcons.search, dynamic: true, button: true },
+    { id: "organizationButton", label: "Organization", icon: SvgIcons.organization, group: "context" },
+    { id: "homePageButton", label: "Home page", icon: SvgIcons.home, group: "context" },
+    { id: "buttonRuntime", label: "Runtime", icon: SvgIcons.runtime, group: "destinations", dynamic: true },
+    { id: "buttonPagebuilder", label: "Page Builder", icon: SvgIcons.page, group: "destinations", dynamic: true },
+    { id: "buttonProcoderMode", label: "Pro-coder-mode", icon: SvgIcons.code, group: "destinations", dynamic: true },
+    { id: "backOfficeButton", label: "Backoffice", icon: SvgIcons.backoffice, group: "destinations" },
+    { id: "b5Models", label: "B5 models", icon: SvgIcons.model, group: "destinations" },
+    { id: "monitoringButton", label: "Monitoring", icon: SvgIcons.monitor, group: "destinations" },
+    { id: "playgroundButton", label: "Playground", icon: SvgIcons.playground, group: "destinations" },
+    { id: "nextgenActionsButton", label: "Actions", icon: SvgIcons.action, group: "destinations", dynamic: true },
+    { id: "nextgenPagesButton", label: "Pages", icon: SvgIcons.nextgenPage, group: "destinations", dynamic: true },
+    { id: "nextgenModelsButton", label: "Models", icon: SvgIcons.nextgenModel, group: "destinations", dynamic: true },
+    { id: "nextgenLogsButton", label: "Logs", icon: SvgIcons.logs, group: "destinations", dynamic: true },
+    { id: "nextgenConfigurationsButton", label: "Configurations", icon: SvgIcons.configurations, group: "destinations", dynamic: true },
+    { id: "nextgenRolesButton", label: "Roles and permissions", icon: SvgIcons.roles, group: "destinations", dynamic: true },
+    { id: "nextgenTranslationsButton", label: "Translations", icon: SvgIcons.translate, group: "destinations", dynamic: true },
+    { id: "nextgenThemeBuilderButton", label: "Theme builder", icon: SvgIcons.theme, group: "destinations", dynamic: true },
+    { id: "buttonRuntimeModelSearch", label: "Quick switcher+", icon: SvgIcons.search, group: "tools", dynamic: true, button: true, showLabel: true },
+    { id: "buttonCopyBearer", label: "Bearer", icon: SvgIcons.copy, group: "tools", dynamic: true, button: true },
   ]);
 
   const SettingsTabs = Object.freeze([
-    { id: "info", label: "Info" },
-    { id: "general", label: "General" },
-    { id: "betty5", label: "Betty 5" },
-    { id: "nextgen", label: "Next-gen" },
-    { id: "uiBuilder", label: "UI builder" },
-    { id: "runtime", label: "Runtime" },
-    { id: "shortcuts", label: "Shortcuts" },
-    { id: "settings", label: "Settings" },
+    {
+      id: "info",
+      label: "Info",
+      icon: SvgIcons.info,
+      description:
+        "Application, sandbox and runtime artifact details for the current page.",
+    },
+    {
+      id: "general",
+      label: "General",
+      icon: SvgIcons.sliders,
+      description:
+        "Choose which navigation tools are visible and how Quick switcher+ behaves.",
+    },
+    {
+      id: "betty5",
+      label: "Betty 5",
+      icon: SvgIcons.cube,
+      description: "Legacy Betty 5 behavior and editor preferences.",
+    },
+    {
+      id: "nextgen",
+      label: "Next-gen",
+      icon: SvgIcons.bolt,
+      description:
+        "Action, Page Builder and log tooling for Next-gen applications.",
+    },
+    {
+      id: "uiBuilder",
+      label: "UI builder",
+      icon: SvgIcons.layout,
+      description: "Tools for the Betty 5 UI Builder preview.",
+    },
+    {
+      id: "runtime",
+      label: "Runtime",
+      icon: SvgIcons.window,
+      description: "Runtime navigation, authentication and search behavior.",
+    },
+    {
+      id: "shortcuts",
+      label: "Shortcuts",
+      icon: SvgIcons.keyboard,
+      description: "Capture the keyboard combinations that fit your workflow.",
+    },
+    {
+      id: "settings",
+      label: "Settings",
+      icon: SvgIcons.cog,
+      description:
+        "Power Browser appearance, settings behavior and reset controls.",
+    },
   ]);
+
+  /**
+   * A navigation-visibility toggle. Its stored "…Hidden" value is the
+   * inverse of the "Show …" switch in the dialog.
+   */
+  function createShowShortcutToggle({ defaultValue = false, ...definition }) {
+    return {
+      ...definition,
+      type: "toggle",
+      defaultValue,
+      invertedValue: true,
+    };
+  }
+
+  function createFeatureFlagToggle({
+    key,
+    tab,
+    section,
+    label,
+    flag,
+    defaultValue = false,
+    siteType = SiteType.NEXTGEN,
+  }) {
+    return {
+      key,
+      tab,
+      section,
+      badge: "Feature flag",
+      label,
+      description: flag,
+      type: "toggle",
+      defaultValue,
+      flag,
+      siteTypes: [siteType],
+    };
+  }
+
+  function createNextgenNavigationToggle(
+    key,
+    label,
+    defaultValue = false,
+    destination = `${label} overview`,
+  ) {
+    return {
+      key,
+      tab: "nextgen",
+      section: "Navigation",
+      label: `Show ${label} shortcut`,
+      description: `Add the Next-gen ${destination} to the Power Browser navigation bar.`,
+      type: "toggle",
+      defaultValue,
+    };
+  }
 
   const SettingsDefinitions = Object.freeze([
     {
@@ -2072,16 +2289,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       defaultValue: "default",
     },
     {
-      key: "settingsSectionsExpandedByDefault",
-      tab: "settings",
-      section: "Appearance",
-      label: "Expand settings sections",
-      description:
-        "Always show section shortcuts below every settings tab.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
       key: "settingsDialogSize",
       tab: "settings",
       section: "Appearance",
@@ -2103,26 +2310,20 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       sizeKind: "text",
       defaultValue: "md",
     },
-    {
+    createShowShortcutToggle({
       key: "buttonOrganizationHidden",
       tab: "general",
       section: "Navigation visibility",
       label: "Show Organization shortcut",
       description: "Show the My Betty Blocks application shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createShowShortcutToggle({
       key: "sandboxSwitcherHidden",
       tab: "general",
       section: "Navigation visibility",
       label: "Show sandbox switcher",
       description: "Show the application-family sandbox selector.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
+    }),
     {
       key: "sandboxSwitcherShowApplicationName",
       tab: "general",
@@ -2134,26 +2335,20 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       defaultValue: true,
       enabledWhenIconOnly: true,
     },
-    {
+    createShowShortcutToggle({
       key: "buttonHomePageHidden",
       tab: "general",
       section: "Navigation visibility",
       label: "Show Home page shortcut",
       description: "Show the runtime home page shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createShowShortcutToggle({
       key: "buttonPlaygroundHidden",
       tab: "general",
       section: "Navigation visibility",
       label: "Show Playground shortcut",
       description: "Show the GraphQL playground shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
+    }),
     {
       key: "environmentSafetyBadge",
       tab: "general",
@@ -2163,36 +2358,28 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       type: "toggle",
       defaultValue: false,
     },
-    {
+    createShowShortcutToggle({
       key: "buttonBackOfficeHidden",
       tab: "betty5",
       section: "Navigation visibility",
       label: "Show Backoffice shortcut",
       description: "Show the Betty 5 back-office shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createShowShortcutToggle({
       key: "buttonB5Models",
       tab: "betty5",
       section: "Navigation visibility",
       label: "Show B5 models shortcut",
       description: "Show the legacy model overview shortcut.",
-      type: "toggle",
       defaultValue: true,
-      invertedValue: true,
-    },
-    {
+    }),
+    createShowShortcutToggle({
       key: "buttonB5Monitoring",
       tab: "betty5",
       section: "Navigation visibility",
       label: "Show Monitoring shortcut",
       description: "Show the application monitoring shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
+    }),
     {
       key: "extraHotfix",
       tab: "betty5",
@@ -2240,17 +2427,22 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       defaultValue: true,
     },
     {
+      key: "extraB5ModernBackoffice",
+      tab: "betty5",
+      section: "Editor preferences",
+      label: "Modern back office style",
+      description:
+        "Show the classic Betty 5 back office in a cleaner, modern style in the colours of the selected theme, instead of its original look.",
+      type: "toggle",
+      defaultValue: true,
+    },
+    createFeatureFlagToggle({
       key: "featureFlagWorkflows",
       tab: "nextgen",
       section: "Actions",
-      badge: "Feature flag",
       label: "Workflows",
-      description: "workflows",
-      type: "toggle",
-      defaultValue: false,
       flag: "workflows",
-      siteTypes: [SiteType.NEXTGEN],
-    },
+    }),
     {
       key: "nextgenEditableActionPlayground",
       tab: "nextgen",
@@ -2343,146 +2535,62 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       min: 1,
       max: 50,
     },
-    {
-      key: "nextgenNavigationActions",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Actions shortcut",
-      description: "Add the Next-gen Actions overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
-      key: "nextgenNavigationPages",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Pages shortcut",
-      description: "Add the Next-gen Pages overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
-      key: "nextgenNavigationModels",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Models shortcut",
-      description: "Add the Next-gen Models overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
-      key: "nextgenNavigationLogs",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Logs shortcut",
-      description: "Add the Next-gen Logs overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: true,
-    },
-    {
-      key: "nextgenNavigationConfigurations",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Configurations shortcut",
-      description: "Add the Next-gen Configurations overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
-      key: "nextgenNavigationRoles",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Roles and permissions shortcut",
-      description: "Add the Next-gen Roles and permissions overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
-      key: "nextgenNavigationTranslations",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Translations shortcut",
-      description: "Add the Next-gen Translations overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
-      key: "nextgenNavigationThemeBuilder",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Theme builder shortcut",
-      description: "Add the Next-gen Theme builder to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
+    createNextgenNavigationToggle("nextgenNavigationActions", "Actions"),
+    createNextgenNavigationToggle("nextgenNavigationPages", "Pages"),
+    createNextgenNavigationToggle("nextgenNavigationModels", "Models"),
+    createNextgenNavigationToggle("nextgenNavigationLogs", "Logs", true),
+    createNextgenNavigationToggle("nextgenNavigationConfigurations", "Configurations"),
+    createNextgenNavigationToggle("nextgenNavigationRoles", "Roles and permissions"),
+    createNextgenNavigationToggle("nextgenNavigationTranslations", "Translations"),
+    createNextgenNavigationToggle(
+      "nextgenNavigationThemeBuilder",
+      "Theme builder",
+      false,
+      "Theme builder",
+    ),
+    createShowShortcutToggle({
       key: "buttonRuntimeHidden",
       tab: "nextgen",
       section: "Page builder",
       label: "Show Runtime shortcut",
       description: "Show the current Page Builder page’s runtime shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createShowShortcutToggle({
       key: "buttonProcoderModeHidden",
       tab: "nextgen",
       section: "Page builder",
       label: "Show Pro-coder-mode shortcut",
       description: "Show the Page Builder to Pro-coder-mode shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createFeatureFlagToggle({
       key: "featureFlagTreeV1",
       tab: "nextgen",
       section: "Page builder",
-      badge: "Feature flag",
       label: "Tree V1",
-      description: "treeV1",
-      type: "toggle",
-      defaultValue: false,
       flag: "treeV1",
-      siteTypes: [SiteType.NEXTGEN],
-    },
-    {
+    }),
+    createFeatureFlagToggle({
       key: "featureFlagPageScore",
       tab: "nextgen",
       section: "Page builder",
-      badge: "Feature flag",
       label: "Page Score",
-      description: "pageScore",
-      type: "toggle",
-      defaultValue: true,
       flag: "pageScore",
-      siteTypes: [SiteType.NEXTGEN],
-    },
-    {
+      defaultValue: true,
+    }),
+    createFeatureFlagToggle({
       key: "featureFlagV1FilterOption",
       tab: "nextgen",
       section: "Page builder",
-      badge: "Feature flag",
       label: "Filter Option V1",
-      description: "V1_FILTER_OPTION",
-      type: "toggle",
-      defaultValue: false,
       flag: "V1_FILTER_OPTION",
-      siteTypes: [SiteType.NEXTGEN],
-    },
-    {
+    }),
+    createFeatureFlagToggle({
       key: "featureFlagDisplayLogicV1",
       tab: "nextgen",
       section: "Page builder",
-      badge: "Feature flag",
       label: "Display Logic V1",
-      description: "DISPLAY_LOGIC_V1",
-      type: "toggle",
-      defaultValue: false,
       flag: "DISPLAY_LOGIC_V1",
-      siteTypes: [SiteType.NEXTGEN],
-    },
+    }),
     {
       key: "nextgenLogDumpDownloader",
       tab: "nextgen",
@@ -2501,48 +2609,36 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       type: "toggle",
       defaultValue: true,
     },
-    {
+    createShowShortcutToggle({
       key: "buttonPagebuilderHidden",
       tab: "runtime",
       section: "Navigation",
       label: "Show Page Builder shortcut",
       description: "Show the runtime-to-Page-Builder shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createShowShortcutToggle({
       key: "buttonCopyBearerHidden",
       tab: "runtime",
       section: "Navigation",
       label: "Show Bearer shortcut",
       description: "Show the runtime bearer-token copy button.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createFeatureFlagToggle({
       key: "featureFlagInteractionDebug",
       tab: "runtime",
       section: "Debugging",
-      badge: "Feature flag",
       label: "Interactions debug",
-      description: "INTERACTIONS_DEBUG",
-      type: "toggle",
-      defaultValue: true,
       flag: "INTERACTIONS_DEBUG",
-      siteTypes: [SiteType.RUNTIME],
-    },
-    {
+      defaultValue: true,
+      siteType: SiteType.RUNTIME,
+    }),
+    createShowShortcutToggle({
       key: "buttonRuntimeModelSearchHidden",
       tab: "general",
       section: "Quick switcher+",
       label: "Show Quick switcher+",
       description: "Show the unified navigation and entity switcher button.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
+    }),
     {
       key: "runtimeSearchResultTypes",
       tab: "general",
@@ -2706,6 +2802,119 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   /**
+   * Find the CSRF token for Next-gen API requests, falling back to the token
+   * that the log downloader captured or found in page storage.
+   * @return {string|null}
+   */
+  function getNextgenCsrfToken() {
+    return getCsrfToken() || getNextgenLogCsrfToken();
+  }
+
+  /**
+   * POST a GraphQL operation to the Next-gen meta API and return its data.
+   * @param {object} body The JSON request body, keys in the order to send.
+   * @param {object} options
+   * @param {string} options.identifier
+   * @param {string} [options.csrfToken] Sent only when present.
+   * @param {string} [options.url]
+   * @param {object} [options.init] Extra fetch options, such as `referrer`.
+   * @param {function(string, object): Promise<Response>} [options.fetchWith]
+   *   Defaults to the page's fetch, which passes Power Browser's own hooks.
+   * @param {function(number): string} options.statusMessage
+   * @param {function(object[]): string} [options.errorMessage]
+   * @return {Promise<object>}
+   */
+  async function requestNextgenMetaGraphql(
+    body,
+    {
+      identifier,
+      csrfToken,
+      url = `${location.origin}/api/meta/graphql`,
+      init = {},
+      fetchWith = (resource, options) => pageWindow.fetch(resource, options),
+      statusMessage,
+      errorMessage = (errors) =>
+        errors.map((error) => error.message).join("; "),
+    },
+  ) {
+    const response = await fetchWith(url, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        Accept: "*/*",
+        "Content-Type": "application/json",
+        "application-identifier": identifier,
+        ...(csrfToken ? { "x-csrf-token": csrfToken } : {}),
+      },
+      ...init,
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      throw new Error(statusMessage(response.status));
+    }
+    const payload = await response.json();
+    if (payload.errors?.length) {
+      throw new Error(errorMessage(payload.errors));
+    }
+    return payload.data;
+  }
+
+  /**
+   * Run an action-step GraphQL operation for the current application
+   * through the page's fetch.
+   * @param {string} operationName
+   * @param {string} query
+   * @param {object} variables
+   * @return {Promise<object>}
+   */
+  async function requestNextgenActionStepGraphql(
+    operationName,
+    query,
+    variables,
+  ) {
+    const identifier = currentPowerBrowserContext?.identifier;
+    const csrfToken = getNextgenCsrfToken();
+    if (!identifier || !csrfToken) {
+      throw new Error("The application identifier or CSRF token is unavailable.");
+    }
+    return requestNextgenMetaGraphql(
+      { operationName, query, variables },
+      {
+        identifier,
+        csrfToken,
+        statusMessage: (status) => `Betty Blocks returned status ${status}.`,
+      },
+    );
+  }
+
+  /**
+   * Send a request through the userscript manager. The promise resolves with
+   * every completed response, whatever its status, and rejects with the
+   * error that `networkError` or `timeoutError` names: a message, or a
+   * function that may report the failure before returning the Error.
+   * @param {object} details GM_xmlhttpRequest details without callbacks; an
+   *   empty `cookie` is left out.
+   * @param {{networkError: string|function(): Error, timeoutError: string|function(): Error}} failures
+   * @return {Promise<object>}
+   */
+  function sendUserscriptRequest(
+    { cookie, ...details },
+    { networkError, timeoutError },
+  ) {
+    const toError = (failure) =>
+      typeof failure === "function" ? failure() : new Error(failure);
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        ...details,
+        ...(cookie ? { cookie } : {}),
+        onload: resolve,
+        onerror: () => reject(toError(networkError)),
+        ontimeout: () => reject(toError(timeoutError)),
+      });
+    });
+  }
+
+  /**
    * Perform an authenticated GraphQL request through the userscript manager.
    * @param {object} request
    * @param {string} request.url
@@ -2718,7 +2927,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
    * @param {string} [request.cookie]
    * @return {Promise<object>}
    */
-  function requestGraphQL({
+  async function requestGraphQL({
     url,
     query,
     variables = {},
@@ -2728,111 +2937,96 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     timeout = 10000,
     cookie = "",
   }) {
-    const rejectImmediately = (error) => {
+    try {
+      if (typeof GM_xmlhttpRequest !== "function") {
+        throw new Error("GM_xmlhttpRequest is unavailable.");
+      }
+
+      if (!url || !query) {
+        throw new Error("A GraphQL URL and query are required.");
+      }
+
+      if (!csrfToken) {
+        throw new Error("No CSRF token is available.");
+      }
+
+      updatePowerBrowserDiagnostic(
+        "graphql",
+        "loading",
+        `${operationName || "GraphQL"} request in progress…`,
+      );
+      const response = await sendUserscriptRequest(
+        {
+          method: "POST",
+          url,
+          headers: {
+            Accept: "*/*",
+            "Content-Type": "application/json",
+            "x-csrf-token": csrfToken,
+            ...headers,
+          },
+          data: JSON.stringify({
+            operationName,
+            variables,
+            query,
+          }),
+          timeout,
+          anonymous: false,
+          cookie,
+        },
+        {
+          networkError: "GraphQL network request failed.",
+          timeoutError: "GraphQL request timed out.",
+        },
+      );
+      if (response.status < 200 || response.status >= 300) {
+        const requestError = new Error(
+          `GraphQL request failed with status ${response.status}.`,
+        );
+        requestError.status = response.status;
+        requestError.finalUrl = response.finalUrl;
+        throw requestError;
+      }
+
+      let graphqlError = null;
+      let data;
+      try {
+        const payload = JSON.parse(response.responseText);
+
+        if (payload.errors?.length) {
+          graphqlError = new Error(
+            payload.errors.map((error) => error.message).join("; "),
+          );
+          if (isPowerBrowserAuthenticationError(payload.errors)) {
+            graphqlError.status = 401;
+            graphqlError.authenticationError = true;
+          }
+        } else {
+          updatePowerBrowserDiagnostic(
+            "graphql",
+            "success",
+            `${operationName || "GraphQL"} request completed.`,
+          );
+          data = payload.data;
+        }
+      } catch (error) {
+        throw new Error("Unable to parse the GraphQL response.", {
+          cause: error,
+        });
+      }
+      if (graphqlError) {
+        throw graphqlError;
+      }
+      return data;
+    } catch (error) {
       updatePowerBrowserDiagnostic(
         "graphql",
         "error",
         error.message,
         error,
       );
-      return Promise.reject(error);
-    };
-    if (typeof GM_xmlhttpRequest !== "function") {
-      return rejectImmediately(
-        new Error("GM_xmlhttpRequest is unavailable."),
-      );
+      throw error;
     }
-
-    if (!url || !query) {
-      return rejectImmediately(
-        new Error("A GraphQL URL and query are required."),
-      );
-    }
-
-    if (!csrfToken) {
-      return rejectImmediately(
-        new Error("No CSRF token is available."),
-      );
-    }
-
-    updatePowerBrowserDiagnostic(
-      "graphql",
-      "loading",
-      `${operationName || "GraphQL"} request in progress…`,
-    );
-    return new Promise((resolve, reject) => {
-      const fail = (error) => {
-        updatePowerBrowserDiagnostic(
-          "graphql",
-          "error",
-          error.message,
-          error,
-        );
-        reject(error);
-      };
-      GM_xmlhttpRequest({
-        method: "POST",
-        url,
-        headers: {
-          Accept: "*/*",
-          "Content-Type": "application/json",
-          "x-csrf-token": csrfToken,
-          ...headers,
-        },
-        data: JSON.stringify({
-          operationName,
-          variables,
-          query,
-        }),
-        timeout,
-        anonymous: false,
-        ...(cookie ? { cookie } : {}),
-        onload: (response) => {
-          if (response.status < 200 || response.status >= 300) {
-            const requestError = new Error(
-              `GraphQL request failed with status ${response.status}.`,
-            );
-            requestError.status = response.status;
-            requestError.finalUrl = response.finalUrl;
-            fail(requestError);
-            return;
-          }
-
-          try {
-            const payload = JSON.parse(response.responseText);
-
-            if (payload.errors?.length) {
-              const graphqlError = new Error(
-                payload.errors.map((error) => error.message).join("; "),
-              );
-              if (isPowerBrowserAuthenticationError(payload.errors)) {
-                graphqlError.status = 401;
-                graphqlError.authenticationError = true;
-              }
-              fail(graphqlError);
-              return;
-            }
-
-            updatePowerBrowserDiagnostic(
-              "graphql",
-              "success",
-              `${operationName || "GraphQL"} request completed.`,
-            );
-            resolve(payload.data);
-          } catch (error) {
-            fail(
-              new Error("Unable to parse the GraphQL response.", {
-                cause: error,
-              }),
-            );
-          }
-        },
-        onerror: () =>
-          fail(new Error("GraphQL network request failed.")),
-        ontimeout: () =>
-          fail(new Error("GraphQL request timed out.")),
-      });
-    });
   }
 
   /**
@@ -2840,15 +3034,16 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
    * @return {Promise<{csrfToken: string|null, cookieHeader: string, cookieNames: string[]}>}
    */
   function getMyBettyCookieContext() {
+    const emptyContext = {
+      csrfToken: null,
+      cookieHeader: "",
+      cookieNames: [],
+    };
     if (
       typeof GM_cookie === "undefined" ||
       typeof GM_cookie.list !== "function"
     ) {
-      return Promise.resolve({
-        csrfToken: null,
-        cookieHeader: "",
-        cookieNames: [],
-      });
+      return Promise.resolve(emptyContext);
     }
 
     return new Promise((resolve) => {
@@ -2862,11 +3057,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
               "[Power Browser v2] Unable to read My Betty Blocks cookies.",
               error,
             );
-            resolve({
-              csrfToken: null,
-              cookieHeader: "",
-              cookieNames: [],
-            });
+            resolve(emptyContext);
             return;
           }
 
@@ -2913,13 +3104,20 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
    * @param {string} cookieHeader
    * @returns {Promise<void>}
    */
-  function refreshMyBettySession(cookieHeader) {
+  async function refreshMyBettySession(cookieHeader) {
     updateApplicationSwitcherStatus(
       "reauthenticating",
       "Trying to re-authenticate with My Betty Blocks…",
     );
-    return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
+    const requireManualLogin = (outcome, error) => {
+      updateApplicationSwitcherStatus(
+        "manual-login-required",
+        `Automatic re-authentication ${outcome}. Visit my.bettyblocks.com, then reload this page.`,
+      );
+      return error;
+    };
+    const response = await sendUserscriptRequest(
+      {
         method: "GET",
         url: "https://my.bettyblocks.com/api/auth/refresh",
         headers: {
@@ -2927,44 +3125,35 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         },
         timeout: 10000,
         anonymous: false,
-        ...(cookieHeader ? { cookie: cookieHeader } : {}),
-        onload: (response) => {
-          if (response.status >= 200 && response.status < 300) {
-            logger.debug("My Betty session refreshed.");
-            updateApplicationSwitcherStatus(
-              "loading",
-              "Re-authentication succeeded. Loading sandbox information…",
-            );
-            resolve();
-            return;
-          }
+        cookie: cookieHeader,
+      },
+      {
+        networkError: () =>
+          requireManualLogin(
+            "failed",
+            new Error("Unable to refresh the My Betty session."),
+          ),
+        timeoutError: () =>
+          requireManualLogin(
+            "timed out",
+            new Error("My Betty session refresh timed out."),
+          ),
+      },
+    );
+    if (response.status >= 200 && response.status < 300) {
+      logger.debug("My Betty session refreshed.");
+      updateApplicationSwitcherStatus(
+        "loading",
+        "Re-authentication succeeded. Loading sandbox information…",
+      );
+      return;
+    }
 
-          const refreshError = new Error(
-            `My Betty session refresh failed with status ${response.status}.`,
-          );
-          refreshError.status = response.status;
-          updateApplicationSwitcherStatus(
-            "manual-login-required",
-            "Automatic re-authentication failed. Visit my.bettyblocks.com, then reload this page.",
-          );
-          reject(refreshError);
-        },
-        onerror: () => {
-          updateApplicationSwitcherStatus(
-            "manual-login-required",
-            "Automatic re-authentication failed. Visit my.bettyblocks.com, then reload this page.",
-          );
-          reject(new Error("Unable to refresh the My Betty session."));
-        },
-        ontimeout: () => {
-          updateApplicationSwitcherStatus(
-            "manual-login-required",
-            "Automatic re-authentication timed out. Visit my.bettyblocks.com, then reload this page.",
-          );
-          reject(new Error("My Betty session refresh timed out."));
-        },
-      });
-    });
+    const refreshError = new Error(
+      `My Betty session refresh failed with status ${response.status}.`,
+    );
+    refreshError.status = response.status;
+    throw requireManualLogin("failed", refreshError);
   }
 
   /**
@@ -2992,8 +3181,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       }
     }
 
-    return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
+    const response = await sendUserscriptRequest(
+      {
         method: "GET",
         url: `https://my.bettyblocks.com/applications/${encodeURIComponent(identifier)}`,
         headers: {
@@ -3001,63 +3190,48 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         },
         timeout: 10000,
         anonymous: false,
-        ...(initialContext.cookieHeader
-          ? { cookie: initialContext.cookieHeader }
-          : {}),
-        onload: async (response) => {
-          if (response.status < 200 || response.status >= 300) {
-            reject(
-              new Error(
-                `Unable to open My Betty Blocks (status ${response.status}).`,
-              ),
-            );
-            return;
-          }
+        cookie: initialContext.cookieHeader,
+      },
+      {
+        networkError: "Unable to connect to My Betty Blocks.",
+        timeoutError: "My Betty Blocks token request timed out.",
+      },
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(
+        `Unable to open My Betty Blocks (status ${response.status}).`,
+      );
+    }
 
-          if (
-            /(?:sign[_-]?in|login)/i.test(response.finalUrl || "")
-          ) {
-            reject(
-              new Error(
-                "Your My Betty Blocks session has expired. Sign in at my.bettyblocks.com and reload this page.",
-              ),
-            );
-            return;
-          }
+    if (/(?:sign[_-]?in|login)/i.test(response.finalUrl || "")) {
+      throw new Error(
+        "Your My Betty Blocks session has expired. Sign in at my.bettyblocks.com and reload this page.",
+      );
+    }
 
-          const page = new DOMParser().parseFromString(
-            response.responseText,
-            "text/html",
-          );
-          const refreshedContext = await getMyBettyCookieContext();
-          const csrfToken =
-            page.querySelector('meta[name="csrf-token"]')?.content ||
-            refreshedContext.csrfToken ||
-            initialContext.csrfToken;
-          const cookieHeader =
-            refreshedContext.cookieHeader ||
-            initialContext.cookieHeader;
+    const page = new DOMParser().parseFromString(
+      response.responseText,
+      "text/html",
+    );
+    const refreshedContext = await getMyBettyCookieContext();
+    const csrfToken =
+      page.querySelector('meta[name="csrf-token"]')?.content ||
+      refreshedContext.csrfToken ||
+      initialContext.csrfToken;
+    const cookieHeader =
+      refreshedContext.cookieHeader ||
+      initialContext.cookieHeader;
 
-          if (!csrfToken || !cookieHeader) {
-            reject(
-              new Error(
-                "My Betty Blocks authentication cookies are unavailable. Sign in at my.bettyblocks.com and reload this page.",
-              ),
-            );
-            return;
-          }
+    if (!csrfToken || !cookieHeader) {
+      throw new Error(
+        "My Betty Blocks authentication cookies are unavailable. Sign in at my.bettyblocks.com and reload this page.",
+      );
+    }
 
-          resolve({
-            csrfToken,
-            cookieHeader,
-          });
-        },
-        onerror: () =>
-          reject(new Error("Unable to connect to My Betty Blocks.")),
-        ontimeout: () =>
-          reject(new Error("My Betty Blocks token request timed out.")),
-      });
-    });
+    return {
+      csrfToken,
+      cookieHeader,
+    };
   }
 
   /**
@@ -3163,9 +3337,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       updatePowerBrowserDiagnostic(
         "applicationFamily",
         "error",
-        error instanceof Error
-          ? error.message
-          : "Unable to retrieve application-family data.",
+        getPowerBrowserErrorMessage(
+          error,
+          "Unable to retrieve application-family data.",
+        ),
         error,
       );
       updateApplicationSwitcherStatus(
@@ -3251,9 +3426,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       updatePowerBrowserDiagnostic(
         "artifact",
         "error",
-        error instanceof Error
-          ? error.message
-          : "Unable to retrieve the artifact.",
+        getPowerBrowserErrorMessage(error, "Unable to retrieve the artifact."),
         error,
       );
       console.warn("[Power Browser v2] Unable to retrieve the artifact.", {
@@ -3275,11 +3448,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     artifactData,
     applicationFamily,
   ) {
-    const applications = Array.isArray(applicationFamily)
-      ? applicationFamily
-      : applicationFamily
-        ? [applicationFamily]
-        : [];
+    const applications = toApplicationFamilyList(applicationFamily);
     const latestMergeTimestamp = Math.max(
       0,
       ...applications.map((application) => {
@@ -3395,28 +3564,205 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     );
   }
 
+  /**
+   * Sets the tooltip of a navigator bar control. The bar shows it on hover
+   * and keyboard focus; it replaces the native title tooltip.
+   *
+   * @param {HTMLElement} control
+   * @param {string|null} text
+   * @returns {void}
+   */
+  function setNavigatorTooltip(control, text) {
+    control.removeAttribute("title");
+    if (text) {
+      control.dataset.powerBrowserTooltip = text;
+    } else {
+      delete control.dataset.powerBrowserTooltip;
+    }
+  }
+
+  function isNavigatorElementShown(element) {
+    return (
+      !element.hidden &&
+      !element.classList.contains("power-browser-hidden-v2") &&
+      !element.classList.contains("power-browser-setting-hidden-v2")
+    );
+  }
+
+  /**
+   * Creates a dock control with its icon and a label. The label stays the
+   * accessible name when the bar shows icons only.
+   */
+  function createNavigatorControl(tagName, id, label, icon, showLabel) {
+    const control = el(tagName, {
+      id,
+      className: [
+        "power-browser-nav-item-v2",
+        showLabel ? "power-browser-nav-labelled-v2" : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    });
+    control.innerHTML = `${icon}<span class="power-browser-nav-label-v2">${label}</span>`;
+    if (tagName === "button") {
+      control.type = "button";
+    }
+    setNavigatorTooltip(control, label);
+    return control;
+  }
+
+  /**
+   * Shows one tooltip below the hovered or keyboard-focused control of the
+   * bar, kept inside the viewport. It hides on Escape, on click and when
+   * the pointer leaves both the control and the tooltip.
+   */
+  function initializeNavigatorTooltip(navigatorBar, dropdown, stateSwitcher) {
+    const tooltip = el("divider", {
+      id: "power-browser-nav-tooltip-v2",
+      className: "power-browser-nav-tooltip-v2",
+      role: "tooltip",
+      hidden: true,
+    });
+    navigatorBar.appendChild(tooltip);
+    let target = null;
+    let hideTimer = null;
+
+    const clearHideTimer = () => {
+      window.clearTimeout(hideTimer);
+      hideTimer = null;
+    };
+    const hide = () => {
+      clearHideTimer();
+      if (target?.getAttribute("aria-describedby") === tooltip.id) {
+        target.removeAttribute("aria-describedby");
+      }
+      target = null;
+      tooltip.hidden = true;
+    };
+    const getText = (control) => {
+      const text = control.dataset.powerBrowserTooltip || "";
+      const label = control.querySelector(".power-browser-nav-label-v2");
+      const labelShown = Boolean(label && label.offsetWidth > 1);
+      // A tooltip that only repeats a visible label adds nothing.
+      return labelShown && label.textContent.trim() === text ? "" : text;
+    };
+    const show = (control) => {
+      clearHideTimer();
+      const text = getText(control);
+      if (
+        !text ||
+        (stateSwitcher.contains(control) &&
+          (stateSwitcher.classList.contains("open") ||
+            stateSwitcher.dataset.status !== "ready"))
+      ) {
+        hide();
+        return;
+      }
+      if (target !== control) {
+        hide();
+      }
+      target = control;
+      tooltip.textContent = text;
+      tooltip.hidden = false;
+      if (!control.hasAttribute("aria-describedby")) {
+        control.setAttribute("aria-describedby", tooltip.id);
+      }
+      const barRect = navigatorBar.getBoundingClientRect();
+      const controlRect = control.getBoundingClientRect();
+      const margin = 8;
+      const left = Math.max(
+        margin,
+        Math.min(
+          controlRect.left + controlRect.width / 2 - tooltip.offsetWidth / 2,
+          window.innerWidth - margin - tooltip.offsetWidth,
+        ),
+      );
+      tooltip.style.left = `${left - barRect.left}px`;
+      tooltip.style.top = `${controlRect.bottom - barRect.top + 10}px`;
+    };
+    const scheduleHide = () => {
+      clearHideTimer();
+      hideTimer = window.setTimeout(hide, 120);
+    };
+    const findControl = (node) =>
+      node instanceof Element
+        ? node.closest("[data-power-browser-tooltip]")
+        : null;
+
+    dropdown.addEventListener("pointerover", (event) => {
+      const control = findControl(event.target);
+      if (control && dropdown.contains(control)) {
+        show(control);
+      }
+    });
+    dropdown.addEventListener("pointerout", (event) => {
+      if (
+        target &&
+        !target.contains(event.relatedTarget) &&
+        !tooltip.contains(event.relatedTarget)
+      ) {
+        scheduleHide();
+      }
+    });
+    tooltip.addEventListener("pointerenter", clearHideTimer);
+    tooltip.addEventListener("pointerleave", scheduleHide);
+    dropdown.addEventListener("focusin", (event) => {
+      const control = findControl(event.target);
+      if (control?.matches(":focus-visible")) {
+        show(control);
+      }
+    });
+    dropdown.addEventListener("focusout", hide);
+    dropdown.addEventListener("click", hide);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && target) {
+        hide();
+      }
+    });
+    window.addEventListener("scroll", hide, { capture: true, passive: true });
+    window.addEventListener("resize", hide);
+
+    return {
+      tooltip,
+      // Shows a changed tooltip, such as the bearer copy feedback, while
+      // its control is still hovered or focused.
+      refresh(control) {
+        if (
+          control === target ||
+          control.matches(":hover, :focus-visible")
+        ) {
+          show(control);
+        }
+      },
+    };
+  }
+
   function initializeNavigator() {
-    const navigatorBar = document.createElement("divider");
-    navigatorBar.id = "navigatorBar";
-    navigatorBar.className =
-      "nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b";
-    navigatorBar.setAttribute("aria-busy", "true");
+    const navigatorBar = el("divider", {
+      id: "navigatorBar",
+      className: "nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b",
+      "aria-busy": "true",
+    });
+    const dropdown = el("divider", {
+      id: "dropdownMenu",
+      className: "dropdown-1aaab757-b16d-413a-9499-a72197bb1732",
+    });
 
-    const dropdown = document.createElement("divider");
-    dropdown.id = "dropdownMenu";
-    dropdown.className =
-      "dropdown-1aaab757-b16d-413a-9499-a72197bb1732";
-
-    const autoHideHandle = document.createElement("button");
-    autoHideHandle.type = "button";
-    autoHideHandle.className = "power-browser-navigation-handle-v2";
-    autoHideHandle.hidden = true;
-    autoHideHandle.setAttribute("aria-controls", dropdown.id);
-    autoHideHandle.setAttribute("aria-expanded", "false");
-    autoHideHandle.setAttribute("aria-label", "Reveal navigation bar");
-    autoHideHandle.title = "Reveal navigation bar";
-    autoHideHandle.innerHTML =
-      '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.25 7.5 4.75 4.75 4.75-4.75 1.5 1.5L10 15.25 3.75 9l1.5-1.5Z"/></svg>';
+    const autoHideHandle = el(
+      "button",
+      {
+        type: "button",
+        className: "power-browser-navigation-handle-v2",
+        hidden: true,
+        "aria-controls": dropdown.id,
+        "aria-expanded": "false",
+        "aria-label": "Reveal navigation bar",
+      },
+      el("span", {
+        className: "power-browser-navigation-handle-tab-v2",
+        innerHTML: SvgIcons.chevronDown,
+      }),
+    );
 
     let autoHideCloseTimer = null;
     const clearAutoHideCloseTimer = () => {
@@ -3440,9 +3786,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         "aria-label",
         expanded ? "Navigation bar revealed" : "Reveal navigation bar",
       );
-      autoHideHandle.title = expanded
-        ? "Navigation bar revealed"
-        : "Reveal navigation bar";
     };
 
     const isPointerNearNavigation = (event) => {
@@ -3507,137 +3850,201 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     autoHideHandle.addEventListener("click", () => setAutoHideOpen(true));
 
     const controls = new Map();
-    let stateSwitcher;
-    let stateToggle;
-    let stateToggleLabel;
-    let stateMenu;
-    let stateStatusPopover;
-    let stateStatusMessage;
-    let stateRetryButton;
-    let environmentBadge;
+    const groups = new Map(
+      NavigatorGroups.map((group) => [
+        group,
+        el("divider", {
+          className: "power-browser-dock-group-v2",
+          dataset: { group },
+        }),
+      ]),
+    );
 
     NavigatorItems.forEach((item) => {
-      const control = document.createElement(item.button ? "button" : "a");
-      control.id = item.id;
-      control.innerHTML = `${item.icon}<span>${item.label}</span>`;
-      control.classList.add(NAV_DISABLED_CLASS);
-      control.setAttribute("aria-disabled", "true");
-
-      if (item.button) {
-        control.type = "button";
-        control.disabled = true;
-      }
+      const control = createNavigatorControl(
+        item.button ? "button" : "a",
+        item.id,
+        item.label,
+        item.icon,
+        item.showLabel ?? item.group === "destinations",
+      );
+      setNavigatorControlDisabled(control, true);
 
       if (item.dynamic) {
         control.classList.add("power-browser-hidden-v2");
       }
 
-      dropdown.appendChild(control);
+      groups.get(item.group).appendChild(control);
       controls.set(item.id, control);
-
-      if (item.id === "organizationButton") {
-        stateSwitcher = document.createElement("div");
-        stateSwitcher.id = "sandboxSwitcher";
-        stateSwitcher.className = "power-browser-state-switcher-v2";
-
-        stateToggle = document.createElement("button");
-        stateToggle.type = "button";
-        stateToggle.className = `power-browser-state-toggle-v2 ${NAV_DISABLED_CLASS}`;
-        stateToggle.disabled = true;
-        stateToggle.setAttribute("aria-expanded", "false");
-        stateToggle.setAttribute("aria-disabled", "true");
-        stateToggle.setAttribute("aria-label", "Sandbox switcher");
-        stateToggle.innerHTML = `${SvgIcons.switch}<span class="power-browser-state-toggle-label-v2">Sandbox switcher</span>`;
-        stateToggleLabel = stateToggle.querySelector(
-          ".power-browser-state-toggle-label-v2",
-        );
-
-        stateMenu = document.createElement("div");
-        stateMenu.className = "power-browser-state-menu-v2";
-
-        stateStatusPopover = document.createElement("div");
-        stateStatusPopover.id = "power-browser-state-status-v2";
-        stateStatusPopover.className =
-          "power-browser-state-status-v2";
-        stateStatusPopover.setAttribute("role", "status");
-        stateStatusPopover.setAttribute("aria-live", "polite");
-        const statusHeading = document.createElement("strong");
-        statusHeading.textContent = "Sandbox switcher";
-        stateStatusMessage = document.createElement("span");
-        stateStatusMessage.textContent = "Loading sandbox information…";
-        const statusActions = document.createElement("div");
-        statusActions.className =
-          "power-browser-state-status-actions-v2";
-        stateRetryButton = document.createElement("button");
-        stateRetryButton.type = "button";
-        stateRetryButton.textContent = "Retry";
-        stateRetryButton.addEventListener("click", () => {
-          void retryApplicationSwitcherAuthentication();
-        });
-        const openMyBettyButton = document.createElement("button");
-        openMyBettyButton.type = "button";
-        openMyBettyButton.textContent = "Open My Betty";
-        openMyBettyButton.addEventListener("click", () => {
-          const url = "https://my.bettyblocks.com";
-          if (typeof globalThis.GM_openInTab === "function") {
-            globalThis.GM_openInTab(url, {
-              active: true,
-              insert: true,
-            });
-          } else {
-            window.open(url, "_blank", "noopener,noreferrer");
-          }
-        });
-        statusActions.append(stateRetryButton, openMyBettyButton);
-        stateStatusPopover.append(
-          statusHeading,
-          stateStatusMessage,
-          statusActions,
-        );
-
-        stateToggle.addEventListener("click", () => {
-          const isOpen = stateSwitcher.classList.toggle("open");
-          stateToggle.setAttribute("aria-expanded", String(isOpen));
-        });
-        stateToggle.setAttribute(
-          "aria-describedby",
-          stateStatusPopover.id,
-        );
-
-        stateSwitcher.appendChild(stateToggle);
-        stateSwitcher.appendChild(stateMenu);
-        stateSwitcher.appendChild(stateStatusPopover);
-        dropdown.appendChild(stateSwitcher);
-      }
     });
 
-    environmentBadge = document.createElement("span");
-    environmentBadge.id = "environmentBadge";
-    environmentBadge.className = "power-browser-environment-badge-v2";
-    environmentBadge.hidden = true;
-    dropdown.appendChild(environmentBadge);
+    const stateSwitcher = el("div", {
+      id: "sandboxSwitcher",
+      className: "power-browser-state-switcher-v2",
+    });
+    const stateToggle = el("button", {
+      type: "button",
+      className:
+        "power-browser-nav-item-v2 power-browser-nav-labelled-v2 power-browser-state-toggle-v2",
+      "aria-expanded": "false",
+      "aria-label": "Sandbox switcher",
+      innerHTML: `${SvgIcons.switch}<span class="power-browser-nav-label-v2 power-browser-state-toggle-label-v2">Sandbox switcher</span><span class="power-browser-state-toggle-chevron-v2">${SvgIcons.chevronDown}</span>`,
+    });
+    setNavigatorControlDisabled(stateToggle, true);
+    const stateToggleLabel = stateToggle.querySelector(
+      ".power-browser-state-toggle-label-v2",
+    );
+    const stateMenu = el("div", {
+      id: "power-browser-state-menu-v2",
+      className: "power-browser-state-menu-v2",
+    });
+    stateToggle.setAttribute("aria-controls", stateMenu.id);
 
-    const settingsButton = document.createElement("button");
-    settingsButton.id = "settingsButton";
-    settingsButton.type = "button";
+    const stateStatusMessage = el("span", {
+      textContent: "Loading sandbox information…",
+    });
+    const stateRetryButton = el("button", {
+      type: "button",
+      className: "power-browser-button-v2",
+      textContent: "Retry",
+      onClick: () => {
+        void retryApplicationSwitcherAuthentication();
+      },
+    });
+    const openMyBettyButton = el("button", {
+      type: "button",
+      className: "power-browser-button-v2",
+      textContent: "Open My Betty",
+      onClick: () => {
+        const url = "https://my.bettyblocks.com";
+        if (typeof globalThis.GM_openInTab === "function") {
+          globalThis.GM_openInTab(url, {
+            active: true,
+            insert: true,
+          });
+        } else {
+          window.open(url, "_blank", "noopener,noreferrer");
+        }
+      },
+    });
+    const stateStatusPopover = el(
+      "div",
+      {
+        id: "power-browser-state-status-v2",
+        className: "power-browser-state-status-v2",
+        role: "status",
+        "aria-live": "polite",
+      },
+      [
+        el("strong", { textContent: "Sandbox switcher" }),
+        stateStatusMessage,
+        el("div", { className: "power-browser-state-status-actions-v2" }, [
+          stateRetryButton,
+          openMyBettyButton,
+        ]),
+      ],
+    );
+
+    stateToggle.addEventListener("click", () => {
+      const isOpen = stateSwitcher.classList.toggle("open");
+      stateToggle.setAttribute("aria-expanded", String(isOpen));
+    });
+    stateToggle.setAttribute("aria-describedby", stateStatusPopover.id);
+    stateSwitcher.append(stateToggle, stateMenu, stateStatusPopover);
+
+    const environmentBadge = el("span", {
+      id: "environmentBadge",
+      className: "power-browser-environment-badge-v2",
+      hidden: true,
+    });
+    groups.get("context").append(stateSwitcher, environmentBadge);
+
+    const settingsButton = createNavigatorControl(
+      "button",
+      "settingsButton",
+      "Settings",
+      SvgIcons.settings,
+      false,
+    );
     settingsButton.disabled = true;
-    settingsButton.className = NAV_DISABLED_CLASS;
-    settingsButton.innerHTML = `${SvgIcons.settings}<span>Settings</span>`;
-    settingsButton.title = "Settings will be added in a later v2 step.";
-    dropdown.appendChild(settingsButton);
+    settingsButton.classList.add(NAV_DISABLED_CLASS);
+    groups.get("tools").appendChild(settingsButton);
 
-    navigatorBar.append(autoHideHandle, dropdown);
+    dropdown.append(...groups.values());
+    navigatorBar.append(dropdown, autoHideHandle);
     (document.body || document.documentElement).appendChild(navigatorBar);
 
+    const tooltip = initializeNavigatorTooltip(
+      navigatorBar,
+      dropdown,
+      stateSwitcher,
+    );
+    const updateDockGroups = () => {
+      const items = [...groups].flatMap(([group, element]) =>
+        [...element.children].map((child) => ({
+          group,
+          visible: isNavigatorElementShown(child),
+        })),
+      );
+      const divided = new Set(getDockDividerGroups(NavigatorGroups, items));
+      groups.forEach((element, group) => {
+        const empty = !items.some(
+          (item) => item.group === group && item.visible,
+        );
+        if (element.hidden !== empty) {
+          element.hidden = empty;
+        }
+        element.classList.toggle(
+          "power-browser-dock-group-divided-v2",
+          divided.has(group),
+        );
+      });
+      markWrappedDockGroups();
+    };
+    // On a narrow page the dock wraps; a group that starts a new line hides
+    // its divider but keeps the space, so the wrapping does not change.
+    const markWrappedDockGroups = () => {
+      let previousTop = null;
+      groups.forEach((element) => {
+        if (element.hidden) {
+          return;
+        }
+        element.classList.toggle(
+          "power-browser-dock-group-wrapped-v2",
+          previousTop !== null && element.offsetTop > previousTop + 4,
+        );
+        previousTop = element.offsetTop;
+      });
+    };
+    new ResizeObserver(markWrappedDockGroups).observe(dropdown);
+    new MutationObserver((records) => {
+      updateDockGroups();
+      records
+        .filter(
+          ({ attributeName }) =>
+            attributeName === "data-power-browser-tooltip",
+        )
+        // After the click that changed the text has finished, because the
+        // click itself hides the tooltip.
+        .forEach(({ target }) =>
+          window.setTimeout(() => tooltip.refresh(target), 0),
+        );
+    }).observe(dropdown, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "hidden", "data-power-browser-tooltip"],
+    });
+    updateDockGroups();
+
     document.addEventListener("click", (event) => {
-      if (stateSwitcher && !stateSwitcher.contains(event.target)) {
+      if (!stateSwitcher.contains(event.target)) {
         stateSwitcher.classList.remove("open");
         stateToggle.setAttribute("aria-expanded", "false");
       }
     });
 
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && stateSwitcher?.classList.contains("open")) {
+      if (event.key === "Escape" && stateSwitcher.classList.contains("open")) {
         stateSwitcher.classList.remove("open");
         stateToggle.setAttribute("aria-expanded", "false");
         stateToggle.focus();
@@ -3758,6 +4165,17 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     return true;
   }
 
+  const POWER_BROWSER_THEMES = Object.freeze(["light", "dark", "betty"]);
+
+  /**
+   * Returns the theme, or the light theme for a value that is not one.
+   *
+   * @returns {"light"|"dark"|"betty"}
+   */
+  function normalizePowerBrowserTheme(theme) {
+    return POWER_BROWSER_THEMES.includes(theme) ? theme : "light";
+  }
+
   /**
    * Returns the selected theme and migrates the former dark-mode toggle.
    *
@@ -3765,7 +4183,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
    */
   function getPowerBrowserTheme(editable = false) {
     const storedTheme = GM_getValue("themeMode", null);
-    if (!["light", "dark", "betty"].includes(storedTheme)) {
+    if (!POWER_BROWSER_THEMES.includes(storedTheme)) {
       const legacyDarkMode = GM_getValue("themeDarkMode", null);
       if (legacyDarkMode !== null) {
         GM_setValue(
@@ -3776,12 +4194,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       }
     }
 
-    const selectedTheme = editable
-      ? getEditableSettingValue("themeMode")
-      : getSettingValue("themeMode");
-    return ["light", "dark", "betty"].includes(selectedTheme)
-      ? selectedTheme
-      : "light";
+    return normalizePowerBrowserTheme(
+      editable
+        ? getEditableSettingValue("themeMode")
+        : getSettingValue("themeMode"),
+    );
   }
 
   const SETTINGS_SIZE_VALUES = Object.freeze([
@@ -3834,7 +4251,17 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       "aria-label",
       "Reveal navigation bar",
     );
-    navigator.autoHideHandle.title = "Reveal navigation bar";
+  }
+
+  function applyPowerBrowserThemeClasses(
+    element,
+    theme = getPowerBrowserTheme(),
+  ) {
+    element.classList.toggle("power-browser-dark-v2", theme === "dark");
+    element.classList.toggle(
+      "power-browser-betty-theme-v2",
+      theme === "betty",
+    );
   }
 
   function applyAppearanceSettings(navigator) {
@@ -3859,16 +4286,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       settingsState?.dialog,
     ].filter(Boolean);
 
-    themedSurfaces.forEach((surface) => {
-      surface.classList.toggle(
-        "power-browser-dark-v2",
-        theme === "dark",
-      );
-      surface.classList.toggle(
-        "power-browser-betty-theme-v2",
-        theme === "betty",
-      );
-    });
+    themedSurfaces.forEach((surface) =>
+      applyPowerBrowserThemeClasses(surface, theme),
+    );
     navigator.navigatorBar.classList.toggle(
       "power-browser-icon-only-v2",
       iconOnly,
@@ -4106,6 +4526,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
 
   }
 
+  let betty5PasswordRevealFrame = 0;
+
   function getCurrentBetty5ConfigurationPassword() {
     const configurations = pageWindow.Betty?.Cache?.configurations?.models;
 
@@ -4187,6 +4609,26 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       });
   }
 
+  /**
+   * Coalesces page mutations into one reveal pass per animation frame. The
+   * pass is skipped when the observer was disconnected in the meantime, so a
+   * pending frame cannot reveal passwords again after they were remasked.
+   *
+   * @returns {void}
+   */
+  function scheduleBetty5PasswordReveal() {
+    if (betty5PasswordRevealFrame) {
+      return;
+    }
+
+    betty5PasswordRevealFrame = window.requestAnimationFrame(() => {
+      betty5PasswordRevealFrame = 0;
+      if (betty5PasswordObserver) {
+        revealCurrentBetty5Password();
+      }
+    });
+  }
+
   function applyBetty5PasswordRevealer() {
     const enabled =
       currentPowerBrowserContext?.siteType === SiteType.BETTY5 &&
@@ -4213,9 +4655,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     revealCurrentBetty5Password();
 
     if (!betty5PasswordObserver) {
-      betty5PasswordObserver = new MutationObserver(() => {
-        revealCurrentBetty5Password();
-      });
+      betty5PasswordObserver = new MutationObserver(
+        scheduleBetty5PasswordReveal,
+      );
       betty5PasswordObserver.observe(document, {
         childList: true,
         subtree: true,
@@ -4230,13 +4672,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
    * @returns {void}
    */
   function ensureBetty5VariableSearchStyles() {
-    if (document.getElementById("power-browser-b5-variable-search-style-v2")) {
-      return;
-    }
-
-    const style = document.createElement("style");
-    style.id = "power-browser-b5-variable-search-style-v2";
-    style.textContent = `
+    ensurePowerBrowserStyle(
+      "power-browser-b5-variable-search-style-v2",
+      `
       .power-browser-b5-variable-dialog-v2 {
         width: min(1400px, calc(100vw - 48px)) !important;
         max-width: calc(100vw - 48px) !important;
@@ -4316,8 +4754,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         height: 34px !important;
         z-index: 2 !important;
       }
-    `;
-    (document.head || document.documentElement).appendChild(style);
+    `,
+    );
   }
 
   /**
@@ -4671,6 +5109,3066 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
   }
 
+  const BETTY5_MODERN_BACKOFFICE_SETTING = "extraB5ModernBackoffice";
+  // Every rule is nested under this root class, so toggling it on <html>
+  // switches the whole restyle while the stylesheet stays injected.
+  const BETTY5_MODERN_BACKOFFICE_CLASS = "bbx";
+  const BETTY5_MODERN_BACKOFFICE_STYLE_ID =
+    "power-browser-b5-modern-backoffice-style-v2";
+
+  // Constraints to keep when editing these rules:
+  // - Do not change the geometry of the icon bar (64px) or the side menu
+  //   (250px): Betty 5 positions .main.wrapper with an inline `left` computed
+  //   in JavaScript.
+  // - Use `background-color`, not the `background` shorthand, on elements that
+  //   carry icons as background images or clip their background (the icon bar
+  //   items): the shorthand resets both.
+  // - Do not set `overflow` on .builderbar .drop_out_bottom: Betty 5 relies on
+  //   its own `overflow: auto` and `max-height` there.
+  // - Native CSS nesting, container queries and color-mix() require a current
+  //   Chromium.
+  // - The stylesheet is a template literal: no backticks or \${ in it, comments
+  //   included.
+  // - Dialog and filter geometry is positioned absolutely or measured by Betty 5:
+  //   restyle with colours, radii and shadows rather than borders or heights.
+  // - Take surface, text and border colours from the --bx tokens, so that each
+  //   Power Browser theme covers them; only white on an accent fill, the red
+  //   and green status fills and the dimming overlays are the same in every
+  //   theme. Betty 5 paints many surfaces white itself: in the dark theme each
+  //   of those needs a rule here.
+  // - This stylesheet is inserted at document-start, before Betty 5's own, so
+  //   Betty 5 wins ties: a rule needs a strictly higher specificity than every
+  //   Betty 5 rule it overrides, including their hover, focus and !important
+  //   variants. html.bbx adds (0,1,1).
+  const BETTY5_MODERN_BACKOFFICE_CSS = `
+    html.bbx {
+      /* The light theme. The blocks below override these tokens to match the
+         dark and Betty themes of Power Browser. */
+      --bx-accent: #e9004c;
+      --bx-accent-hover: #c90042;
+      --bx-accent-soft: #fff0f5;
+      --bx-accent-text: #e9004c;
+      --bx-bar: #262a3a;
+      --bx-bar-icon: #aeb4c2;
+      --bx-bar-hover: rgba(255, 255, 255, .1);
+      --bx-bar-active: #e9004c;
+      --bx-bar-active-icon: #fff;
+      --bx-bg: #f7f7f9;
+      --bx-surface: #fff;
+      --bx-subtle: #fafafb;
+      --bx-field: #fff;
+      --bx-hover: #f3f4f6;
+      --bx-row-hover: #f8f9fb;
+      --bx-border: #e2e4e9;
+      --bx-divider: #eff0f3;
+      --bx-border-strong: #d4d7de;
+      --bx-text: #262a3a;
+      --bx-muted: #656b79;
+      --bx-faint: #9ca1ad;
+      --bx-scrollbar: #c9ced6;
+      --bx-danger: #e11d48;
+      --bx-danger-soft: #fff1f2;
+      --bx-warning: #9a5b00;
+      --bx-warning-soft: #fef3c7;
+      --bx-shadow: 17, 24, 39;
+      --bx-logo-filter: invert(1) hue-rotate(180deg);
+      --bx-radius: 8px;
+      --bx-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+
+      &[data-bbx-theme="dark"] {
+        color-scheme: dark;
+        --bx-accent-hover: #ff2e72;
+        --bx-accent-soft: #43283a;
+        --bx-accent-text: #ff9cbd;
+        --bx-bar: #171a24;
+        --bx-bar-icon: #858b9b;
+        --bx-bar-hover: rgba(255, 255, 255, .08);
+        --bx-bg: #1f2330;
+        --bx-surface: #282d3b;
+        --bx-subtle: #242836;
+        --bx-field: #202431;
+        --bx-hover: #343949;
+        --bx-row-hover: #2e3342;
+        --bx-border: #404657;
+        --bx-divider: #343949;
+        --bx-border-strong: #4a5061;
+        --bx-text: #f4f5f7;
+        --bx-muted: #aeb4c2;
+        --bx-faint: #858b9b;
+        --bx-scrollbar: #4a5061;
+        --bx-danger: #ff6b81;
+        --bx-danger-soft: #421f25;
+        --bx-warning: #fcd34d;
+        --bx-warning-soft: #3d3317;
+        --bx-shadow: 0, 0, 0;
+        /* The logo is white already. */
+        --bx-logo-filter: none;
+
+        /* Betty 5 draws the search magnifier in navy. */
+        :is(.pane .header, .modal.grid .modal-header) .quicksearch ul.autocompletes {
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Ccircle cx='6.9' cy='6.9' r='4.4' fill='none' stroke='%23aeb4c2' stroke-width='1.8'/%3E%3Cpath d='M10.3 10.3L14 14' stroke='%23aeb4c2' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+        }
+        /* Light illustrations: below a short list, in an empty list, behind
+           the changes panel, the data model and the endpoints overview. */
+        .pane.grid .body,
+        .pane.grid .body .no-records,
+        .pane .body .info-tabs.changes,
+        .pane.schema .body,
+        #endpoints_overview_container { background-image: none; }
+        /* The navy start and end pills of an action diagram, which nearly
+           vanish on the dark band. Their white labels stay. */
+        .pane .body .action_diagram {
+          .endendpoint,
+          :is(.action, .event) .symbol.start {
+            background-color: var(--bx-border-strong);
+            border-color: var(--bx-border-strong);
+          }
+        }
+        /* The magnifier of the block search in wizards, on hover and focus. */
+        .wizard-blocks-wrapper .search:is(:hover, :focus) {
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Ccircle cx='6.9' cy='6.9' r='4.4' fill='none' stroke='%23f4f5f7' stroke-width='1.8'/%3E%3Cpath d='M10.3 10.3L14 14' stroke='%23f4f5f7' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+        }
+        /* The colour picker's Choose button, a light gradient. */
+        .sp-betty.sp-container button {
+          background-color: var(--bx-hover);
+          background-image: none;
+          border-color: var(--bx-border-strong);
+          color: var(--bx-text);
+        }
+        .sp-betty.sp-container button:hover {
+          background-color: var(--bx-border);
+          background-image: none;
+        }
+        /* Betty 5 draws the batch action arrow in mid grey. */
+        .grid .footer form {
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpolygon fill='%23aeb4c2' points='10,7.5 13,10.5 10,13.5'/%3E%3Cpath fill='none' stroke='%23aeb4c2' stroke-linecap='round' stroke-linejoin='round' d='M11.2 10.4H7.1C5.4 10.4 4 9 4 7.3V3'/%3E%3C/svg%3E");
+        }
+        /* The sort arrow of the sorted column, grey and black on hover. */
+        div.grid th a.sortable.sortable-active {
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpolygon fill='%23aeb4c2' points='4,5 12,5 8,10'/%3E%3C/svg%3E");
+          &:hover {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpolygon fill='%23f4f5f7' points='4,5 12,5 8,10'/%3E%3C/svg%3E");
+          }
+          &.sortable-up {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpolygon fill='%23aeb4c2' points='12,10 4,10 8,5'/%3E%3C/svg%3E");
+          }
+          &.sortable-up:hover {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpolygon fill='%23f4f5f7' points='12,10 4,10 8,5'/%3E%3C/svg%3E");
+          }
+        }
+        /* The select caret and the search field magnifier, drawn for a white
+           field. */
+        select.form-control {
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 6.25L8 9.75l3.5-3.5' fill='none' stroke='%23aeb4c2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+        }
+        /* Betty 5 fills disabled fields in panes with the background
+           shorthand, which drops the caret: keep it dropped. */
+        .pane select.form-control[disabled],
+        .pane fieldset[disabled] select.form-control { background-image: none; }
+        /* Only where Betty 5 pads the field for its magnifier. */
+        :is(.advanced-form, .body, .pane, fieldset) .form-control.search {
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Ccircle cx='6.9' cy='6.9' r='4.4' fill='none' stroke='%23aeb4c2' stroke-width='1.8'/%3E%3Cpath d='M10.3 10.3L14 14' stroke='%23aeb4c2' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+        }
+        :is(.advanced-form, .body, .pane, fieldset) .form-control.search:is(:hover, :focus) {
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Ccircle cx='6.9' cy='6.9' r='4.4' fill='none' stroke='%23f4f5f7' stroke-width='1.8'/%3E%3Cpath d='M10.3 10.3L14 14' stroke='%23f4f5f7' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+        }
+        /* The white arrow at the tail of a product change card. */
+        .product-change::after { filter: opacity(0); }
+      }
+
+      &[data-bbx-theme="betty"] {
+        --bx-accent: #395afc;
+        --bx-accent-hover: #233fc4;
+        --bx-accent-soft: #e8edff;
+        --bx-accent-text: #2f4fe6;
+        --bx-bar: linear-gradient(180deg, #e9004c 0%, #395afc 52%, #11abd1 100%);
+        --bx-bar-icon: rgba(255, 255, 255, .82);
+        --bx-bar-hover: rgba(255, 255, 255, .16);
+        --bx-bar-active: #fff;
+        --bx-bar-active-icon: #395afc;
+        --bx-bg: #f3f6ff;
+        --bx-subtle: #f8f9ff;
+        --bx-hover: #eef2ff;
+        --bx-row-hover: #f7f9ff;
+        --bx-border: #dce2ff;
+        --bx-divider: #edf0ff;
+        --bx-border-strong: #bec9ff;
+        --bx-text: #29304a;
+        --bx-muted: #5d6685;
+        --bx-faint: #9499aa;
+        --bx-scrollbar: #c4cdf5;
+      }
+
+      /* ---------- Base ---------- */
+      body {
+        background: var(--bx-bg);
+        color: var(--bx-text);
+        font-family: var(--bx-font);
+        -webkit-font-smoothing: antialiased;
+      }
+      .pane, .sidebar, .builderbar,
+      .fieldsets legend, .main-fieldsets legend {
+        font-family: var(--bx-font);
+      }
+      a { color: var(--bx-accent-text); }
+
+      ::-webkit-scrollbar { width: 12px; height: 12px; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      ::-webkit-scrollbar-thumb {
+        background: var(--bx-scrollbar);
+        border: 3px solid transparent;
+        border-radius: 8px;
+        background-clip: content-box;
+      }
+      ::-webkit-scrollbar-thumb:hover { background-color: var(--bx-faint); }
+      ::-webkit-scrollbar-corner { background: transparent; }
+
+      /* ---------- Icon bar on the far left ---------- */
+      .builderbar { background: var(--bx-bar); }
+      /* Each item is a 64px square. Its padding clips the background to a
+         rounded chip inside it, which also works on the Betty gradient.
+         Betty 5's hover and active rules reset the clip with the background
+         shorthand, so each state sets it again. */
+      .builderbar .firstlvl,
+      .builderbar .nolvl {
+        padding: 9px;
+        background-clip: content-box;
+        background-color: transparent;
+        border-radius: 22px;
+        color: var(--bx-bar-icon);
+        transition: background-color .12s ease, color .12s ease;
+      }
+      .builderbar .firstlvl:is(:hover, .hover),
+      .builderbar .nolvl:hover {
+        background-clip: content-box;
+        background-color: var(--bx-bar-hover);
+        color: #fff;
+      }
+      .builderbar .firstlvl:not(.no-active).active,
+      .builderbar .nolvl:not(.no-active).active {
+        background-clip: content-box;
+        background-color: var(--bx-bar-active);
+        color: var(--bx-bar-active-icon);
+      }
+      /* Betty 5 fills the icons white: follow each item's colour instead. */
+      .builderbar :is(.firstlvl, .nolvl) > :is(svg, .svgcontainer > svg) :is(path, polygon) {
+        fill: currentColor;
+      }
+      .builderbar .playbutton .playholder {
+        background-color: var(--bx-accent);
+        border-color: transparent;
+      }
+      .builderbar .playbutton:hover .playholder { background-color: var(--bx-accent-hover); }
+      .builderbar .playbutton:hover svg { fill: #fff; }
+      /* The .firstlvl step outranks Betty 5's ".firstlvl.open" border. */
+      .builderbar .firstlvl :is(.drop_out_bottom, .drop_out_content) {
+        background-color: var(--bx-surface);
+        border: 1px solid var(--bx-border);
+        border-radius: var(--bx-radius);
+        box-shadow: 0 12px 32px rgba(var(--bx-shadow), .16);
+        li {
+          background-color: var(--bx-surface);
+          color: var(--bx-text);
+        }
+        li :is(label, .desc) { color: var(--bx-text); }
+        /* Betty 5 fills these icons with a fixed navy, or leaves them black. */
+        li svg :is(path, polygon) { fill: var(--bx-muted); }
+        li svg [stroke]:not([stroke="none"]) { stroke: var(--bx-muted); }
+        li:hover {
+          background-color: var(--bx-hover);
+          border-left-color: var(--bx-accent);
+        }
+        li:hover svg :is(path, polygon) { fill: var(--bx-text); }
+        li:hover svg [stroke]:not([stroke="none"]) { stroke: var(--bx-text); }
+        li:is(.active, :active),
+        li:is(.active, :active) :is(label, .desc) {
+          background-color: var(--bx-accent);
+          border-left-color: var(--bx-accent);
+          color: #fff;
+        }
+        li:is(.active, :active) svg :is(path, polygon) { fill: #fff; }
+        li:is(.active, :active) svg [stroke]:not([stroke="none"]) { stroke: #fff; }
+      }
+
+      /* ---------- Top bars ---------- */
+      .pane > .header_raumer > .header,
+      .sidebar > .header {
+        background: var(--bx-surface);
+        color: var(--bx-text);
+        border-bottom: 1px solid var(--bx-border);
+        box-shadow: none;
+      }
+      .pane .header .title {
+        color: var(--bx-text);
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .pane .header .title a { color: var(--bx-accent-text); }
+      /* Betty 5 writes these links white on its navy header. */
+      .pane .header > a { color: var(--bx-muted); }
+      .pane .header > a:hover { color: var(--bx-text); }
+      .sidebar .header .title {
+        /* The logo is a white image: on a light header, draw white on white,
+           then invert both to dark. */
+        color: #fff;
+        filter: var(--bx-logo-filter);
+        opacity: .88;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .pane .header .btn-bettydarkblue { color: var(--bx-muted); }
+      .pane .header .btn-bettydarkblue:hover,
+      .pane .header .btn-bettydarkblue:focus,
+      .pane .header .open > .btn-bettydarkblue {
+        background: transparent;
+        color: var(--bx-text);
+      }
+      .pane .header .spinner { color: var(--bx-muted); }
+      .pane .header .btn-bettytransparent {
+        background: var(--bx-surface);
+        border-color: var(--bx-border-strong);
+        color: var(--bx-text);
+      }
+      .pane .header .btn-bettytransparent:hover {
+        background: var(--bx-hover);
+        color: var(--bx-text);
+      }
+      /* The quick search of a list, and of the dialog that picks a record. */
+      :is(.pane .header, .modal.grid .modal-header) .quicksearch ul.autocompletes {
+        background-color: var(--bx-hover);
+        border-radius: var(--bx-radius);
+        color: var(--bx-text);
+      }
+      :is(.pane .header, .modal.grid .modal-header) .quicksearch input { color: var(--bx-text); }
+      /* The search builds tokens of a column pill and a value pill. Betty 5
+         fills them teal and grey with white text, a column still being
+         chosen navy, and a selected value teal. */
+      :is(.pane .header, .modal.grid .modal-header) .quicksearch ul.autocompletes li.token {
+        :is(label, input, span.input) { color: var(--bx-text); }
+        &:is(.empty, .used) label {
+          background: var(--bx-accent);
+          color: #fff;
+        }
+        &:is(.empty, .used) input { background-color: var(--bx-border-strong); }
+        &:is(.empty, .used).semi label {
+          background: var(--bx-muted);
+          color: var(--bx-surface);
+        }
+        &:is(.empty, .used).semi span.input {
+          background: var(--bx-border);
+          border-left-color: var(--bx-border-strong);
+          color: var(--bx-muted);
+        }
+        &:is(.empty, .used).selected span.input {
+          background: var(--bx-accent);
+          color: #fff;
+        }
+        .remove { color: var(--bx-muted); }
+        .remove:hover { color: var(--bx-text); }
+        ul li { color: var(--bx-text); }
+        ul li:is(.selected, :hover) {
+          background: var(--bx-accent-soft);
+          color: var(--bx-accent-text);
+        }
+      }
+
+      /* ---------- Quick switcher (icon bar) ---------- */
+      /* Betty 5 styles it with two ids, so these rules start with them too. */
+      #objectswitcher #searchbox {
+        background: var(--bx-surface);
+        border-radius: 14px;
+        box-shadow: 0 24px 64px rgba(var(--bx-shadow), .32);
+        color: var(--bx-text);
+        font-family: var(--bx-font);
+        .search-header p { color: var(--bx-muted); }
+        .close-popup { color: var(--bx-faint); }
+        .close-popup:hover { color: var(--bx-text); }
+        input {
+          background-color: var(--bx-field);
+          border-color: var(--bx-border-strong);
+          border-radius: 10px;
+          color: var(--bx-text);
+          font-family: var(--bx-font);
+          font-weight: 600;
+        }
+        input:focus {
+          border-color: var(--bx-accent);
+          box-shadow: 0 0 0 3px color-mix(in srgb, var(--bx-accent) 22%, transparent);
+        }
+        ul li {
+          border-radius: 6px;
+          color: var(--bx-text);
+        }
+        ul li:hover { background: var(--bx-hover); }
+        ul li.active {
+          background: var(--bx-accent-soft);
+          color: var(--bx-accent-text);
+        }
+        .obj-switcher-icon path { fill: var(--bx-muted); }
+        .active .obj-switcher-icon path { fill: var(--bx-accent-text); }
+      }
+
+      /* ---------- Help ---------- */
+      /* The header button toggles the help popup, and Betty 5 also opens it by
+         itself when a list has no records. The overview, the article and the
+         white overlay behind them open from that popup. jQuery shows them with
+         an inline display, which only !important outranks. */
+      .pane .header .show-help,
+      .popup-help-container,
+      .popup-help-overview-container,
+      .popup-help-article-container,
+      .help-overlay {
+        display: none !important;
+      }
+
+      /* ---------- Buttons ---------- */
+      .btn { transition: background-color .12s ease, border-color .12s ease, color .12s ease; }
+      .btn-round { border-radius: var(--bx-radius); border-width: 1px; }
+      .btn-bettyblue,
+      .btn-bettyblue:focus {
+        background-color: var(--bx-accent);
+        border-color: var(--bx-accent);
+        color: #fff;
+      }
+      .btn-bettyblue:hover,
+      .btn-bettyblue:active,
+      .btn-bettyblue.active,
+      .open > .btn-bettyblue.dropdown-toggle {
+        background-color: var(--bx-accent-hover);
+        border-color: var(--bx-accent-hover);
+        color: #fff;
+      }
+      /* In a disabled fieldset Betty 5's teal ties or beats the rules above. */
+      fieldset[disabled] .btn-bettyblue {
+        background-color: var(--bx-accent);
+        border-color: var(--bx-accent);
+      }
+      /* The filled nav button, teal in every state. */
+      .btn-bettynavbettyblue,
+      .btn-bettynavbettyblue:is(:focus, .focus) {
+        background-color: var(--bx-accent);
+        border-color: var(--bx-accent);
+        color: #fff;
+      }
+      .btn-bettynavbettyblue:is(:hover, :active, .active),
+      .open > .btn-bettynavbettyblue.dropdown-toggle {
+        background-color: var(--bx-accent-hover);
+        border-color: var(--bx-accent-hover);
+        color: #fff;
+      }
+      .btn-bettynavbettyblue:is(.disabled, [disabled]),
+      fieldset[disabled] .btn-bettynavbettyblue {
+        background-color: var(--bx-accent);
+        border-color: var(--bx-accent);
+      }
+      .btn-bettyred { background-color: #e11d48; border-color: #e11d48; }
+      .btn-bettyred:hover { background-color: #be123c; border-color: #be123c; }
+      .btn-bettydark {
+        background: var(--bx-surface);
+        border-color: var(--bx-border-strong);
+        color: var(--bx-text);
+      }
+      .btn-bettydark:hover { background: var(--bx-hover); color: var(--bx-text); }
+      /* After the hover rule, which these tie, so a hovered pressed button
+         keeps the pressed look. */
+      .btn-bettydark:is(.active, :active),
+      .open > .btn-bettydark.dropdown-toggle {
+        background-color: var(--bx-hover);
+        border-color: var(--bx-border-strong);
+        color: var(--bx-text);
+      }
+      .btn-bettydark:is(.active, :active) svg path,
+      .open > .btn-bettydark.dropdown-toggle svg path { fill: var(--bx-accent-text); }
+      .btn-bettydark.inverse:is(.active, :active),
+      .open > .btn-bettydark.inverse.dropdown-toggle {
+        background-color: var(--bx-hover);
+        border-color: transparent var(--bx-border);
+        color: var(--bx-text);
+      }
+      .btn-bettydark.inverse:is(.active, :active) svg path,
+      .open > .btn-bettydark.inverse.dropdown-toggle svg path { fill: var(--bx-text); }
+      .btn-secondary,
+      .btn-bettynavlight {
+        background-color: var(--bx-surface);
+        border: 1px solid var(--bx-border);
+        border-radius: var(--bx-radius);
+        color: var(--bx-text);
+      }
+      .btn-secondary:hover,
+      .btn-bettynavlight:hover { background-color: var(--bx-hover); color: var(--bx-text); }
+      .btn-bettynavlight i { color: var(--bx-muted); }
+      .btn-bettynavlight svg path { fill: var(--bx-muted); }
+      .btn-bettynavlight:is(.active, :active),
+      .open > .btn-bettynavlight.dropdown-toggle {
+        background-color: var(--bx-accent-soft);
+        border-color: color-mix(in srgb, var(--bx-accent) 35%, transparent);
+        color: var(--bx-accent-text);
+        i { color: inherit; }
+        svg path { fill: currentColor; }
+      }
+      /* Betty 5 refills disabled buttons light grey on hover, focus and press,
+         and inside a disabled fieldset. After the pressed rule, which it ties. */
+      .btn-bettynavlight:is(.disabled, [disabled]),
+      fieldset[disabled] .btn-bettynavlight {
+        background-color: var(--bx-hover);
+        border-color: var(--bx-border);
+      }
+      /* Betty 5's grey nav button, pressed like the light one. */
+      .btn-bettynavgrey {
+        background-color: var(--bx-subtle);
+        border-color: var(--bx-border);
+        color: var(--bx-muted);
+      }
+      .btn-bettynavgrey i { color: var(--bx-muted); }
+      .btn-bettynavgrey svg path { fill: var(--bx-muted); }
+      .btn-bettynavgrey:hover {
+        background-color: var(--bx-hover);
+        color: var(--bx-text);
+        i { color: inherit; }
+        svg path { fill: currentColor; }
+      }
+      .btn-bettynavgrey:is(.active, :active),
+      .open > .btn-bettynavgrey.dropdown-toggle {
+        background-color: var(--bx-accent-soft);
+        border-color: color-mix(in srgb, var(--bx-accent) 35%, transparent);
+        color: var(--bx-accent-text);
+        i { color: inherit; }
+        svg path { fill: currentColor; }
+      }
+      .btn-bettynavgrey:is(.disabled, [disabled]),
+      fieldset[disabled] .btn-bettynavgrey {
+        background-color: var(--bx-hover);
+        border-color: var(--bx-border);
+      }
+      /* .btn outranks Betty 5's rules for the sub view buttons. */
+      .btn.btn-bettynavlight .badge {
+        background-color: var(--bx-hover);
+        color: var(--bx-muted);
+      }
+      .btn-group > .btn-bettynavlight:first-child:not(:last-child) {
+        border-top-right-radius: 0;
+        border-bottom-right-radius: 0;
+      }
+      .btn-group > .btn-bettynavlight:last-child:not(:first-child) {
+        border-top-left-radius: 0;
+        border-bottom-left-radius: 0;
+      }
+      .btn-bettynavgreen {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border-strong);
+        border-radius: var(--bx-radius);
+        color: var(--bx-text);
+        overflow: hidden;
+      }
+      .btn-bettynavgreen .icon-holder { background-color: #16a34a; }
+      /* Disabled, for example while it saves. */
+      .btn-bettynavgreen:is(.disabled, [disabled]),
+      fieldset[disabled] .btn-bettynavgreen { background-color: var(--bx-hover); }
+      /* Light filled buttons: Bootstrap's default, Betty 5's light one with
+         its near-black outline, and its toggle. */
+      .btn-default,
+      .btn-bettylight {
+        background-color: var(--bx-surface);
+        color: var(--bx-text);
+      }
+      .btn-default { border-color: var(--bx-border-strong); }
+      .btn-bettylight { border-color: var(--bx-text); }
+      .btn-default:is(:hover, :focus, .focus, .active, :active),
+      .open > .btn-default.dropdown-toggle,
+      .btn-bettylight:is(:hover, :focus, .focus, .active, :active),
+      .open > .btn-bettylight.dropdown-toggle {
+        background-color: var(--bx-hover);
+        color: var(--bx-text);
+      }
+      /* Disabled buttons do not react, and Betty 5 refills them white on
+         hover and focus and inside a disabled fieldset, where it ties the
+         rules above. */
+      .btn-default:is(.disabled, [disabled]),
+      fieldset[disabled] .btn-default {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border-strong);
+      }
+      .btn-bettylight:is(.disabled, [disabled]),
+      fieldset[disabled] .btn-bettylight {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-text);
+      }
+      .btn-bettytoggle {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-surface);
+        color: var(--bx-text);
+      }
+      .btn-bettytoggle:hover {
+        border-color: var(--bx-accent);
+        color: var(--bx-text);
+      }
+      .btn-bettytoggle.active {
+        background-color: var(--bx-accent);
+        border-color: var(--bx-accent);
+        color: #fff;
+      }
+      /* Borderless buttons. Betty 5 darkens every button's text on hover, and
+         clear buttons set no colour of their own. */
+      .btn-clear:is(:hover, :focus, .focus) { color: var(--bx-text); }
+      .btn-clear:is(.active, .focus, :active, :focus, :hover) .fa-cog { color: var(--bx-accent-text); }
+      /* Also outranks Betty 5's dark blue hover. Its grey hover on disabled
+         link buttons still wins. */
+      .btn-link { color: var(--bx-accent-text); }
+      /* The pane header styles its own. :where keeps Betty 5's unchanged
+         border on disabled buttons. */
+      .btn-bettytransparent:where(:not(.disabled, [disabled], fieldset[disabled] *)):is(.focus, :focus, :hover) {
+        border-color: var(--bx-accent);
+      }
+      .btn-bettytransparent.inverse {
+        border-color: var(--bx-text);
+        color: var(--bx-text);
+      }
+      .btn-bettytransparent.inverse:is(:focus, :hover) { border-color: var(--bx-accent); }
+      /* Outline icon buttons. */
+      .basic-input-button-group .btn {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border-strong);
+        color: var(--bx-muted);
+      }
+      .basic-input-button-group .btn:hover {
+        background-color: var(--bx-hover);
+        color: var(--bx-text);
+      }
+      .basic-input-button-group .btn.active {
+        background-color: var(--bx-border);
+        border-color: var(--bx-border-strong);
+        color: var(--bx-text);
+      }
+      .basic-input-button-group .btn svg path { fill: var(--bx-muted); }
+      .basic-input-button-group .btn:is(:hover, .active) svg path { fill: var(--bx-text); }
+      .btn-icon-with-border {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border-strong);
+      }
+      .btn-icon-with-border:hover { background-color: var(--bx-hover); }
+      .btn-icon-with-border:active { background-color: var(--bx-border); }
+      .btn-icon-with-border svg path { fill: var(--bx-muted); }
+      /* Hover labels of buttons, including the pane header's. A ring and a
+         shadow replace the contrast the white bubble had on Betty 5's navy
+         header. :where leaves Betty 5's navy .dark labels and the icon bar's
+         tool tips alone. */
+      span.info-label:where(:not(.dark, .tool-tip)) {
+        background-color: var(--bx-surface);
+        box-shadow: 0 0 0 1px var(--bx-border), 0 8px 24px rgba(var(--bx-shadow), .18);
+        color: var(--bx-text);
+        .light { color: var(--bx-muted); }
+      }
+      /* Betty 5 gives the header's labels a light grey shadow of their own. */
+      .pane .header span.info-label:where(:not(.dark, .tool-tip)) {
+        box-shadow: 0 0 0 1px var(--bx-border), 0 8px 24px rgba(var(--bx-shadow), .18);
+      }
+      span.info-label:where(:not(.dark, .tool-tip))::after { border-top-color: var(--bx-surface); }
+
+      /* ---------- Menu next to the icon bar ---------- */
+      .sidebar {
+        background: var(--bx-subtle);
+        color: var(--bx-text);
+      }
+      .main.wrapper { box-shadow: -1px 0 0 var(--bx-border); }
+      .bettyswitch .slider { background-color: var(--bx-faint); }
+      .sidebar .profile strong { color: var(--bx-text); font-weight: 600; }
+      .sidebar .profile { color: var(--bx-muted); }
+      .sidebar .profile .logged-in-user:hover { color: var(--bx-text); }
+      /* Betty 5's teal ring on a hovered avatar. Same order as Betty 5, so an
+         impersonated user's own avatar keeps the solid ring. */
+      .sidebar .profile:hover .avatar { border-color: var(--bx-accent); }
+      .sidebar .profile-impersonate:hover .avatar {
+        border-color: color-mix(in srgb, var(--bx-accent) 25%, transparent);
+      }
+      .sidebar .profile-impersonate:hover .avatar-impersonate { border-color: var(--bx-accent); }
+      .sidebar ul.nav li,
+      .sidebar ul.nav li.active {
+        background: transparent;
+        border-left-color: transparent;
+      }
+      .sidebar ul.nav li a.section {
+        color: var(--bx-muted);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: .06em;
+      }
+      /* Betty 5 separates the sections with white lines, almost invisible on
+         the light menu. Keep them as subtle in every theme. */
+      .sidebar ul.nav { border-bottom-color: var(--bx-surface); }
+      .sidebar ul.nav > li { border-top-color: var(--bx-surface); }
+      /* Collapsed, only the first 54px of the menu show beside the icon bar.
+         Make each item a chip around its icon and fade the cut-off section
+         names. */
+      body:not(.show-sidebar) .sidebar {
+        .body ul.nav li ul li {
+          width: 36px;
+          margin-left: 9px;
+          padding: 0 9px;
+        }
+        ul.nav li a.section {
+          -webkit-mask-image: linear-gradient(to right, #000 26px, transparent 40px);
+          mask-image: linear-gradient(to right, #000 26px, transparent 40px);
+        }
+      }
+      /* The colour reaches the builder mode settings gear in each item. */
+      .sidebar ul.nav li ul li {
+        background: transparent;
+        border-left: 0;
+        border-radius: var(--bx-radius);
+        color: var(--bx-text);
+        margin: 2px 8px;
+        padding: 0 10px;
+        transition: background-color .12s ease;
+      }
+      /* The .body step outranks Betty 5's hover rules, which also draw a light
+         4px bar on the left. */
+      .sidebar .body ul.nav li ul li:is(:hover, :focus) {
+        background: var(--bx-hover);
+        border-left: 0;
+        color: var(--bx-text);
+      }
+      .sidebar ul.nav li ul li a {
+        color: var(--bx-text);
+        height: 36px;
+        line-height: 36px;
+      }
+      .sidebar ul.nav li ul li a i { color: var(--bx-muted); }
+      /* Builder mode adds Add grid, Add page and Add dashboard buttons under
+         each section, on Betty 5's light grey. */
+      .sidebar ul.nav button.new {
+        background-color: transparent;
+        border: 1px dashed var(--bx-border-strong);
+        border-radius: var(--bx-radius);
+        color: var(--bx-muted);
+        i { color: inherit; }
+      }
+      .sidebar ul.nav button.new:is(:hover, :focus) {
+        background-color: var(--bx-accent-soft);
+        border-color: color-mix(in srgb, var(--bx-accent) 45%, transparent);
+        color: var(--bx-accent-text);
+      }
+      /* Betty 5 colours a hovered active item with a rule that ties the hover
+         rule above. */
+      .sidebar .body ul.nav li ul li.active,
+      .sidebar .body ul.nav li ul li.active:is(:hover, :focus) {
+        background: var(--bx-accent-soft);
+        border-left: 0;
+        color: var(--bx-text);
+      }
+      /* Betty 5 fills a pressed item teal, with a 4px bar, in !important rules. */
+      .sidebar ul.nav li ul li:active {
+        background-color: var(--bx-accent-soft) !important;
+        border-left: 0 !important;
+      }
+      .sidebar ul.nav li ul li:active i:not(.zmdi-settings) { color: var(--bx-accent-text); }
+      .sidebar ul.nav li ul li.active a,
+      .sidebar ul.nav li ul li.active a i {
+        color: var(--bx-accent-text);
+        font-weight: 600;
+      }
+      .sidebar > .footer {
+        background: var(--bx-subtle);
+        border-top: 1px solid var(--bx-border);
+        /* Its arrows are filled with a fixed navy. A fill property outranks
+           the fill attribute without competing with Betty 5's link colours. */
+        svg [fill]:not([fill="none"]) { fill: var(--bx-muted); }
+        a:hover svg [fill]:not([fill="none"]) { fill: var(--bx-text); }
+
+        /* Imports and downloads. Betty 5 marks a tab disabled when nothing is
+           new, which dims its icon and drops the pointer, though it still
+           opens its list. A focused tab looks open, as in Betty 5, also after
+           a second click closed it. */
+        .dl-ip-menu {
+          > li,
+          > li a { cursor: pointer; }
+          > li a { color: var(--bx-text); }
+          > li:is(.active, :focus) { background: var(--bx-surface); }
+          > li > div > a > svg path {
+            fill: var(--bx-muted);
+            opacity: 1;
+          }
+          > li:is(:hover, .active, :focus) > div > a > svg path { fill: var(--bx-accent-text); }
+          ul {
+            background-color: var(--bx-surface);
+            box-shadow: 0 -8px 24px -8px rgba(var(--bx-shadow), .28);
+          }
+          ul li { background-color: var(--bx-surface); }
+          ul li:hover { background-color: var(--bx-hover); }
+          ul li a { color: var(--bx-text); }
+          ul li a:not(.remove):hover { color: var(--bx-accent-text); }
+          ul li a:not(.remove):hover svg path { fill: var(--bx-accent-text); }
+          ul li small { color: var(--bx-muted); }
+          ul li a.remove { color: var(--bx-faint); }
+          ul li a.remove:hover,
+          ul li a.cancel { color: var(--bx-danger); }
+          ul li a.cancel:hover { color: var(--bx-text); }
+        }
+        .progress { background-color: var(--bx-hover); }
+        ul.notification_container li {
+          background-color: var(--bx-surface);
+          border-color: var(--bx-border);
+          box-shadow: 0 8px 24px rgba(var(--bx-shadow), .16);
+          color: var(--bx-text);
+        }
+        ul.notification_container li p :is(b, strong) { color: var(--bx-text); }
+        /* Betty 5 colours the links teal with !important. */
+        ul.notification_container li p a { color: var(--bx-accent-text) !important; }
+        ul.notification_container li a.close { color: var(--bx-muted); }
+      }
+
+      /* ---------- Panes ---------- */
+      .pane {
+        background: var(--bx-bg);
+        box-shadow: -12px 0 32px -16px rgba(var(--bx-shadow), .28), -1px 0 0 var(--bx-border);
+      }
+      .pane .overlay { background-color: #111827; }
+      .pane .footer {
+        background: var(--bx-surface);
+        border-top: 1px solid var(--bx-border);
+        color: var(--bx-muted);
+      }
+      .pane .footer :is(a, .count) { color: var(--bx-muted); }
+      .pane .footer a:hover { color: var(--bx-text); text-decoration: none; }
+      .pane .footer div { color: var(--bx-muted); }
+      /* Follow the link colour instead of Betty 5's teal, and black once
+         clicked. */
+      .pane .footer div a svg { fill: currentColor; }
+      .pane .footer .sep {
+        background: var(--bx-border);
+        border-left-color: var(--bx-border);
+      }
+      /* The veil over a disabled footer. */
+      .pane .footer.disabled::after { background-color: var(--bx-surface); }
+      /* The Run test and Changes panels that slide down in a pane. */
+      .pane .body .info-tabs {
+        box-shadow: 1px 1px 3px 0 var(--bx-border);
+        .run-test {
+          background-color: var(--bx-bg);
+          border-bottom-color: var(--bx-border);
+          box-shadow: 0 0 5px 0 var(--bx-border-strong);
+        }
+        .run-test .form-control[disabled] { background-color: var(--bx-hover); }
+      }
+      .pane .body .info-tabs:not(.testing, .changes) { background-color: var(--bx-bg); }
+      .pane .body .info-tabs.changes { background-color: var(--bx-surface); }
+
+      /* ---------- Record lists ---------- */
+      .pane.grid .body_raumer > .body,
+      div.grid table { background-color: var(--bx-surface); }
+      /* Hovered log rows inherit this colour. */
+      div.grid table { color: var(--bx-text); }
+      /* The scroll body of lists outside list panes, such as in a record view
+         or a dialog. Betty 5 makes it transparent in list panes. */
+      .fht-tbody { background-color: var(--bx-surface); }
+      /* Betty 5 paints a light strip behind each list header. Past the last
+         column, where no header cell covers it, it showed as a white spot. */
+      div.grid .fht-table-wrapper::before { background-color: var(--bx-surface); }
+      .pane :is(.filters_raumer, .no-records) + .fht-table-wrapper,
+      .endpoint-groups-holder + .endpoints-container .table-holder .fht-table-wrapper {
+        border-top-color: var(--bx-border);
+      }
+      div.grid thead { background: var(--bx-surface); }
+      div.grid th {
+        border-bottom: 1px solid var(--bx-border);
+        border-left-color: transparent;
+        border-right-color: var(--bx-divider);
+        color: var(--bx-muted);
+        font-size: 12px;
+        font-weight: 600;
+      }
+      div.grid th a { color: inherit; }
+      div.grid td {
+        background-color: var(--bx-surface);
+        border-top-color: transparent;
+        border-bottom-color: var(--bx-divider);
+        color: var(--bx-text);
+        font-size: 13.5px;
+        font-weight: 400;
+      }
+      /* Betty 5 colours hovered and checked rows light grey, with selectors of
+         up to eight classes, and draws a teal bar on their first cell. */
+      div.grid tr:not(.active, .sum):is(:hover, .selected) td {
+        background-color: var(--bx-row-hover) !important;
+      }
+      div.grid tr:not(.active, .sum):is(:hover, .selected) td:first-child {
+        border-left-color: var(--bx-border-strong) !important;
+      }
+      /* Betty 5's row states, which the cell colours above would hide. */
+      div.grid tr.error td {
+        background-color: var(--bx-danger-soft);
+        color: var(--bx-danger);
+      }
+      div.grid tr.warning td {
+        background-color: var(--bx-warning-soft);
+        color: var(--bx-warning);
+      }
+      div.grid tr:is(.sum, .sub-row) td {
+        background-color: var(--bx-subtle);
+        color: var(--bx-muted);
+      }
+      /* The totals row: its icons and the lines between its values. */
+      div.grid tr.sum td {
+        svg path { fill: currentColor; }
+        span {
+          border-left-color: var(--bx-border-strong);
+          border-right-color: transparent;
+        }
+      }
+      /* Child rows of a tree list, and the toggle that expands them. */
+      div.grid tr.sub-row td:first-child { border-left-color: var(--bx-border-strong); }
+      div.grid .expand-children:hover .fa { color: var(--bx-text); }
+      /* The ring around stacked browser icons in a presence list. */
+      div.grid .presence .grid-browser-img + .grid-browser-img { border-color: var(--bx-surface); }
+      div.grid .scope {
+        background-color: var(--bx-surface);
+        box-shadow: inset 0 -1px 0 var(--bx-border);
+      }
+      /* An empty list. The dark theme drops its light illustration. */
+      .pane.grid .body .no-records { background-color: var(--bx-surface); }
+      /* Logs: the date filter label and the duration and JSON badges. */
+      div.grid :is(.filters, .scope).log .raumer > div > span { color: var(--bx-muted); }
+      tr.log td div.message :is(.label-duration, .label-json, .label-callback) {
+        background-color: var(--bx-hover);
+        border-color: var(--bx-border-strong);
+      }
+      tr.log td div.message .label-duration { color: var(--bx-muted); }
+      tr.log td div.message :is(.label-json, .label-callback) { color: var(--bx-danger); }
+      /* Logs: nested logs, time stamps, the unknown level, inline code and
+         highlighted lines. */
+      tr.log:hover td { border-bottom-color: var(--bx-divider) !important; }
+      tr.log td {
+        > .sub_logs { border-left-color: var(--bx-border-strong); }
+        div.logs > .row:hover { background-color: var(--bx-border); }
+        div.sub_logs .time { color: var(--bx-muted); }
+        div.message .label-unknown {
+          background-color: var(--bx-hover);
+          color: var(--bx-muted);
+        }
+        div.message code {
+          background-color: var(--bx-subtle);
+          border-color: var(--bx-border-strong);
+        }
+        /* Keep these three in this order: the first two tie. */
+        div.container-fluid div.row div.highlight {
+          background-color: var(--bx-border);
+          border-top-color: var(--bx-faint);
+        }
+        div.container-fluid div.background div.highlight {
+          background-color: var(--bx-faint);
+          border-color: var(--bx-muted);
+        }
+        div.container-fluid div.row:hover div.highlight {
+          background-color: var(--bx-border);
+          border-color: var(--bx-border);
+        }
+      }
+      div.grid tr.active {
+        background-color: var(--bx-accent-soft);
+        border-top-color: transparent;
+        border-bottom-color: transparent;
+      }
+      .pane.grid .body tr.active td,
+      div.grid tbody tr.active:hover td {
+        background: var(--bx-accent-soft);
+        color: var(--bx-text);
+      }
+      .pane.grid .body tr.active td:first-child { box-shadow: inset 3px 0 0 var(--bx-accent); }
+      /* Betty 5 makes link icons white in the active row, which was teal. */
+      div.grid tr.active td a .fa { color: var(--bx-accent-text); }
+      /* The banner above a list, also in the block store. */
+      .banner { background-color: var(--bx-surface); }
+      .pane.grid .body .banner {
+        border-color: var(--bx-border);
+        border-radius: var(--bx-radius);
+        overflow: hidden;
+      }
+      .pane.grid .body .banner .icon { background: var(--bx-accent); }
+      .pane.grid .body .banner .icon svg path { fill: var(--bx-accent); }
+
+      /* ---------- Tables outside record lists ---------- */
+      /* Static, bordered and striped tables in panes and fieldsets, and any
+         Bootstrap table. :where() keeps these below the record list rules. */
+      :where(.pane, fieldset) table {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border);
+      }
+      table.table-bordered,
+      table.table-bordered > :is(thead, tbody, tfoot) > tr > :is(td, th) { border-color: var(--bx-border); }
+      table.table-striped > tbody > tr:nth-of-type(odd) { background-color: var(--bx-subtle); }
+      table.table.static-table thead {
+        background-color: var(--bx-subtle);
+        border-color: var(--bx-border);
+      }
+      table.table.static-table > thead > tr > th { border-bottom-color: var(--bx-border); }
+      table:where(.table) > :is(thead, tbody, tfoot) > tr > :is(td, th) { border-top-color: var(--bx-border); }
+      table:where(.table) > thead > tr > th { border-bottom-color: var(--bx-border); }
+      table:where(.table) > tbody + tbody { border-top-color: var(--bx-border); }
+      .table-danger { background-color: var(--bx-danger-soft); }
+      /* The contents table of a block. */
+      .inside-block thead {
+        background-color: var(--bx-subtle);
+        border-top-color: var(--bx-border);
+        border-bottom-color: var(--bx-border);
+      }
+      .inside-block thead tr th {
+        border-right-color: var(--bx-border);
+        border-bottom-color: var(--bx-border);
+      }
+      /* Statistics: charts and condensed striped tables. */
+      .pane .body .stats {
+        .chart { border-color: var(--bx-border); }
+        .stats-subheader {
+          background-color: var(--bx-subtle);
+          border-color: var(--bx-border);
+        }
+        .metrics-missing a { color: var(--bx-text); }
+        .table {
+          border-color: var(--bx-border);
+          > thead > tr > th { border-bottom-color: var(--bx-border); }
+          > tbody > tr > td { border-top-color: var(--bx-border); }
+          a { color: var(--bx-text); }
+          a:hover { color: var(--bx-accent-text); }
+        }
+        .table-condensed > thead > tr > th {
+          background-color: var(--bx-subtle);
+          color: var(--bx-text);
+        }
+        .table-striped > tbody > tr:nth-of-type(odd) { background-color: var(--bx-surface); }
+        .table-striped > tbody > tr:nth-of-type(even) { background-color: var(--bx-subtle); }
+      }
+      /* Key and value lists. */
+      ul.data {
+        background-color: var(--bx-surface);
+        border-top-color: var(--bx-border-strong);
+        border-left-color: var(--bx-divider);
+        border-right-color: var(--bx-divider);
+        box-shadow: inset 0 1px 0 0 var(--bx-divider);
+        > li {
+          border-top-color: var(--bx-divider);
+          color: var(--bx-text);
+        }
+      }
+
+      /* ---------- Record view and edit form ---------- */
+      .fieldsets .well,
+      .main-fieldsets .well {
+        background-color: var(--bx-surface);
+        border: 1px solid var(--bx-border);
+        border-radius: 12px;
+        box-shadow: 0 1px 2px rgba(var(--bx-shadow), .04);
+      }
+      .fieldsets legend,
+      .main-fieldsets legend {
+        border-bottom-color: var(--bx-border);
+        color: var(--bx-text);
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .fieldsets .control-label,
+      .main-fieldsets .control-label {
+        color: var(--bx-muted);
+        font-size: 13px;
+        word-break: normal;
+        overflow-wrap: break-word;
+      }
+      .fieldsets .form-control-static,
+      .main-fieldsets .form-control-static { color: var(--bx-text); }
+
+      /* In a narrow pane, put each label above its value instead of squeezing it. */
+      .pane form.fieldsets { container-type: inline-size; }
+      @container (max-width: 620px) {
+        .form-group > .control-label {
+          float: none;
+          width: 100%;
+          padding-top: 0;
+          padding-bottom: 2px;
+          text-align: left;
+        }
+        .form-group > .component {
+          float: none;
+          width: 100%;
+          margin-left: 0;
+        }
+      }
+
+      .pane .form-control,
+      .betty-modal .form-control {
+        background-color: var(--bx-field);
+        border-color: var(--bx-border-strong);
+        border-radius: var(--bx-radius);
+        color: var(--bx-text);
+        transition: border-color .12s ease, box-shadow .12s ease;
+      }
+      .pane .form-control:focus,
+      .betty-modal .form-control:focus {
+        border-color: var(--bx-accent);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--bx-accent) 22%, transparent);
+      }
+      :is(.pane, .betty-modal) .form-control:is([disabled], [readonly]) {
+        background-color: var(--bx-hover);
+      }
+      :is(.pane, .betty-modal) .form-control::placeholder { color: var(--bx-faint); }
+      .pane .input-group-addon {
+        background: var(--bx-hover);
+        border-color: var(--bx-border-strong);
+        color: var(--bx-muted);
+      }
+      .pane .input-group-addon:first-child {
+        border-radius: var(--bx-radius) 0 0 var(--bx-radius);
+      }
+      /* Outside panes: the date, time and unit addons of forms in dialogs and
+         popovers. Betty 5's tinted valid and invalid states stay; its opaque
+         light red error state takes the danger colours. */
+      :is(.betty-modal, .popover-content) .input-group-addon:not(.has-error *, .has-warning *, .has-success *, .valid *, .invalid *) {
+        background-color: var(--bx-hover);
+        border-color: var(--bx-border-strong);
+        color: var(--bx-muted);
+      }
+      :is(.betty-modal, .popover-content) .has-error .input-group-addon:not(.valid *, .invalid *) {
+        background-color: var(--bx-danger-soft);
+        border-color: var(--bx-danger);
+        color: var(--bx-danger);
+      }
+      .pane .input-group > .form-control:not(:first-child),
+      .pane .input-group .twitter-typeahead .form-control {
+        border-radius: 0 var(--bx-radius) var(--bx-radius) 0;
+      }
+      .pane .twitter-typeahead .tt-hint { border-color: transparent; }
+      /* Disabled controls keep the field's border on hover and in inline
+         groups. */
+      :is(.pane, .betty-modal) .form-control[disabled]:hover,
+      :is(.pane, .betty-modal) .form-inline .form-control[disabled] {
+        border-color: var(--bx-border-strong);
+      }
+      :is(.pane, .betty-modal) fieldset[disabled] .form-control { background-color: var(--bx-hover); }
+      .fieldsets.inline .form-control[disabled] { color: var(--bx-muted); }
+      /* Labels: only Betty 5's own pane rule is outranked, and the yellow
+         builder mode bar keeps its dark label. */
+      :where(.pane) label:where(:not(.builder_mode *)) { color: var(--bx-text); }
+      input:is([type="checkbox"], [type="radio"]) + label { color: var(--bx-muted); }
+      input:is([type="checkbox"], [type="radio"])[disabled] + label { color: var(--bx-faint); }
+      /* Plain text values and sub view links in values. */
+      :is(.pane, .betty-modal) .form-group .component { color: var(--bx-text); }
+      :is(.add, .edit, .show) fieldset .form-control-static a.subview { color: var(--bx-text); }
+      /* Builder mode: the name, description and label inputs in the pane
+         header. */
+      .header :is(input[name="description"], input[name="name"], select[name="label_property"]) {
+        color: var(--bx-text);
+      }
+      /* Add and edit forms draw their fields on a grey band inside the well. */
+      :is(.add, .edit, .builder) fieldset .components {
+        background-color: var(--bx-subtle);
+        border-top-color: var(--bx-border);
+        border-bottom-color: var(--bx-border);
+      }
+      /* Folded or folding fieldsets hide the band's lines in the well's
+         colour. */
+      :is(.add, .edit, .show) fieldset .components:is(.animating, :not(.is-opened)) {
+        border-top-color: var(--bx-surface);
+        border-bottom-color: var(--bx-surface);
+      }
+      /* The veil over a field while it saves, and its spinner. */
+      :is(.add, .edit, .show) fieldset .component.busy::after { background-color: var(--bx-surface); }
+      .form-group .spinner {
+        border-color: var(--bx-border-strong);
+        border-right-color: var(--bx-accent);
+      }
+      /* Inline editing in the record view: the hovered or edited field. */
+      body:not(.builder) .form-group.editable:is(.editting, :hover) {
+        background-color: var(--bx-row-hover);
+        box-shadow: 0 0 0 1px var(--bx-border);
+      }
+      /* Builder mode: the drop zone of a new fieldset, component placeholders
+         and the hover border Betty 5 pins to its own light grey. */
+      :is(.pane, fieldset) .well.unsaved .components {
+        background-color: var(--bx-subtle);
+        border-color: var(--bx-border-strong);
+      }
+      .builder .form-group .component .component-container { background-color: var(--bx-hover); }
+      .builder .fieldsets .form-control:hover { border-color: var(--bx-border-strong); }
+      /* A relation field with autocomplete. Its suggestions set no colour and
+         inherit the page's. */
+      .tt-dropdown-menu {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border);
+        box-shadow: 0 12px 32px rgba(var(--bx-shadow), .14);
+        color: var(--bx-text);
+      }
+      .tt-suggestion.tt-cursor {
+        background-color: var(--bx-hover);
+        background-image: none;
+        color: var(--bx-text);
+      }
+      .tt-suggestion.tt-cursor a { color: inherit; }
+      /* Betty 5 fills these with !important. Its third selector greys inputs
+         inside a disabled fieldset. */
+      .fieldsets .components .form-group .form-control.tt-input:is([disabled], [readonly]),
+      .fieldsets .components .form-group fieldset[disabled] .form-control.tt-input {
+        background-color: var(--bx-hover) !important;
+      }
+      :is(.add, .edit, .show) fieldset .form-group.auto_complete .remove { color: var(--bx-muted); }
+      :is(.add, .edit, .show) fieldset .form-group.auto_complete .remove:hover { color: var(--bx-text); }
+      /* A relation field with several values, as chips. */
+      :is(.pane, .betty-modal) .tokenfield {
+        .token {
+          background-color: var(--bx-hover);
+          border-color: var(--bx-border-strong);
+          color: var(--bx-text);
+        }
+        .token:hover { border-color: var(--bx-faint); }
+        /* Betty 5 keeps a disabled field's chips unchanged on hover. */
+        &.disabled .token:hover { border-color: var(--bx-border-strong); }
+        .token.active { border-color: var(--bx-accent); }
+        /* Invalid chips keep Betty 5's bare look with a dotted underline. */
+        .token.invalid {
+          background-color: transparent;
+          border-color: transparent;
+          border-bottom-color: var(--bx-danger);
+        }
+        .token.invalid.active {
+          background-color: var(--bx-hover);
+          border-color: var(--bx-hover);
+        }
+        .token:focus {
+          background-color: var(--bx-accent);
+          border-color: var(--bx-accent);
+          color: #fff;
+        }
+        /* The remove cross is Bootstrap's black .close. */
+        .token .close {
+          color: var(--bx-text);
+          text-shadow: none;
+        }
+        /* With autocomplete, the typing input takes the typeahead's grey. */
+        .token-input { color: var(--bx-text); }
+        &.form-control.disabled { background-color: var(--bx-hover); }
+      }
+      /* The white list box inside some fields. Builder mode keeps it
+         transparent. */
+      .form-group .container-white { border-color: var(--bx-border-strong); }
+      .form-group .container-white:not(.builder *) { background-color: var(--bx-field); }
+      .form-group .container-white li + li { border-top-color: var(--bx-border); }
+      /* The searchable picker list under a field. Its items set no colour of
+         their own. */
+      .form-control-container {
+        background-color: var(--bx-field);
+        border-color: var(--bx-border-strong);
+        color: var(--bx-text);
+        .form-control-container__header input:is(:focus, :hover) + .search-close svg path { fill: var(--bx-text); }
+        .form-control-container__searchcontent {
+          .info-panel { color: var(--bx-text); }
+          .info-panel .info-panel__img {
+            background-color: var(--bx-hover);
+            box-shadow: 0 0 0 2px var(--bx-faint), 0 0 0 4px var(--bx-field);
+          }
+          li i { background-color: var(--bx-hover); }
+          li.item:hover { background-color: var(--bx-row-hover); }
+          li.searchcontent-category {
+            background-color: var(--bx-hover);
+            color: var(--bx-muted);
+          }
+          li.selected,
+          li.selected:hover,
+          li.item.selected:hover {
+            background-color: var(--bx-accent);
+            color: #fff;
+          }
+        }
+      }
+
+      /* ---------- Dropdown menus ---------- */
+      .dropdown-menu {
+        background-color: var(--bx-surface);
+        border: 1px solid var(--bx-border);
+        border-radius: var(--bx-radius);
+        box-shadow: 0 12px 32px rgba(var(--bx-shadow), .14);
+        color: var(--bx-text);
+      }
+      .dropdown-menu > li > a { color: var(--bx-text); }
+      /* Bootstrap's theme paints a hovered item with a light gradient, and an
+         active one with a blue one. */
+      .dropdown-menu > li > a:is(:hover, :focus) {
+        background-color: var(--bx-hover);
+        background-image: none;
+        color: var(--bx-text);
+      }
+      .dropdown-menu > .active > a,
+      .dropdown-menu > .active > a:is(:hover, :focus) {
+        background-color: var(--bx-accent-soft);
+        background-image: none;
+        color: var(--bx-accent-text);
+      }
+      .dropdown-menu .divider { background-color: var(--bx-border); }
+      .dropdown-menu.dropdown-caret::after { border-bottom-color: var(--bx-surface); }
+
+      /* ---------- Header tools: builder, export, filter ---------- */
+      .pane .header .title.description {
+        color: var(--bx-muted);
+        font-weight: 500;
+      }
+      .pane .header .btn-builder { color: var(--bx-muted); }
+      .pane .header .btn-builder:hover { color: var(--bx-text); }
+      /* The buttons are full-height squares: an inset ring in the bar colour
+         turns the active one into a rounded chip without changing its size. */
+      .pane .header .btn-filter.active,
+      .pane .header .open > .btn-export {
+        background: var(--bx-accent-soft);
+        border-radius: 16px;
+        box-shadow: inset 0 0 0 8px var(--bx-surface);
+        color: var(--bx-accent-text);
+      }
+      /* Other active header buttons get the same chip. This ties the header's
+         hover rule, so it comes after it. */
+      .pane .header .btn-bettydarkblue.active {
+        background-color: var(--bx-accent-soft);
+        border-radius: 16px;
+        box-shadow: inset 0 0 0 8px var(--bx-surface);
+        color: var(--bx-accent-text);
+      }
+      .pane .header .btn-bettydarkblue.active svg path { fill: var(--bx-accent-text); }
+
+      /* ---------- Export menu ---------- */
+      .dropdown-export {
+        width: 280px;
+        padding: 6px;
+      }
+      .dropdown-export > li > a {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        border-radius: 6px;
+        color: var(--bx-text);
+        padding: 6px 6px 6px 10px;
+      }
+      .dropdown-export > li > a:hover,
+      .dropdown-export > li > a:focus {
+        background: var(--bx-hover);
+        color: var(--bx-text);
+      }
+      .dropdown-export > li > a > span {
+        flex: 1;
+        order: -1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dropdown-export > li > a > i {
+        flex: 0 0 24px;
+        order: 1;
+        height: 24px;
+        border-radius: 6px;
+        color: var(--bx-muted);
+        line-height: 24px;
+        text-align: center;
+      }
+      .dropdown-export > li > a > i.zmdi-delete { order: 2; }
+      .dropdown-export > li > a > i:hover {
+        background: var(--bx-surface);
+        box-shadow: 0 0 0 1px var(--bx-border);
+        color: var(--bx-accent-text);
+      }
+      .dropdown-export > li > a > i.zmdi-delete:hover { color: var(--bx-danger); }
+      .dropdown-export > li.divider {
+        background: var(--bx-border);
+        margin: 6px 4px;
+      }
+      .dropdown-export > li.new > a {
+        color: var(--bx-accent-text);
+        font-weight: 600;
+        padding: 8px 10px;
+      }
+      .dropdown-export > li.new > a::before {
+        content: "+";
+        margin-right: 6px;
+      }
+
+      /* ---------- Filters ---------- */
+      /* Shadows instead of borders: the grid offsets its rows by this bar's height. */
+      .pane .filters {
+        background: var(--bx-surface);
+        box-shadow: inset 0 -1px 0 var(--bx-border);
+      }
+      .pane .filters ul.buttons .filter {
+        background: var(--bx-surface);
+        border: 1px solid var(--bx-border-strong);
+        border-radius: 999px;
+        color: var(--bx-text);
+        font-size: 12.5px;
+        padding: 2px 12px;
+      }
+      .pane .filters ul.buttons .filter:hover { background: var(--bx-hover); }
+      .pane .filters ul.buttons .filter.active {
+        background: var(--bx-accent-soft);
+        border-color: color-mix(in srgb, var(--bx-accent) 35%, transparent);
+        color: var(--bx-accent-text);
+        font-weight: 600;
+      }
+      .pane .filters div.filter_editor {
+        background: var(--bx-subtle);
+        box-shadow: inset 0 1px 0 var(--bx-border), 0 12px 24px -12px rgba(var(--bx-shadow), .18);
+      }
+      .pane .filters form.filter_editor { background: transparent; }
+      /* Keep the scope, name and save controls on one line. */
+      .filter_editor .actions .pull-right {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        white-space: nowrap;
+      }
+      .filter_editor .actions .pull-right label {
+        margin: 0;
+        color: var(--bx-muted);
+      }
+      .filter_editor .and_or .btn {
+        background: var(--bx-surface);
+        border: 1px solid var(--bx-border-strong);
+        color: var(--bx-muted);
+        font-weight: 600;
+      }
+      .filter_editor .and_or .btn:first-child { border-radius: 6px 0 0 6px; }
+      .filter_editor .and_or .btn:last-child { border-radius: 0 6px 6px 0; }
+      .filter_editor .and_or .btn.active {
+        background: var(--bx-accent);
+        border-color: var(--bx-accent);
+        color: #fff;
+      }
+      .filter_editor .btn-minus {
+        background: transparent;
+        border-color: transparent;
+        border-radius: 6px;
+        color: var(--bx-muted);
+      }
+      .filter_editor .btn-minus:hover {
+        background: var(--bx-danger-soft);
+        color: var(--bx-danger);
+      }
+      .filter_editor .add_and_group .btn,
+      .betty-modal .btn-bettyxs.btn-bettyblue {
+        background: var(--bx-accent-soft);
+        border: 1px dashed color-mix(in srgb, var(--bx-accent) 45%, transparent);
+        border-radius: 6px;
+        color: var(--bx-accent-text);
+        font-weight: 600;
+      }
+      .filter_editor .add_and_group .btn:hover,
+      .betty-modal .btn-bettyxs.btn-bettyblue:hover {
+        background: color-mix(in srgb, var(--bx-accent) 16%, var(--bx-surface));
+        color: var(--bx-accent-text);
+      }
+      .filter_editor .variable_criteria,
+      .filter_editor .btn-toggle { border-radius: var(--bx-radius); }
+      /* Betty 5 makes the path selects 100% wide, capped at 148px, but sizes
+         the path to their text. A nested select with short options then fills
+         its indented row and pushes its caret onto the next line. A fixed
+         width keeps every level like the first. */
+      .filter_editor .path > .property > select { width: 148px; }
+      /* Filter texts, also in the filter sets of action inputs. */
+      :is(div.filter_editor_form, form.filter_editor) {
+        .actions { color: var(--bx-text); }
+        .criteria a:not(.btn) { color: var(--bx-text); }
+      }
+      .basic_input div.filter_editor_form ul:not(:empty) { background-color: var(--bx-subtle); }
+
+      /* ---------- Checkboxes and radios ---------- */
+      /* Betty 5 draws these from teal sprite images, whose bluish greys tint
+         under any filter that recolours the teal. Draw them from the tokens. */
+      input[type="checkbox"] + label > span:empty,
+      input[type="radio"] + label > .radiostyle {
+        background-color: var(--bx-field);
+        background-image: none;
+        box-shadow: inset 0 0 0 1px var(--bx-border-strong);
+        transition: background-color .12s ease, box-shadow .12s ease;
+      }
+      input[type="checkbox"] + label > span:empty { border-radius: 4px; }
+      input[type="radio"] + label > .radiostyle { border-radius: 50%; }
+      input:is([type="checkbox"], [type="radio"]):not([disabled]) + label:hover > :is(span:empty, .radiostyle) {
+        box-shadow: inset 0 0 0 1px var(--bx-muted);
+      }
+      input[type="checkbox"]:checked + label > span:empty {
+        background-color: var(--bx-accent);
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.4l2.6 2.6L12 5.6' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+        background-position: center;
+        box-shadow: none;
+      }
+      input[type="radio"]:checked + label > .radiostyle {
+        box-shadow: inset 0 0 0 5px var(--bx-accent);
+      }
+      input:is([type="checkbox"], [type="radio"])[disabled] + label > :is(span:empty, .radiostyle) {
+        background-color: var(--bx-hover);
+        box-shadow: inset 0 0 0 1px var(--bx-border);
+      }
+      input[type="checkbox"][disabled]:checked + label > span:empty {
+        background-color: var(--bx-border-strong);
+      }
+      input[type="radio"][disabled]:checked + label > .radiostyle {
+        box-shadow: inset 0 0 0 5px var(--bx-border-strong);
+      }
+      .betty-modal input[type="radio"] { border-color: var(--bx-border-strong); }
+      .betty-modal input[type="radio"]:checked,
+      .betty-modal input[type="radio"]:checked::after {
+        border-color: var(--bx-accent);
+      }
+
+      /* ---------- Dialogs ---------- */
+      .modal-backdrop.in {
+        background-color: #111827;
+        opacity: .45;
+      }
+      .betty-modal .modal-content {
+        background-color: var(--bx-surface);
+        border: 0;
+        border-radius: 14px;
+        box-shadow: 0 24px 64px rgba(var(--bx-shadow), .28);
+        color: var(--bx-text);
+        font-family: var(--bx-font);
+      }
+      .betty-modal .modal-header {
+        background: var(--bx-surface);
+        border-bottom: 1px solid var(--bx-border);
+        border-radius: 14px 14px 0 0;
+      }
+      .betty-modal .modal-title {
+        color: var(--bx-text);
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .betty-modal .modal-header .close {
+        color: var(--bx-muted);
+        opacity: 1;
+        text-shadow: none;
+      }
+      .betty-modal .modal-header .close:hover { color: var(--bx-text); }
+      /* Betty 5 fills the header of a dangerous action red, under a white
+         title. */
+      .betty-modal .modal-header.danger :is(h4, .modal-title) { color: var(--bx-danger); }
+      .betty-modal .modal-footer {
+        background: var(--bx-subtle);
+        border-top: 1px solid var(--bx-border);
+        border-radius: 0 0 14px 14px;
+      }
+      /* Betty 5 writes white text on its dark dialog headers. */
+      .betty-modal.grid .modal-header { color: var(--bx-text); }
+      /* The footer of the dialog that picks a record: count, paging links,
+         reload icon and separators. */
+      .modal.grid .modal-footer {
+        background-color: var(--bx-subtle);
+        border-top-color: var(--bx-border);
+        div,
+        div a { color: var(--bx-muted); }
+        div a:hover { color: var(--bx-text); }
+        div a svg { fill: currentColor; }
+        .sep {
+          background-color: var(--bx-border);
+          border-left-color: var(--bx-border);
+        }
+      }
+      .modal-body .required-fields {
+        background-color: var(--bx-subtle);
+        border-bottom-color: var(--bx-border);
+        color: var(--bx-muted);
+      }
+      .betty-modal .modal-body form.fieldsets {
+        background-color: var(--bx-subtle);
+        border-color: var(--bx-border);
+      }
+      /* Tables in the list and details panels of a dialog. */
+      :is(div.details, div.list) {
+        table {
+          background-color: var(--bx-surface);
+          border-top-color: var(--bx-border-strong);
+          border-left-color: var(--bx-divider);
+          border-right-color: var(--bx-divider);
+          box-shadow: inset 0 1px 0 0 var(--bx-divider);
+        }
+        .inner_details table td { background-color: var(--bx-surface); }
+      }
+      .modal-body .details .footer {
+        background-color: var(--bx-surface);
+        border-top-color: var(--bx-border);
+      }
+
+      /* ---------- Wizards ---------- */
+      .wizard :is(.modal-body, .wizard-content) { background-color: var(--bx-subtle); }
+      .wizard h5 { color: var(--bx-text); }
+      .wizard .nav-tabs {
+        background-color: var(--bx-surface);
+        border-bottom-color: var(--bx-border);
+      }
+      .wizard .nav-tabs > li > a { color: var(--bx-text); }
+      .wizard .nav-tabs > li.active > a {
+        background-color: var(--bx-subtle);
+        border-color: var(--bx-border);
+      }
+      .wizard .more-info-side {
+        background-color: var(--bx-hover);
+        border-left-color: var(--bx-border);
+      }
+      /* The steps keep Betty 5's green for active and completed steps. */
+      .wizard .wizard-steps .wizard-step {
+        background-color: var(--bx-hover);
+        border-color: var(--bx-border);
+      }
+      .wizard .wizard-steps .wizard-step:not(:last-child)::before { border-color: var(--bx-border); }
+      .wizard .wizard-steps .wizard-step .text-holder { color: var(--bx-text); }
+      .wizard .wizard-steps .wizard-step:is(.active, .completed),
+      .wizard .wizard-steps .wizard-step:is(.active, .completed):not(:last-child)::before {
+        background-color: var(--bx-surface);
+        border-color: #77d413;
+      }
+      .wizard .wizard-steps .wizard-step.active,
+      .wizard .wizard-steps .wizard-step.active:not(:last-child)::before {
+        background-color: color-mix(in srgb, #77d413 16%, var(--bx-surface));
+      }
+      #search-public-files,
+      .wizard-search { border-color: var(--bx-border-strong); }
+      /* Choice cards and icon choices. */
+      .wizard-select {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border);
+        box-shadow: 0 1px 0 0 var(--bx-border);
+        .toolbar {
+          background-color: var(--bx-subtle);
+          border-top-color: var(--bx-border);
+        }
+        .toolbar.white { background-color: var(--bx-surface); }
+        /* :where keeps this below Betty 5's white title on the selected card. */
+        :where(.toolbar) h6,
+        .toolbar-title { color: var(--bx-text); }
+      }
+      /* The rule above outranks Betty 5's lifted shadow on the selected card. */
+      .wizard-select.selected { box-shadow: 0 2px 8px 0 rgba(var(--bx-shadow), .2); }
+      .wizard-select:is(:hover, .selected),
+      input[type="radio"]:checked + label.wizard-select.radio-inline { border-color: var(--bx-accent); }
+      .wizard-select.selected .toolbar { background-color: var(--bx-accent); }
+      input[type="radio"]:checked + label.wizard-select.radio-inline .toolbar {
+        background-color: var(--bx-accent-soft);
+      }
+      .betty-select-group {
+        .betty-select-icon {
+          background-color: var(--bx-surface);
+          border-color: var(--bx-border-strong);
+        }
+        .betty-select:hover .betty-select-icon { border-color: var(--bx-accent); }
+        .betty-select.selected .betty-select-icon {
+          background-color: var(--bx-accent-soft);
+          border-color: var(--bx-accent);
+        }
+        .betty-select.selected .svg-one-color svg path { fill: var(--bx-accent-text); }
+        .betty-select.selected .svg-two-color svg .svg-use {
+          fill: var(--bx-accent-soft);
+          stroke: var(--bx-accent-text);
+        }
+        .betty-select label { color: var(--bx-text); }
+      }
+      /* Block choices in a wizard. */
+      .wizard-blocks-wrapper {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border);
+      }
+      .blocks .block {
+        color: var(--bx-text);
+        .block__wrapper:hover:not(.selected, .disabled) { background-color: var(--bx-hover); }
+        .block__wrapper:active:not(.selected, .disabled) { background-color: var(--bx-border); }
+        .selected {
+          background-color: var(--bx-accent);
+          color: #fff;
+        }
+      }
+
+      /* ---------- Confirm popups ---------- */
+      /* Betty 5 asks "are you sure" with SweetAlert, for removing an import or
+         download and many other actions. */
+      .swal2-modal {
+        /* SweetAlert sets a white background inline. */
+        background-color: var(--bx-surface) !important;
+        border-radius: 14px;
+        box-shadow: 0 24px 64px rgba(var(--bx-shadow), .28);
+        font-family: var(--bx-font);
+        .swal2-title {
+          color: var(--bx-text);
+          font-size: 20px;
+        }
+        .swal2-content {
+          color: var(--bx-muted);
+          font-size: 15px;
+        }
+        .swal2-close { color: var(--bx-faint); }
+        .swal2-close:hover { color: var(--bx-danger); }
+        :is(.swal2-input, .swal2-textarea, .swal2-file) {
+          background-color: var(--bx-field);
+          border-color: var(--bx-border-strong);
+          color: var(--bx-text);
+        }
+        :is(.swal2-input, .swal2-textarea, .swal2-file):focus {
+          border-color: var(--bx-accent);
+          box-shadow: 0 0 0 3px color-mix(in srgb, var(--bx-accent) 22%, transparent);
+        }
+        :is(.swal2-input, .swal2-textarea, .swal2-file)::placeholder { color: var(--bx-faint); }
+        :is(.swal2-select, .swal2-checkbox) { color: var(--bx-text); }
+        .swal2-validationerror {
+          background-color: var(--bx-danger-soft);
+          color: var(--bx-danger);
+        }
+      }
+      /* SweetAlert fills parts of its success icon with the popup's colour,
+         white, in inline styles that only !important outranks. */
+      .swal2-icon.swal2-success :is([class^="swal2-success-circular-line"], .swal2-success-fix) {
+        background-color: var(--bx-surface) !important;
+      }
+      .sweet-content ul.messages li.error { color: var(--bx-text); }
+
+      /* ---------- Model browser: add column, column path, compose export ---------- */
+      /* Also the variables browser. The ul:is() step outranks Betty 5's own
+         per-column rules, such as ".model_browser ul.path li:nth-child(2n) h4".
+         The columns are positioned absolutely below a 40px heading, so the
+         heading keeps its height. */
+      :is(.model_browser, .variables_browser) ul:is(.variables, .path, .model-list) {
+        > li { background-color: var(--bx-subtle); }
+        li > h4 {
+          background: var(--bx-subtle);
+          border-color: transparent;
+          box-shadow: inset 0 -1px 0 var(--bx-border);
+          color: var(--bx-muted);
+          font-size: 11px;
+          font-weight: 600;
+          letter-spacing: .06em;
+          line-height: 20px;
+          text-transform: uppercase;
+        }
+        li > h4 .new-property { color: var(--bx-muted); }
+        li > h4 .new-property:hover { color: var(--bx-accent-text); }
+        .list-group-item {
+          background-color: var(--bx-surface);
+          border-color: var(--bx-divider);
+          color: var(--bx-text);
+          font-size: 13.5px;
+          transition: background-color .12s ease;
+        }
+        /* Also an item highlighted with the keyboard. Betty 5's hover rules
+           outrank a plain :hover here. */
+        .list-group-item:is(:hover, .hover):not(.disabled, .active) {
+          background: var(--bx-hover);
+          border-color: var(--bx-divider);
+          color: var(--bx-text);
+        }
+        .list-group-item label { color: var(--bx-muted); }
+        .list-group-item .fa-arrow-circle-right { color: var(--bx-faint); }
+        .list-group-item.active,
+        .list-group-item.active:hover {
+          background: var(--bx-accent-soft);
+          border-color: var(--bx-divider);
+          box-shadow: inset 3px 0 0 var(--bx-accent);
+          color: var(--bx-accent-text);
+          font-weight: 600;
+        }
+        .list-group-item.active label,
+        .list-group-item.active .fa-arrow-circle-right {
+          color: var(--bx-accent-text);
+        }
+        .list-group-item.disabled,
+        .list-group-item.disabled:hover,
+        .list-group-item.disabled:focus {
+          background: var(--bx-subtle);
+          color: var(--bx-faint);
+        }
+        .list-group-item.disabled label { color: var(--bx-faint); }
+        .list-group-item i.edit { color: var(--bx-muted); }
+        .list-group-item i.add {
+          background: var(--bx-accent-soft);
+          border-radius: 6px;
+          color: var(--bx-accent-text);
+          text-align: center;
+        }
+        .list-group-item i.add:hover {
+          background: var(--bx-accent);
+          color: #fff;
+        }
+      }
+      .variables_browser .list-group button {
+        background-color: var(--bx-hover);
+        color: var(--bx-muted);
+      }
+      /* Input variables of a model: the lines around each row, the add
+         button and the value. The red remove button keeps Betty 5's fill. */
+      :is(.export, .model_browser, .variables_browser) ul.model-list .input-variables .input-variable-container {
+        > :is(label, .input-variable) {
+          border-top-color: var(--bx-border);
+          border-bottom-color: var(--bx-border);
+        }
+        > .input-variable {
+          button:not(.btn-bettyred) {
+            background-color: var(--bx-accent);
+            color: #fff;
+          }
+          button:not(.btn-bettyred):hover { background-color: var(--bx-accent-hover); }
+          .form-control-static {
+            background-color: var(--bx-field);
+            border-color: var(--bx-border-strong);
+          }
+        }
+      }
+      .betty-modal .modal-footer .breadcrumb-container label {
+        background: var(--bx-hover);
+        border-radius: 999px;
+        color: var(--bx-text);
+      }
+      .betty-modal .modal-footer .breadcrumb-container .breadcrumb a { color: var(--bx-muted); }
+      .betty-modal .btn-bettyxs.btn-bettyred {
+        background: var(--bx-danger-soft);
+        border-color: transparent;
+        border-radius: 6px;
+        color: var(--bx-danger);
+      }
+      .betty-modal .btn-bettyxs.btn-bettyred:hover {
+        background: color-mix(in srgb, var(--bx-danger) 18%, var(--bx-surface));
+        color: var(--bx-danger);
+      }
+
+      /* ---------- Compose export ---------- */
+      .betty-modal.export .list h4 {
+        background: var(--bx-subtle);
+        border-color: transparent;
+        box-shadow: inset 0 -1px 0 var(--bx-border);
+        color: var(--bx-muted);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: .06em;
+        line-height: 20px;
+        text-transform: uppercase;
+      }
+      /* Wizards that compose a list of fields share these parts. */
+      .betty-modal:is(.export, .wizard) .arrowbox { background: var(--bx-bg); }
+      .betty-modal:is(.export, .wizard) :is(.list, .arrowbox) { border-left-color: var(--bx-border); }
+      .betty-modal:is(.export, .wizard) .arrow-right { border-left-color: var(--bx-faint); }
+      .betty-modal:is(.export, .wizard) .btn-all {
+        background: var(--bx-surface);
+        border: 1px dashed var(--bx-border-strong);
+        border-radius: var(--bx-radius);
+        color: var(--bx-accent-text);
+        font-weight: 600;
+      }
+      .betty-modal:is(.export, .wizard) .btn-all:hover {
+        background: var(--bx-accent-soft);
+        border-color: var(--bx-accent);
+      }
+      .betty-modal .modal-body > .raumer { background-color: var(--bx-subtle); }
+      .betty-modal :is(.list, .details) { background-color: var(--bx-surface); }
+      /* Betty 5's black file name text outranks the dialog field colour. */
+      .betty-modal:is(.export, .wizard) .modal-footer .export_filename {
+        background-color: var(--bx-field);
+        color: var(--bx-text);
+      }
+      .betty-modal:is(.export, .wizard) .definition_list { border-color: var(--bx-border); }
+      .betty-modal:is(.export, .wizard) .definition_list li {
+        background-color: var(--bx-surface);
+        border-top-color: transparent;
+        border-bottom-color: var(--bx-divider);
+        cursor: grab;
+      }
+      .betty-modal:is(.export, .wizard) .definition_list li:hover { background: var(--bx-hover); }
+      .betty-modal:is(.export, .wizard) .definition_list .label {
+        color: var(--bx-text);
+        font-weight: 600;
+      }
+      .betty-modal:is(.export, .wizard) .definition_list .path {
+        color: var(--bx-muted);
+        font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+        font-size: 11px;
+      }
+      .betty-modal:is(.export, .wizard) .settings {
+        :is(label, .radiolabel) { color: var(--bx-text); }
+        .form-control {
+          background-color: var(--bx-field);
+          border-color: var(--bx-border-strong);
+          color: var(--bx-text);
+        }
+        input[type="radio"] {
+          background-color: var(--bx-field);
+          border-color: var(--bx-border-strong);
+        }
+        input[type="radio"]:checked { border-color: var(--bx-accent); }
+        input[type="radio"]:checked::after { color: var(--bx-accent); }
+      }
+      .betty-modal:is(.export, .wizard) :is(.settings, .modal-footer) .form-control:is(:hover, :focus) {
+        border-color: var(--bx-accent);
+      }
+      .betty-modal:is(.export, .wizard) .file-name label {
+        color: var(--bx-muted);
+        font-weight: 600;
+        letter-spacing: .06em;
+      }
+
+      /* ---------- Product changes (Profile menu) ---------- */
+      .product-change {
+        background-color: var(--bx-surface);
+        box-shadow: 0 0 0 1px var(--bx-border), 0 8px 24px -12px rgba(var(--bx-shadow), .2);
+        :is(p, ul, figcaption, .publish-date) { color: var(--bx-muted); }
+        .category { color: var(--bx-accent-text); }
+        .square { background-color: var(--bx-surface); }
+      }
+      .product-change-content.collapsed p:not(.category)::after {
+        background: linear-gradient(to top, var(--bx-surface), transparent);
+      }
+      .product-change-container .card .name { color: var(--bx-text); }
+      .product-change-container .card :is(.jobtitle, .byline) { color: var(--bx-muted); }
+
+      /* ---------- Builder mode ---------- */
+      /* Betty 5's yellow bar, which took the light text of the dark theme. */
+      .builder_mode {
+        background: var(--bx-warning-soft);
+        color: var(--bx-warning);
+        font-weight: 600;
+        letter-spacing: .06em;
+        :is(label, .close_builder) { color: var(--bx-warning); }
+      }
+
+      /* ---------- Builder mode: column tools ---------- */
+      div.grid th .edit-column {
+        color: var(--bx-faint);
+        margin-left: 6px;
+        transition: color .12s ease;
+      }
+      div.grid th a:hover .edit-column { color: var(--bx-accent-text); }
+      /* Betty 5 puts the add column button in a cell after the last column,
+         out of view in a wide list until scrolled to the end. Keep that cell
+         at the right edge of the header. */
+      div.grid .fht-thead th:has(> .raumer > .add-column) {
+        position: sticky;
+        right: 0;
+        z-index: 2;
+        background-color: var(--bx-surface);
+        box-shadow: -12px 0 12px -10px rgba(var(--bx-shadow), .35);
+        /* The cell is 20px wide and Betty 5 gives its content a 10px margin
+           on each side, so the button overflowed the edge of the header. */
+        > .raumer {
+          display: flex;
+          justify-content: center;
+          margin: 10px 1px;
+        }
+      }
+      div.grid th .add-column {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        background: var(--bx-accent);
+        border-radius: 5px;
+        color: #fff;
+        text-decoration: none;
+      }
+      div.grid th .add-column:hover {
+        background: var(--bx-accent-hover);
+        color: #fff;
+      }
+
+      /* ---------- Date and time pickers ---------- */
+      /* Each picker is also a .dropdown-menu, which paints its frame. */
+      .bootstrap-datetimepicker-widget {
+        &.dropdown-menu.bottom::before { border-bottom-color: var(--bx-border); }
+        &.dropdown-menu.bottom::after { border-bottom-color: var(--bx-surface); }
+        &.dropdown-menu.top::before { border-top-color: var(--bx-border); }
+        &.dropdown-menu.top::after { border-top-color: var(--bx-surface); }
+        table thead tr:first-child th:not(.disabled):hover,
+        table td:is(.day, .hour, .minute, .second):not(.disabled, .active):hover,
+        table td span:not(.disabled, .active):hover { background-color: var(--bx-hover); }
+        table td.active,
+        table td span.active {
+          background-color: var(--bx-accent);
+          color: #fff;
+        }
+        table td.today:not(.active)::before { border-bottom-color: var(--bx-accent); }
+        /* The time arrows take Betty 5's generic button hover colour. The AM
+           and PM toggle is .btn-primary and keeps its white text. */
+        .btn:not(.btn-primary):is(:hover, :focus) { color: var(--bx-text); }
+      }
+      .daterangepicker {
+        &::before { border-bottom-color: var(--bx-border); }
+        &::after { border-bottom-color: var(--bx-surface); }
+        &.dropup::before { border-top-color: var(--bx-border); }
+        &.dropup::after { border-top-color: var(--bx-surface); }
+        .calendar-table {
+          background-color: var(--bx-surface);
+          border-color: var(--bx-surface);
+        }
+        :is(td, th).available:not(.active):hover { background-color: var(--bx-hover); }
+        /* The start and end dates can also carry in-range: they stay filled,
+           and days of other months stay plain. */
+        td.in-range:not(.active, .off) {
+          background-color: var(--bx-accent-soft);
+          color: var(--bx-text);
+        }
+        td.off {
+          background-color: var(--bx-surface);
+          color: var(--bx-faint);
+        }
+        td.active,
+        td.active:hover {
+          background-color: var(--bx-accent);
+          color: #fff;
+        }
+        .input-mini {
+          background-color: var(--bx-field);
+          border-color: var(--bx-border-strong);
+          color: var(--bx-text);
+        }
+        .input-mini.active { border-color: var(--bx-accent); }
+        /* The preset ranges beside the calendars. */
+        .ranges li {
+          background-color: var(--bx-hover);
+          border-color: var(--bx-hover);
+          color: var(--bx-accent-text);
+        }
+        .ranges li:is(.active, :hover) {
+          background-color: var(--bx-accent);
+          border-color: var(--bx-accent);
+          color: #fff;
+        }
+      }
+      .clockpicker-popover {
+        .popover-title {
+          background-color: var(--bx-surface);
+          border-bottom-color: var(--bx-border);
+          color: var(--bx-faint);
+        }
+        .popover-title .text-primary { color: var(--bx-accent-text); }
+        .popover-content { background-color: var(--bx-subtle); }
+      }
+      .clockpicker-plate {
+        background-color: var(--bx-field);
+        border-color: var(--bx-border-strong);
+      }
+      .clockpicker-tick { color: var(--bx-muted); }
+      .clockpicker-tick:is(.active, :hover) {
+        background-color: color-mix(in srgb, var(--bx-accent) 25%, transparent);
+      }
+      /* The selected number sits on this disc, opaque so that it shows on
+         the plate in every theme. */
+      .clockpicker-canvas-bg { fill: color-mix(in srgb, var(--bx-accent) 25%, var(--bx-field)); }
+      .clockpicker-canvas-bg-trans { fill: color-mix(in srgb, var(--bx-accent) 25%, transparent); }
+      :is(.clockpicker-canvas-fg, .clockpicker-canvas-bearing) { fill: var(--bx-accent); }
+      .clockpicker-canvas line { stroke: var(--bx-accent); }
+      /* The buttons are also .btn-default. */
+      .clockpicker-button {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border);
+        color: var(--bx-text);
+      }
+      .clockpicker-button:hover {
+        background-color: var(--bx-hover);
+        color: var(--bx-text);
+      }
+      .clockpicker-button:is(.am-button, .pm-button) { border-color: var(--bx-border-strong); }
+
+      /* ---------- Rich text editor ---------- */
+      /* Scoped to panes and dialogs, so that the UI builder's light attribute
+         editor keeps its look. */
+      :is(.pane, .betty-modal) {
+        .redactor-box,
+        :is(.redactor-editor, .redactor-in) { background-color: var(--bx-field); }
+        :is(.redactor-editor, .redactor-in) {
+          border-color: var(--bx-border-strong);
+          color: var(--bx-text);
+          :is(h1, h2, h3, h4, h5, h6) { color: var(--bx-text); }
+          :is(blockquote, cite, var, caption, tfoot td, tfoot th) { color: var(--bx-muted); }
+          blockquote { border-left-color: var(--bx-border); }
+          hr { border-top-color: var(--bx-border); }
+          :is(pre, code) { background-color: var(--bx-hover); }
+          pre { color: var(--bx-text); }
+          :is(td, th) { border-color: var(--bx-border); }
+        }
+        /* Betty 5's variable tags. The green tint of lf stays. */
+        .redactor-editor {
+          :is(ld, lf) { border-color: var(--bx-border-strong); }
+          ld { background-color: var(--bx-hover); }
+          :is(ld, lf):hover { background-color: var(--bx-border); }
+        }
+        .redactor-placeholder::after { color: var(--bx-faint); }
+        .redactor-toolbar {
+          background-color: var(--bx-hover);
+          border-color: var(--bx-border-strong);
+          li a { color: var(--bx-text); }
+          li a svg path:not([fill="none"]) { fill: var(--bx-text); }
+          li a:hover {
+            background-color: var(--bx-border);
+            color: var(--bx-text);
+          }
+          li a:is(.redactor-act, .redactor-button-focus, :active) {
+            background-color: var(--bx-border-strong);
+            color: var(--bx-text);
+          }
+          li a.redactor-button-disabled:hover { color: var(--bx-faint); }
+        }
+      }
+      .builder :is(.pane, .betty-modal) .redactor-in { background-color: var(--bx-hover); }
+      /* Tables in the content keep the editor's surface, whatever it is. */
+      .redactor-editor table { background-color: transparent; }
+      .redactor-dropdown {
+        background-color: var(--bx-surface);
+        box-shadow: 0 0 0 1px var(--bx-border), 0 12px 32px rgba(var(--bx-shadow), .2);
+        color: var(--bx-text);
+        li { border-bottom-color: var(--bx-divider); }
+        a { color: var(--bx-text); }
+        /* Selected entries stay white on Betty 5's black fill. */
+        a:is(.selected, .redactor-dropdown-link-selected) { color: #fff; }
+        /* Betty 5 keeps the hovered entry's text white with !important. */
+        li:not(.redactor-dropdown-link-inactive):hover { background-color: var(--bx-accent); }
+        li.redactor-dropdown-link-inactive a { color: var(--bx-text) !important; }
+        :is(.redactor-dropdown-variable, .redactor-dropdown-cite) span,
+        .redactor-dropdown-blockquote { color: var(--bx-muted); }
+        .redactor-dropdown-code span { background-color: var(--bx-hover); }
+      }
+      /* The link, image and file dialogs, which Redactor styles by id. The
+         delete button keeps its red outline. */
+      #redactor-modal {
+        background-color: var(--bx-surface);
+        color: var(--bx-text);
+        #redactor-modal-header {
+          background-color: var(--bx-subtle);
+          border-bottom-color: var(--bx-border);
+          color: var(--bx-text);
+        }
+        #redactor-modal-close { color: var(--bx-muted); }
+        #redactor-modal-close:hover { color: var(--bx-text); }
+        #redactor-modal-body label .desc { color: var(--bx-muted); }
+        :is(input[type="text"], input[type="password"], input[type="email"], input[type="url"], select, textarea) {
+          background-color: var(--bx-field);
+          border-color: var(--bx-border-strong);
+          color: var(--bx-text);
+        }
+        :is(input[type="text"], input[type="password"], input[type="email"], input[type="url"], select, textarea):focus {
+          border-color: var(--bx-accent);
+        }
+        button {
+          background-color: var(--bx-hover);
+          color: var(--bx-text);
+        }
+        button:hover {
+          background-color: var(--bx-border);
+          color: var(--bx-text);
+        }
+        button#redactor-modal-button-action {
+          background-color: var(--bx-accent);
+          color: #fff;
+        }
+        button#redactor-modal-button-action:hover {
+          background-color: var(--bx-accent-hover);
+          color: #fff;
+        }
+      }
+      #redactor-modal-tabber a {
+        border-color: var(--bx-border);
+        color: var(--bx-text);
+      }
+      #redactor-modal-tabber a:hover {
+        background-color: var(--bx-accent);
+        border-color: var(--bx-accent);
+        color: #fff;
+      }
+      #redactor-modal-tabber a.active {
+        background-color: var(--bx-hover);
+        border-color: var(--bx-border);
+        color: var(--bx-muted);
+      }
+      #redactor-modal-list li { border-bottom-color: var(--bx-divider); }
+      #redactor-modal-list a { color: var(--bx-text); }
+      #redactor-modal-list a:hover { background-color: var(--bx-hover); }
+      #redactor-droparea { border-color: var(--bx-border-strong); }
+      #redactor-droparea.drag-hover { background-color: var(--bx-accent-soft); }
+      #redactor-droparea.drag-drop { background-color: var(--bx-warning-soft); }
+      #redactor-droparea-placeholder { color: var(--bx-muted); }
+
+      /* ---------- Code editors ---------- */
+      /* Dark theme only: the light and Betty themes keep Betty 5's editor.
+         The default theme's syntax colours are made for white, so they move
+         to tokens too. The solarized editors keep their own accents. */
+      &[data-bbx-theme="dark"] {
+        /* Everywhere: expression fields, custom code and templates. */
+        .CodeMirror.cm-s-default {
+          background-color: var(--bx-field);
+          color: var(--bx-text);
+          .CodeMirror-gutters {
+            background-color: var(--bx-subtle);
+            border-right-color: var(--bx-border);
+          }
+          :is(.CodeMirror-gutter-filler, .CodeMirror-scrollbar-filler) { background-color: var(--bx-field); }
+          .CodeMirror-cursor { border-left-color: var(--bx-text); }
+          .CodeMirror-selected { background-color: var(--bx-border); }
+          :is(.CodeMirror-line, .CodeMirror-line > span, .CodeMirror-line > span > span)::selection {
+            background-color: var(--bx-border);
+          }
+          .CodeMirror-activeline-background { background-color: var(--bx-row-hover); }
+          .CodeMirror-guttermarker { color: var(--bx-text); }
+          .CodeMirror-nonmatchingbracket { color: var(--bx-danger); }
+          :is(.cm-keyword, .cm-builtin, .cm-tag, .cm-header, .cm-link) { color: var(--bx-accent-text); }
+          :is(.cm-string, .cm-string-2, .cm-quote) { color: var(--bx-warning); }
+          :is(.cm-number, .cm-atom, .cm-error) { color: var(--bx-danger); }
+          :is(.cm-def, .cm-variable-2, .cm-variable-3, .cm-type, .cm-attribute, .cm-qualifier) { color: var(--bx-text); }
+          :is(.cm-comment, .cm-meta, .cm-bracket, .cm-hr) { color: var(--bx-faint); }
+        }
+        /* In panes and dialogs Betty 5 styles the editor further. */
+        :is(.pane, .betty-modal) {
+          .CodeMirror {
+            background-color: var(--bx-field);
+            border-color: var(--bx-border-strong);
+            color: var(--bx-text);
+          }
+          /* The red border of an invalid attribute editor, which the rule
+             above outranks. */
+          .attribute-editor.has-error > .CodeMirror { border-color: var(--bx-danger); }
+          .CodeMirror-gutters {
+            background-color: var(--bx-subtle);
+            border-right-color: var(--bx-border);
+          }
+          :is(.CodeMirror-gutter-filler, .CodeMirror-scrollbar-filler) { background-color: var(--bx-field); }
+          .CodeMirror-linenumber { color: var(--bx-faint); }
+          .CodeMirror-guttermarker { color: var(--bx-text); }
+          .CodeMirror-cursor { border-left-color: var(--bx-text); }
+          .CodeMirror-activeline-background { background-color: var(--bx-row-hover); }
+          .CodeMirror-selected,
+          .CodeMirror-line::selection,
+          .CodeMirror-line > span::selection,
+          .CodeMirror-line > span > span::selection { background-color: var(--bx-border); }
+          .CodeMirror-focused .CodeMirror-selected {
+            background-color: color-mix(in srgb, var(--bx-accent) 30%, var(--bx-field));
+          }
+          div.CodeMirror span.CodeMirror-nonmatchingbracket { color: var(--bx-danger); }
+          .cm-s-default {
+            :is(.cm-keyword, .cm-builtin, .cm-tag, .cm-header, .cm-link) { color: var(--bx-accent-text); }
+            :is(.cm-string, .cm-string-2, .cm-quote) { color: var(--bx-warning); }
+            :is(.cm-number, .cm-atom, .cm-error) { color: var(--bx-danger); }
+            :is(.cm-def, .cm-variable-2, .cm-variable-3, .cm-type, .cm-attribute, .cm-qualifier) { color: var(--bx-text); }
+            :is(.cm-comment, .cm-meta, .cm-bracket, .cm-hr) { color: var(--bx-faint); }
+          }
+          .cm-s-solarized.cm-s-light {
+            background-color: var(--bx-field);
+            color: var(--bx-muted);
+            text-shadow: none;
+            .CodeMirror-gutters { background-color: var(--bx-subtle); }
+          }
+          .CodeMirror-dialog-top { border-bottom-color: var(--bx-border); }
+          .CodeMirror-dialog-bottom { border-top-color: var(--bx-border); }
+          .CodeMirror-header {
+            background-color: var(--bx-subtle);
+            border-bottom-color: var(--bx-border);
+          }
+        }
+      }
+
+      /* ---------- Popovers, toasts and notifications ---------- */
+      .popover {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border);
+        color: var(--bx-text);
+      }
+      .popover-title {
+        background-color: var(--bx-subtle);
+        border-bottom-color: var(--bx-border);
+      }
+      .popover.top > .arrow::after { border-top-color: var(--bx-surface); }
+      .popover.right > .arrow::after { border-right-color: var(--bx-surface); }
+      .popover.bottom > .arrow::after { border-bottom-color: var(--bx-surface); }
+      .popover.left > .arrow::after { border-left-color: var(--bx-surface); }
+      /* Popovers sit outside panes and dialogs, so their fields need their
+         own rules. */
+      .popover-content .form-control {
+        background-color: var(--bx-field);
+        border-color: var(--bx-border-strong);
+        color: var(--bx-text);
+      }
+      .popover-content .form-control:focus {
+        border-color: var(--bx-accent);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--bx-accent) 22%, transparent);
+      }
+      /* Bootstrap greys read-only fields and fields in a disabled fieldset too. */
+      .popover-content .form-control:is([disabled], [readonly]),
+      .popover-content fieldset[disabled] .form-control { background-color: var(--bx-hover); }
+      .popover-content .form-control[disabled]:hover { border-color: var(--bx-border-strong); }
+      .toast--info { background-color: var(--bx-accent); }
+      .notification {
+        background-color: var(--bx-surface);
+        box-shadow: 0 0 5px 0 rgba(var(--bx-shadow), .2);
+      }
+      .notification__message { color: var(--bx-text); }
+      .notification--info,
+      .notification--info .notification__icon { border-color: var(--bx-accent); }
+      .notification--info .notification__icon { background-color: var(--bx-accent); }
+      .notification--loading,
+      .notification--loading .notification__icon { border-color: var(--bx-border); }
+      .notification--loading .notification__icon { background-color: var(--bx-hover); }
+      .notification--loading .notification__icon svg path { fill: var(--bx-text); }
+      .btn--notification {
+        background-color: var(--bx-subtle);
+        border-color: var(--bx-border);
+        color: var(--bx-text);
+      }
+      .btn--notification:hover { background-color: var(--bx-hover); }
+      .btn--notification:active { background-color: var(--bx-border); }
+      /* The illustrated message dialog. */
+      .notification-popup p { color: var(--bx-muted); }
+      .notification-popup__img {
+        background-color: var(--bx-accent-soft);
+        box-shadow: 0 0 0 2px var(--bx-accent), 0 0 0 4px var(--bx-surface);
+      }
+      .notification-popup__img svg path { fill: var(--bx-accent-text); }
+      .notification-popup__buttons .btn-bettydark:hover svg path { fill: var(--bx-text); }
+      /* Notices in screens. */
+      .notice {
+        background-color: var(--bx-border);
+        border-color: var(--bx-faint);
+        .notice-addon { border-right-color: var(--bx-faint); }
+        a { color: var(--bx-text); }
+      }
+      .notice.warning {
+        background-color: var(--bx-warning-soft);
+        border-color: color-mix(in srgb, var(--bx-warning) 45%, transparent);
+        .notice-addon {
+          background-color: transparent;
+          border-right-color: color-mix(in srgb, var(--bx-warning) 45%, transparent);
+          color: var(--bx-warning);
+        }
+      }
+      .no-access-msg a { color: var(--bx-text); }
+
+      /* ---------- App switcher ---------- */
+      .appswitcher__current-app,
+      .appswitcher__organization-apps-list,
+      .appswitcher__all-organizations__item,
+      .appswitcher__app:not(.appswitcher__app--new-app) { background-color: var(--bx-surface); }
+      .appswitcher__app.appswitcher__app--active { background-color: var(--bx-accent); }
+      .appswitcher__search input { background-color: var(--bx-field); }
+      .appswitcher__organization__name:not(.appswitcher__organization__name--icon),
+      .appswitcher__current-app__sandboxes__item a { color: var(--bx-text); }
+      .appswitcher__current-app__sandboxes__item--active { color: var(--bx-accent-text); }
+      .appswitcher__current-app__sandboxes__content-wrapper,
+      .appswitcher__all-organizations__item-icon,
+      .appswitcher__app__button {
+        background-color: var(--bx-subtle);
+        border-color: var(--bx-border);
+      }
+      .appswitcher__app__button { color: var(--bx-text); }
+      .appswitcher__app__button:hover { border-color: var(--bx-border-strong); }
+      .appswitcher__current-app__sandboxes .tree li a:hover { background-color: var(--bx-hover); }
+      .appswitcher__current-app__sandboxes__new-sandbox { background-color: var(--bx-accent); }
+      .appswitcher__organization-apps-list__search input:focus { border-bottom-color: var(--bx-accent); }
+      .appswitcher__organization-apps-list__all-organizations::after { border-top-color: var(--bx-border); }
+      .appswitcher__organization__image { border-color: var(--bx-surface); }
+
+      /* ---------- Builder screens: data model and actions ---------- */
+      .pane.schema .body { background-color: var(--bx-surface); }
+      .pane.schema .body .diagram {
+        :is(._jsPlumb_overlay, .jsplumb-overlay) {
+          background-color: var(--bx-surface);
+          border-color: var(--bx-faint);
+          color: var(--bx-text);
+        }
+        :is(._jsPlumb_overlay, .jsplumb-overlay) .overlay-content { color: var(--bx-text); }
+        :is(._jsPlumb_overlay, .jsplumb-overlay).jsplumb-hover .overlay-content { color: var(--bx-accent-text); }
+        .tooltip {
+          background-color: var(--bx-border);
+          border-color: var(--bx-text);
+          color: var(--bx-text);
+        }
+        .model {
+          background-color: var(--bx-surface);
+          border-color: var(--bx-text);
+        }
+        .model:is(:hover, .highlight, .drag-active, .jsplumb-hover, .jsplumb-drag-hover, .jsplumb-source-hover, .jsplumb-target-hover) {
+          background-color: var(--bx-hover);
+          border-color: var(--bx-accent);
+        }
+        .model:is(:hover, .highlight, .drag-active, .jsplumb-hover, .jsplumb-drag-hover, .jsplumb-source-hover, .jsplumb-target-hover) h3 {
+          background-color: var(--bx-accent);
+          border-bottom-color: var(--bx-accent);
+        }
+      }
+      /* The relation type picker. */
+      .connection-type {
+        background-color: var(--bx-surface);
+        box-shadow: 0 0 5px 0 var(--bx-border-strong);
+        color: var(--bx-text);
+        :is(h2, .title-content, .model h3) { color: var(--bx-text); }
+        .models {
+          background-color: var(--bx-subtle);
+          border-top-color: var(--bx-border);
+          border-bottom-color: var(--bx-border);
+        }
+        :is(.model, .connection-text) {
+          background-color: var(--bx-surface);
+          border-color: var(--bx-border-strong);
+        }
+      }
+      .data-models .autocompleter {
+        background-color: var(--bx-field);
+        border-color: var(--bx-border-strong);
+        color: var(--bx-text);
+      }
+      .pane .body .action_diagram {
+        background-color: var(--bx-subtle);
+        border-top-color: var(--bx-border);
+        border-bottom-color: var(--bx-border);
+        :is(._jsPlumb_overlay, .jsplumb-overlay) { background-color: var(--bx-subtle); }
+        :is(.new_after, .new_before, .new_true, .new_condition) { color: var(--bx-text); }
+        :is(.new_after, .new_before, .new_true, .new_condition):hover { color: var(--bx-accent-text); }
+        :is(.new_after, .new_before, .new_true).drop-hover i { color: var(--bx-text); }
+      }
+      .body .action_diagram :is(.action, .event) .symbol {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-muted);
+      }
+      .pane.action_diagram_fullscreen .action_diagram .action-options {
+        background-color: var(--bx-surface);
+        legend { color: var(--bx-text); }
+      }
+      .pane .action-diagram .well {
+        background-color: var(--bx-surface);
+        border-top-color: var(--bx-border);
+        /* Betty 5's light grey glow would ring the dark well. */
+        box-shadow: 0 0 5px 0 rgba(var(--bx-shadow), .2);
+        legend { color: var(--bx-text); }
+      }
+      /* The settings band in builder forms. */
+      .advanced-form {
+        background-color: var(--bx-subtle);
+        border-top-color: var(--bx-border);
+        .control-label:not(.has-error *, .has-warning *, .has-success *) { color: var(--bx-muted); }
+      }
+
+      /* ---------- Builder screens: pages ---------- */
+      .body.dashboard,
+      .builder .pane.page .body,
+      .page-container { background-color: var(--bx-surface); }
+      .body.dashboard .widget .fa { color: var(--bx-text); }
+      .prettysidebar {
+        background-color: var(--bx-subtle);
+        border-left-color: var(--bx-border);
+        border-right-color: var(--bx-border);
+        color: var(--bx-text);
+        .help-block:not(.has-error *, .has-warning *, .has-success *),
+        .info-panel .info-panel__title { color: var(--bx-text); }
+        .info-panel__img {
+          background-color: var(--bx-surface);
+          box-shadow: 0 0 0 2px var(--bx-subtle), 0 0 0 4px var(--bx-surface);
+        }
+        .info-panel__img svg path { fill: var(--bx-muted); }
+      }
+      .prettysidebar.code-mode .custom-code-container { background-color: var(--bx-subtle); }
+      .prettysidebar-search .pretty-search {
+        background-color: var(--bx-field);
+        border-color: var(--bx-border-strong);
+        color: var(--bx-text);
+      }
+      .prettysidebar-body :where(.menu-body, .page-settings) .menu-bottom {
+        background-color: var(--bx-subtle);
+        box-shadow: 0 -1px 10px 5px var(--bx-subtle);
+      }
+      .prettysidebar-footer {
+        border-bottom-color: var(--bx-border);
+        box-shadow: 0 -2px 25px 0 rgba(var(--bx-shadow), .1);
+        :is(.top, .bottom) {
+          background-color: var(--bx-surface);
+          border-top-color: var(--bx-border);
+        }
+        .btn-icon i { color: var(--bx-muted); }
+        .btn-icon svg path { fill: var(--bx-muted); }
+      }
+      .prettysidebar-box .header-border__js,
+      .prettysidebar-box-header--open { border-bottom-color: var(--bx-border); }
+      .prettysidebar-box-container {
+        background-color: var(--bx-bg);
+        border-color: var(--bx-border);
+      }
+      .prettysidebar-box-header,
+      .prettysidebar-box-header .prettysidebar-box-header__summary-content { background-color: var(--bx-surface); }
+      /* Inside the sidebar Betty 5 keeps field labels navy, the sub-header
+         white and pressed or hovered icons navy, and veils an inactive
+         sidebar in light grey. Error labels, light button labels and the grey
+         summary labels of option boxes keep Betty 5's colours. */
+      :is(.prettysidebar, .prettysidebar-box-header) .form-control-label:not(.btn-bettytransparent, .has-error *, .prettysidebar-box-header__summary-content *) {
+        color: var(--bx-text);
+      }
+      .prettysidebar-subheader .subheader-nav {
+        background-color: var(--bx-surface);
+        border-bottom-color: var(--bx-border);
+      }
+      .prettysidebar:is(.component-selector-state, .inactive)::before { background-color: var(--bx-subtle); }
+      .prettysidebar .attribute-editor .btn-group label.active i.zmdi { color: var(--bx-text); }
+      .prettysidebar :is(.attribute-editor .btn-group label.active, .select-area .btn:is(:hover, :active)) svg path { fill: var(--bx-text); }
+      .prettysidebar-footer .btn.btn-icon:not(.disabled, .active):hover svg path { fill: var(--bx-text); }
+      .prettysidebar-footer .btn.btn-icon.active:not(.inverse) svg path { fill: var(--bx-accent-text); }
+      .prettysidebar-footer .btn.btn-icon.inverse.active svg path { fill: var(--bx-muted); }
+      /* The tab bar, the component settings tabs, the components palette, the
+         option box buttons and the CSS unit picker. The palette's component
+         icons are images and keep their own colours. */
+      .prettysidebar-header .header-nav {
+        background-color: var(--bx-subtle);
+        border-bottom-color: var(--bx-border);
+        .btn-bettydarkblue:not(:first-child) { border-left-color: var(--bx-border); }
+        .btn-bettydarkblue:not(:last-child) { border-right-color: var(--bx-border); }
+        .btn-bettydarkblue svg path { fill: var(--bx-muted); }
+        .btn-bettydarkblue:hover {
+          background-color: var(--bx-hover);
+          border-bottom-color: var(--bx-border);
+        }
+        .btn-bettydarkblue:focus { color: var(--bx-text); }
+        /* After the hover rule, which it ties. */
+        .btn-bettydarkblue:is(.active, :active),
+        .btn-bettydarkblue.active:is(:hover, :focus) {
+          background-color: var(--bx-surface);
+          color: var(--bx-text);
+        }
+        .btn-bettydarkblue:is(.active, :active, :hover) svg path { fill: var(--bx-text); }
+      }
+      .prettysidebar-subheader .subheader-nav.searching .prettysidebar-search .pretty-search { border-color: var(--bx-accent); }
+      .prettysidebar-search .pretty-search-close:hover svg path { fill: var(--bx-text); }
+      .btn.btn-hover-show-label { background-color: var(--bx-subtle); }
+      .btn.btn-hover-show-label:hover {
+        background-color: var(--bx-accent-soft);
+        border-color: var(--bx-accent);
+      }
+      .component-nav {
+        border-color: var(--bx-border);
+        .component-nav__item {
+          background-color: var(--bx-surface);
+          border-right-color: var(--bx-border);
+        }
+        .component-nav__item:last-child { border-right-color: transparent; }
+        .component-nav__item:is(.active, :active) { background-color: var(--bx-hover); }
+        .component-nav__item svg path { fill: var(--bx-muted); }
+        .component-nav__item:is(.active, :active, :hover) svg path { fill: var(--bx-text); }
+      }
+      .component-tab .style-editors { border-bottom-color: var(--bx-border); }
+      .prettysidebar-menu {
+        .pretty-nav > li {
+          background-color: var(--bx-subtle);
+          border-top-color: var(--bx-border);
+        }
+        .pretty-nav > li:first-child { border-top-color: transparent; }
+        .pretty-nav li:last-child { border-bottom-color: var(--bx-border); }
+        .pretty-nav li .pretty-deep-nav { border-top-color: var(--bx-border); }
+        .pretty-nav a,
+        .pretty-nav li .section { color: var(--bx-text); }
+        .pretty-nav li svg path { fill: var(--bx-muted); }
+        .pretty-deep-nav { background-color: var(--bx-surface); }
+        .pretty-deep-nav li {
+          border-right-color: var(--bx-border);
+          border-bottom-color: var(--bx-border);
+          color: var(--bx-text);
+        }
+        .pretty-deep-nav .drag-component { background-color: var(--bx-surface); }
+        .pretty-deep-nav .drag-component:hover { background-color: var(--bx-hover); }
+        .pretty-deep-nav .edit-menu .btn-icon:hover svg path,
+        .pretty-deep-nav li.favourite .favorite-component:hover svg polygon { fill: var(--bx-text); }
+        .pretty-deep-nav li.new-comp .component-name::before { background-color: var(--bx-accent); }
+      }
+      .prettysidebar-menu.nav-list-view .pretty-deep-nav li.data-nav .title { color: var(--bx-text); }
+      .prettysidebar-box__definition .btn-group .btn {
+        background-color: var(--bx-surface);
+        svg path { fill: var(--bx-muted); }
+      }
+      .prettysidebar-box__definition .btn-group .btn:is(.active, :hover) {
+        background-color: var(--bx-hover);
+        border-color: var(--bx-faint);
+        svg path { fill: var(--bx-text); }
+      }
+      .special-input {
+        border-top-color: var(--bx-border);
+        .css-unit-selected {
+          background-color: var(--bx-hover);
+          border-color: var(--bx-border-strong);
+          color: var(--bx-text);
+        }
+        .css-unit-selected:is(.active, :hover) { background-color: var(--bx-field); }
+        .unit-selector {
+          background-color: var(--bx-surface);
+          border-color: var(--bx-border-strong);
+        }
+        .unit-selector ul li { color: var(--bx-text); }
+        .unit-selector ul li:hover { background-color: var(--bx-border); }
+        /* After the hover rule, which it ties. */
+        .unit-selector ul li.active {
+          background-color: var(--bx-accent);
+          color: #fff;
+        }
+      }
+      /* The component tree. */
+      .pretty-betty-treeview-header {
+        background-color: var(--bx-surface);
+        border-bottom-color: var(--bx-border);
+        .treeview-header { color: var(--bx-text); }
+      }
+      .pretty-betty-treeview ul.jqtree-tree {
+        .jqtree-element {
+          background-color: var(--bx-surface);
+          border-bottom-color: var(--bx-border);
+        }
+        .jqtree-element:hover { background-color: var(--bx-hover); }
+        li.jqtree-selected > .jqtree-element {
+          background-color: var(--bx-border);
+          border-bottom-color: var(--bx-border-strong);
+          box-shadow: 0 -1px 0 0 var(--bx-border-strong);
+        }
+        .jqtree-toggler:hover { color: var(--bx-text); }
+        li.jqtree-ghost span.jqtree-circle { background-color: var(--bx-surface); }
+      }
+      .pretty-betty-treeview .jqtree-tree .jqtree-title { color: var(--bx-text); }
+      span.jqtree-dragging {
+        background-color: var(--bx-surface);
+        box-shadow: 0 0 3px 0 var(--bx-border);
+        color: var(--bx-text);
+      }
+      /* The tree inside dialogs, dark grey and teal on hover in Betty 5.
+         Hidden components keep their light grey. */
+      .modal-body .pretty-betty-treeview ul.jqtree-tree {
+        :is(a, li, span):not(.non-visible) { color: var(--bx-text); }
+        :is(a, li, span):not(.non-visible):hover { color: var(--bx-accent-text); }
+      }
+      /* The preview: canvas, device frames and the unsupported browser card. */
+      #resize-2 { background-color: var(--bx-bg); }
+      .full_body .preview-container {
+        .pretty-iframe.shell:not(.hide-shell) { background-color: var(--bx-bg); }
+        .browser-support-msg {
+          background-color: var(--bx-surface);
+          border-color: var(--bx-border);
+        }
+      }
+      .slidein-container {
+        background-color: var(--bx-subtle);
+        box-shadow: 2px 0 10px 0 rgba(var(--bx-shadow), .16);
+      }
+      :is(.slidein-header, .slidein-footer) {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border);
+      }
+      /* The colour picker. */
+      .sp-betty.sp-container {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border);
+      }
+      .sp-betty .sp-picker-container { border-left-color: var(--bx-surface); }
+      .sp-betty .sp-palette-container .sp-palette-row-selection { border-top-color: var(--bx-border); }
+      :is(.sp-clear, .sp-color, .sp-hue),
+      .sp-betty .sp-alpha { border-color: var(--bx-border); }
+      /* Its value input, whose inset border follows its text colour. */
+      .sp-betty.sp-container {
+        .sp-input { color: var(--bx-text); }
+        .sp-input.sp-validation-error { background-color: var(--bx-danger-soft); }
+      }
+      /* The template and layout picker. */
+      .tiles-grid-selector {
+        color: var(--bx-muted);
+        p,
+        .content-details ul { color: var(--bx-muted); }
+        :is(h3, h4, h5),
+        .content-details h2 { color: var(--bx-text); }
+        :is(.white, .big-block-head, .big-block-panel-right, .nav-select-block) { background-color: var(--bx-surface); }
+        .big-block-head { border-bottom-color: var(--bx-border); }
+        :is(.with-sidebar, .big-block-content, .big-block-panel-left) { background-color: var(--bx-subtle); }
+        .big-block-panel-left { border-right-color: var(--bx-border); }
+        .big-block-panel-right i { color: var(--bx-accent-text); }
+        .block-icon-small img { border-color: var(--bx-surface); }
+        .block-icon-small img:hover { border-color: var(--bx-accent); }
+        :where(.choice-block, .small-block) {
+          border-color: var(--bx-border);
+          box-shadow: 0 1px 0 0 var(--bx-border);
+        }
+        :where(.choice-block, .small-block) .toolbar {
+          background-color: var(--bx-surface);
+          border-top-color: var(--bx-border);
+        }
+        :where(.choice-block, .small-block) .toolbar h6 { color: var(--bx-text); }
+        .side-menu {
+          background-color: var(--bx-bg);
+          border-right-color: var(--bx-border);
+        }
+        .side-menu li {
+          border-bottom-color: var(--bx-border);
+          color: var(--bx-muted);
+        }
+        .side-menu li a { color: var(--bx-text); }
+        .side-menu li:is(:hover, .selected),
+        .side-menu li.selected::after { background-color: var(--bx-subtle); }
+        .side-menu li.selected { border-left-color: var(--bx-accent); }
+        .btn.btn-bettynavlight.disabled { color: var(--bx-muted); }
+        .btn.btn-bettynavlight.disabled.active { color: var(--bx-text); }
+        /* The bottom bar with Back and Next, labels, and a hovered or chosen
+           tile, ringed teal over a light teal toolbar in Betty 5. */
+        .big-block-nav {
+          background-color: var(--bx-surface);
+          border-top-color: var(--bx-border);
+        }
+        label:not(.has-error *) { color: var(--bx-text); }
+        .form-control:not(.has-error *):focus { border-color: var(--bx-accent); }
+        :is(.choice-block, .small-block) .toolbar .button a { color: var(--bx-muted); }
+        :is(.choice-block, .small-block):is(.checked, :not(.no-nav):is(:hover, .hover)) { border-color: var(--bx-accent); }
+        :is(.choice-block, .small-block):is(.checked, :not(.no-nav):is(:hover, .hover)) .toolbar {
+          background-color: var(--bx-accent-soft);
+          border-top-color: transparent;
+        }
+      }
+      /* Images: the picker's view switch and list, the selector and the
+         drop area. */
+      .switch-view-icon {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border);
+        /* Betty 5 leaves the inactive icon to the SVG's own fill. */
+        path { fill: var(--bx-muted); }
+        &.active { border-color: var(--bx-accent); }
+        &.active path { fill: var(--bx-accent-text); }
+      }
+      #public-images-list-grid.grid th { border-top-color: var(--bx-border); }
+      .file-uploader .file-drop-area { border-color: var(--bx-border-strong); }
+      .file-uploader .file-drop-area.active {
+        background-color: var(--bx-accent-soft);
+        border-color: var(--bx-accent);
+      }
+      .image-selector-preview { background-color: var(--bx-subtle); }
+      .image-selector-preview .on { background-color: var(--bx-surface); }
+      .image-selector-preview-img-size { border-top-color: var(--bx-border); }
+      .image-selector-preview-properties {
+        background-color: var(--bx-bg);
+        border-left-color: var(--bx-border);
+      }
+
+      /* ---------- Builder screens: endpoints ---------- */
+      .endpoints-overview .toggle-menu svg path { fill: var(--bx-muted); }
+      .endpoints-overview .toggle-menu:hover svg path { fill: var(--bx-accent-text); }
+      /* The dragged row stays under the pointer: the tbody step outranks the
+         !important colour of hovered and selected list rows. */
+      .page.ui-draggable-dragging td,
+      div.grid tbody tr.page.ui-draggable-dragging td { background-color: var(--bx-accent) !important; }
+      #groups_sidebar {
+        background-color: var(--bx-surface);
+        .sidefolder-container:hover { background-color: var(--bx-hover); }
+        .sidefolder-container.active {
+          background-color: var(--bx-hover);
+          border-left-color: var(--bx-accent);
+        }
+        .openSideRoot.drop-hover:not(.has-error) {
+          background-color: var(--bx-accent-soft);
+          border-top-color: var(--bx-accent);
+          border-bottom-color: var(--bx-accent);
+        }
+        :is(.openSideRoot.drop-hover:not(.has-error), .sidefolder-container.active) svg .svg-group-icon {
+          fill: var(--bx-accent-soft);
+          stroke: var(--bx-accent-text);
+        }
+      }
+      .groups-sidebar ul.jqtree-tree {
+        div.jqtree-element:hover { background-color: var(--bx-hover); }
+        div.jqtree-element.drop-hover:not(.has-error) {
+          background-color: var(--bx-accent-soft);
+          border-top-color: var(--bx-accent);
+          border-bottom-color: var(--bx-accent);
+        }
+        div.jqtree-element.drop-hover.has-error { background-color: var(--bx-hover); }
+        div.jqtree-element.drop-hover:not(.has-error) svg .svg-group-icon {
+          fill: var(--bx-accent-soft);
+          stroke: var(--bx-accent-text);
+        }
+        li.jqtree-ghost :is(span.jqtree-circle, span.jqtree-line) {
+          background-color: var(--bx-accent);
+          border-color: var(--bx-accent);
+        }
+        span.jqtree-border { background-color: var(--bx-accent); }
+        .jqtree-toggler,
+        .jqtree-title { color: var(--bx-text); }
+        .jqtree-toggler:hover { color: var(--bx-accent-text); }
+      }
+      .groups-sidebar ul li.jqtree-selected > .jqtree-element {
+        background-color: var(--bx-hover);
+        border-left-color: var(--bx-accent);
+        span { color: var(--bx-text); }
+        svg .svg-group-icon {
+          fill: var(--bx-accent-soft);
+          stroke: var(--bx-accent-text);
+        }
+      }
+      #endpoints_overview_container {
+        background-color: var(--bx-surface);
+        border-left-color: var(--bx-border);
+      }
+      .grouptrails {
+        background-color: var(--bx-surface);
+        border-bottom-color: var(--bx-border);
+        .grouptrail {
+          background-color: var(--bx-surface);
+          border-color: var(--bx-border);
+          color: var(--bx-muted);
+        }
+        .grouptrail.active {
+          background-color: var(--bx-hover);
+          color: var(--bx-text);
+        }
+        .grouptrail:not(.active)::before {
+          background-color: var(--bx-surface);
+          border-color: var(--bx-border);
+        }
+        .grouptrail:is(.hover, :hover):not(.active):not(.has-error),
+        .grouptrail:is(.hover, :hover):not(.active):not(.has-error)::before { border-color: var(--bx-accent); }
+        .grouptrail:is(.hover, :hover):not(.active):not(.has-error) + .grouptrail { border-left-color: var(--bx-accent); }
+      }
+      :where(.group-item) {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border);
+      }
+      :where(.group-item)::before,
+      :where(.group-item)::after { border-color: var(--bx-border); }
+      .group-item:is(:hover, :focus, .focus),
+      .group-item:is(:hover, :focus, .focus)::before,
+      .group-item:is(:hover, :focus, .focus)::after,
+      .flex-container:is(.selected, .ui-draggable-dragging) .group-item,
+      .flex-container:is(.selected, .ui-draggable-dragging) .group-item::before,
+      .flex-container:is(.selected, .ui-draggable-dragging) .group-item::after { border-color: var(--bx-accent); }
+      .groups-content .flex-container.drop-hover:not(.has-error) .group-item {
+        background-color: var(--bx-accent-soft);
+        border-color: var(--bx-accent);
+      }
+      .groups-content .flex-container.drop-hover:not(.has-error) .group-item::before,
+      .groups-content .flex-container.drop-hover:not(.has-error) .group-item::after { border-color: var(--bx-accent); }
+
+      /* ---------- Builder screens: blocks, learn and info ---------- */
+      .block-store .blocks-placeholder {
+        color: var(--bx-muted);
+        .block-placeholder-logo .circle {
+          background-color: var(--bx-surface);
+          box-shadow: 0 2px 0 0 var(--bx-border);
+        }
+        .title { color: var(--bx-text); }
+      }
+      .block-store .list-inline .item.active { border-color: var(--bx-accent); }
+      :is(.blocks-list__block, .blocks-wrapper__block) { background-color: var(--bx-surface); }
+      :is(.blocks-list, .blocks-wrapper) .wrapper-left .description { color: var(--bx-muted); }
+      :where(.block-wrapper) { border-color: var(--bx-border); }
+      :is(.blocks-list, .blocks-wrapper) .footer {
+        background-color: var(--bx-subtle);
+        border-color: var(--bx-border);
+      }
+      .block-wrapper:hover,
+      .block-wrapper:hover + .footer {
+        background-color: var(--bx-row-hover);
+        border-color: var(--bx-faint);
+      }
+      .block-wrapper:active,
+      .block-wrapper:active + .footer {
+        background-color: var(--bx-hover);
+        border-color: var(--bx-faint);
+      }
+      .block-wrapper.selected,
+      .block-wrapper.selected + .footer {
+        background-color: var(--bx-row-hover);
+        border-color: var(--bx-accent);
+      }
+      /* The install dialog, the Install buttons on block cards, and disabled
+         blocks and the search field in the add-block wizard. */
+      .block-store .modal-body {
+        background-color: var(--bx-subtle);
+        border-top-color: var(--bx-border);
+        border-bottom-color: var(--bx-border);
+      }
+      .modal.block-store label:not(.has-error *) { color: var(--bx-text); }
+      :is(.blocks-list, .blocks-wrapper) {
+        .btn--block-install {
+          background-color: var(--bx-surface);
+          border-color: var(--bx-border-strong);
+          color: var(--bx-text);
+        }
+        .btn--block-install:not(:disabled):hover { background-color: var(--bx-hover); }
+        .btn--block-install:not(:disabled):active {
+          background-color: var(--bx-border);
+          border-color: var(--bx-border-strong);
+        }
+        .btn--block-install:disabled:is(:hover, :active) {
+          background-color: var(--bx-surface);
+          border-color: var(--bx-border-strong);
+        }
+        .owner { color: var(--bx-muted); }
+      }
+      .block-store .switcher svg path { fill: var(--bx-muted); }
+      .blocks .block .block__wrapper.disabled { background-color: var(--bx-surface); }
+      /* The field keeps its magnifier image, so only its colour changes. */
+      .wizard-blocks-wrapper .search { background-color: var(--bx-field); }
+      :is(.learn-home-container, .learn-category-container, .learn-article-container) { background-color: var(--bx-surface); }
+      .learn-home .header-container { background-color: var(--bx-subtle); }
+      .list-categories-container .list-category-item {
+        background-color: var(--bx-subtle);
+        border-color: var(--bx-border);
+        color: var(--bx-text);
+      }
+      .list-categories-container .list-category-item:is(:hover, :focus) {
+        border-color: var(--bx-accent);
+        color: var(--bx-accent-text);
+      }
+      .toggle-more-categories {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border-strong);
+        color: var(--bx-muted);
+      }
+      .toggle-more-categories:is(:hover, :focus) {
+        background-color: var(--bx-hover);
+        color: var(--bx-text);
+      }
+      .article-intro {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border);
+        h3 a,
+        .author .author-name { color: var(--bx-text); }
+        .author { color: var(--bx-muted); }
+        svg path { fill: var(--bx-accent-text); }
+      }
+      .article-intro:is(:hover, :focus) { border-color: var(--bx-accent); }
+      .article-intro .category-tag { color: var(--bx-accent-text); }
+      .article-meta {
+        border-top-color: var(--bx-border);
+        :is(.created, .modified, .category) { border-left-color: var(--bx-border); }
+        :is(.author, .created, .modified),
+        .card .name { color: var(--bx-muted); }
+      }
+      .card .name { color: var(--bx-text); }
+      .card :is(.byline, .jobtitle) { color: var(--bx-muted); }
+      .support-request {
+        border-color: var(--bx-border);
+        .avatar { border-color: var(--bx-surface); }
+      }
+      .breadcrumb a { color: var(--bx-text); }
+      .breadcrumb li.active { color: var(--bx-muted); }
+      .body.info .info-wrapper {
+        background-color: var(--bx-surface);
+        box-shadow: 0 0 5px 0 var(--bx-border-strong);
+        .name,
+        .left :is(h1, h2, h3, h4, h5, h6) { color: var(--bx-text); }
+        .left { color: var(--bx-muted); }
+      }
+
+      /* ---------- Generic elements ---------- */
+      hr { border-top-color: var(--bx-border); }
+      legend {
+        border-bottom-color: var(--bx-border);
+        color: var(--bx-text);
+      }
+      blockquote { border-left-color: var(--bx-border); }
+      :is(.blockquote-reverse, blockquote.pull-right) { border-right-color: var(--bx-border); }
+      /* Bootstrap's close cross is black. */
+      .close {
+        color: var(--bx-text);
+        text-shadow: none;
+      }
+      .modal-content--blurry .close { color: #fff; }
+      .pane .navigation svg g { fill: var(--bx-text); }
+      .keyboard-shortcut {
+        background-color: var(--bx-subtle);
+        border-color: var(--bx-border);
+        color: var(--bx-text);
+      }
+      .progress {
+        background-color: var(--bx-hover);
+        border-color: var(--bx-border);
+      }
+      /* Where a dragged item will drop. */
+      .ui-state-highlight {
+        background-color: var(--bx-accent-soft) !important;
+        border-color: color-mix(in srgb, var(--bx-accent) 45%, transparent) !important;
+      }
+      /* Loading screens and spinners. */
+      .spinner-container .spinner {
+        border-color: var(--bx-border);
+        border-right-color: var(--bx-text);
+      }
+      #loading.pretty-betty-loader {
+        background-color: var(--bx-bg);
+        .loader {
+          border-color: var(--bx-border-strong);
+          border-left-color: var(--bx-text);
+        }
+        .loading-betty { color: var(--bx-text); }
+      }
+    }
+  `;
+
+  function ensureBetty5ModernBackofficeStyles() {
+    if (document.getElementById(BETTY5_MODERN_BACKOFFICE_STYLE_ID)) {
+      return;
+    }
+
+    const style = document.createElement("style");
+    style.id = BETTY5_MODERN_BACKOFFICE_STYLE_ID;
+    style.textContent = BETTY5_MODERN_BACKOFFICE_CSS;
+    // This runs at document-start, before <head> exists.
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  /**
+   * Returns whether the current page is the Betty 5 back office itself.
+   *
+   * The back office is a hash-routed application on the root path of the
+   * builder host, `<identifier>.[environment.]bettyblocks.com`. Other paths on
+   * that host and the runtime hosts serve application front-end pages, which
+   * must keep their own styling.
+   *
+   * Decide from the URL only, so the answer at document-start and after
+   * initialization is the same. On runtime hosts the site type can become
+   * Betty 5 once page scripts define `Betty`, which would restyle a page
+   * after it has rendered.
+   *
+   * @returns {boolean}
+   */
+  function isBetty5BackofficeRootPage() {
+    const { hostname, pathname } = location;
+    return (
+      detectSiteType(null) === SiteType.BETTY5 &&
+      hostname.endsWith(".bettyblocks.com") &&
+      // My Betty Blocks also runs on environment hosts, such as
+      // my.acceptance.bettyblocks.com.
+      !hostname.startsWith("my.") &&
+      pathname === "/"
+    );
+  }
+
+  /**
+   * Returns a setting the restyle depends on.
+   *
+   * At document-start the artifact has not been loaded, so application
+   * overrides are resolved with the identifier derived from the hostname. The
+   * feature start hook re-applies the restyle once the context is known.
+   */
+  function getBetty5ModernBackofficeSettingValue(key) {
+    if (currentPowerBrowserContext) {
+      return getSettingValue(key);
+    }
+    return resolveEffectiveSetting(
+      getGlobalSettingValue(key),
+      getApplicationProfiles(),
+      resolveApplicationIdentifier(null),
+      key,
+    );
+  }
+
+  function applyBetty5ModernBackofficeSetting() {
+    const enabled =
+      isBetty5BackofficeRootPage() &&
+      Boolean(
+        getBetty5ModernBackofficeSettingValue(BETTY5_MODERN_BACKOFFICE_SETTING),
+      );
+    const root = document.documentElement;
+
+    if (enabled) {
+      ensureBetty5ModernBackofficeStyles();
+      // Take the colours of the Power Browser theme. They are only colours,
+      // so a theme change needs no re-measure.
+      root.dataset.bbxTheme = normalizePowerBrowserTheme(
+        getBetty5ModernBackofficeSettingValue("themeMode"),
+      );
+    }
+    if (root.classList.contains(BETTY5_MODERN_BACKOFFICE_CLASS) === enabled) {
+      return;
+    }
+
+    root.classList.toggle(BETTY5_MODERN_BACKOFFICE_CLASS, enabled);
+    // Record lists keep separate header and body tables in step by measuring
+    // them, and only re-measure when the window resizes.
+    pageWindow.dispatchEvent(new Event("resize"));
+  }
   function applyUiBuilderMaskSetting() {
     if (
       currentPowerBrowserContext?.siteType !== SiteType.BETTY5 ||
@@ -4864,6 +8362,24 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   /**
+   * Parses Playground headers, which must be a JSON object.
+   *
+   * @param {string} text
+   * @returns {Record<string, unknown>}
+   */
+  function parseActionPlaygroundHeaders(text) {
+    const headers = JSON.parse(text);
+    if (
+      !headers ||
+      Array.isArray(headers) ||
+      typeof headers !== "object"
+    ) {
+      throw new Error("Headers must be a JSON object.");
+    }
+    return headers;
+  }
+
+  /**
    * Accepts clipboard contents only when they are a JSON headers object with
    * a Bearer value containing a decodable JWT.
    *
@@ -4872,15 +8388,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
    */
   function getValidClipboardHeadersJson(clipboardText) {
     try {
-      const headers = JSON.parse(String(clipboardText || "").trim());
-      if (
-        !headers ||
-        Array.isArray(headers) ||
-        typeof headers !== "object"
-      ) {
-        return null;
-      }
-
+      const headers = parseActionPlaygroundHeaders(
+        String(clipboardText || "").trim(),
+      );
       const authorization = getAuthorizationHeader(headers);
       if (!/^Bearer\s+\S+$/i.test(authorization)) {
         return null;
@@ -4921,9 +8431,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return;
     }
 
-    if (force) {
-      delete textarea.dataset.powerBrowserClipboardCheckedV350;
-    }
     textarea.dataset.powerBrowserClipboardCheckedV350 = "true";
     const sequence = ++nextgenActionClipboardSequence;
     try {
@@ -5159,9 +8666,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     identifier,
     force = false,
   ) {
-    const actionId = location.pathname.match(
-      /\/app\/actions\/([^/?#]+)/i,
-    )?.[1];
+    const actionId = getCurrentActionId();
     if (!actionId) {
       throw new Error(
         "Unable to determine the current action identifier.",
@@ -5179,32 +8684,22 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
             "loading",
             "Loading action authorization settings…",
           );
-          const csrfToken =
-            getCsrfToken() || getNextgenLogCsrfToken();
+          const csrfToken = getNextgenCsrfToken();
           if (!csrfToken) {
             throw new Error(
               "Unable to retrieve the action settings because no CSRF token is available.",
             );
           }
 
-          const response = await fetch(
-            `${location.origin}/api/meta/graphql`,
+          const data = await requestNextgenMetaGraphql(
             {
-              headers: {
-                Accept: "*/*",
-                "application-identifier": identifier,
-                "content-type": "application/json",
-                "x-csrf-token": csrfToken,
-              },
-              referrer: location.href,
-              body: JSON.stringify({
-                operationName: "Action",
-                variables: {
-                  input: {
-                    id: actionId,
-                  },
+              operationName: "Action",
+              variables: {
+                input: {
+                  id: actionId,
                 },
-                query: `query Action($input: ActionInput!) {
+              },
+              query: `query Action($input: ActionInput!) {
                   action(input: $input) {
                     public
                     options {
@@ -5212,29 +8707,18 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
                     }
                   }
                 }`,
-              }),
-              method: "POST",
-              mode: "cors",
-              credentials: "include",
+            },
+            {
+              identifier,
+              csrfToken,
+              init: { referrer: location.href, mode: "cors" },
+              fetchWith: (resource, options) => fetch(resource, options),
+              statusMessage: (status) =>
+                `Action-settings request failed with status ${status}.`,
             },
           );
 
-          if (!response.ok) {
-            throw new Error(
-              `Action-settings request failed with status ${response.status}.`,
-            );
-          }
-
-          const payload = await response.json();
-          if (payload.errors?.length) {
-            throw new Error(
-              payload.errors
-                .map((error) => error.message)
-                .join("; "),
-            );
-          }
-
-          const action = payload.data?.action;
+          const action = data?.action;
           if (!action) {
             throw new Error(
               "Betty Blocks did not return the current action settings.",
@@ -5274,6 +8758,18 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   /**
+   * Finds the dialog's native "Go to playground" button.
+   *
+   * @param {Element} dialog
+   * @returns {HTMLButtonElement|undefined}
+   */
+  function findActionPlaygroundButton(dialog) {
+    return Array.from(dialog.querySelectorAll("button")).find(
+      (button) => button.textContent.trim() === "Go to playground",
+    );
+  }
+
+  /**
    * Creates the non-blocking alert shown inside the action dialog.
    *
    * @param {Element} dialog
@@ -5287,12 +8783,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return existing;
     }
 
-    const playgroundButton = Array.from(
-      dialog.querySelectorAll("button"),
-    ).find(
-      (button) => button.textContent.trim() === "Go to playground",
-    );
-    const footer = playgroundButton?.parentElement;
+    const footer = findActionPlaygroundButton(dialog)?.parentElement;
     if (!footer) {
       return null;
     }
@@ -5400,33 +8891,30 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       state: "checking",
       message: "Checking Authorization…",
     });
+    const applyResult = (state, required, message) => {
+      panel.dataset.authorizationRequiredV2 = String(required);
+      textarea.dataset.authorizationValidatedValue = headersValue;
+      setActionAuthorizationValidation(dialog, panel, {
+        state,
+        required,
+        message,
+      });
+      return state === "valid";
+    };
+    const publicActionMessage =
+      "This is a public action; Authorization is not required.";
 
     try {
-      const parsedHeaders = JSON.parse(
+      const parsedHeaders = parseActionPlaygroundHeaders(
         headersValue.trim() || "{}",
       );
-      if (
-        !parsedHeaders ||
-        Array.isArray(parsedHeaders) ||
-        typeof parsedHeaders !== "object"
-      ) {
-        throw new Error("Headers must be a JSON object.");
-      }
 
       if (isCurrentActionPublic()) {
         if (sequence !== nextgenActionValidationSequence) {
           return false;
         }
 
-        panel.dataset.authorizationRequiredV2 = "false";
-        textarea.dataset.authorizationValidatedValue = headersValue;
-        setActionAuthorizationValidation(dialog, panel, {
-          state: "valid",
-          required: false,
-          message:
-            "This is a public action; Authorization is not required.",
-        });
-        return true;
+        return applyResult("valid", false, publicActionMessage);
       }
 
       const runtimeContext =
@@ -5440,29 +8928,17 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       }
 
       if (actionSettings.public) {
-        panel.dataset.authorizationRequiredV2 = "false";
-        textarea.dataset.authorizationValidatedValue = headersValue;
-        setActionAuthorizationValidation(dialog, panel, {
-          state: "valid",
-          required: false,
-          message:
-            "This is a public action; Authorization is not required.",
-        });
-        return true;
+        return applyResult("valid", false, publicActionMessage);
       }
 
       const requiredAuthenticationProfile =
         actionSettings.authenticationProfile;
       if (!requiredAuthenticationProfile) {
-        panel.dataset.authorizationRequiredV2 = "false";
-        textarea.dataset.authorizationValidatedValue = headersValue;
-        setActionAuthorizationValidation(dialog, panel, {
-          state: "invalid",
-          required: false,
-          message:
-            "This private action has no authentication profile and cannot be run. Configure an authentication profile or make the action public.",
-        });
-        return false;
+        return applyResult(
+          "invalid",
+          false,
+          "This private action has no authentication profile and cannot be run. Configure an authentication profile or make the action public.",
+        );
       }
 
       const authorization = getAuthorizationHeader(parsedHeaders);
@@ -5501,14 +8977,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         return false;
       }
 
-      panel.dataset.authorizationRequiredV2 = "true";
-      textarea.dataset.authorizationValidatedValue = headersValue;
-      setActionAuthorizationValidation(dialog, panel, {
-        state: "valid",
-        required: true,
-        message: `Authorization verified for authentication profile ${requiredAuthenticationProfile}.`,
-      });
-      return true;
+      return applyResult(
+        "valid",
+        true,
+        `Authorization verified for authentication profile ${requiredAuthenticationProfile}.`,
+      );
     } catch (error) {
       if (sequence !== nextgenActionValidationSequence) {
         return false;
@@ -5561,9 +9034,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
    * @param {Record<string, unknown>} body
    * @returns {Promise<{status: number, payload: unknown}>}
    */
-  function sendActionPlaygroundRequest(url, headers, body) {
-    return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
+  async function sendActionPlaygroundRequest(url, headers, body) {
+    const response = await sendUserscriptRequest(
+      {
         method: "POST",
         url,
         headers: {
@@ -5575,47 +9048,41 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         data: JSON.stringify(body),
         anonymous: false,
         timeout: 30000,
-        onload: (response) => {
-          let payload = response.responseText;
-          try {
-            payload = JSON.parse(response.responseText);
-          } catch (_error) {
-            // Multipart or empty successful responses may not be JSON.
-          }
+      },
+      {
+        networkError: "Runtime network request failed.",
+        timeoutError: "Runtime request timed out.",
+      },
+    );
+    let payload = response.responseText;
+    try {
+      payload = JSON.parse(response.responseText);
+    } catch (_error) {
+      // Multipart or empty successful responses may not be JSON.
+    }
 
-          if (response.status < 200 || response.status >= 300) {
-            const message =
-              payload?.errors
-                ?.map((error) => error.message)
-                .filter(Boolean)
-                .join("; ") ||
-              `Runtime request failed with status ${response.status}.`;
-            reject(new Error(message));
-            return;
-          }
+    if (response.status < 200 || response.status >= 300) {
+      const message =
+        payload?.errors
+          ?.map((error) => error.message)
+          .filter(Boolean)
+          .join("; ") ||
+        `Runtime request failed with status ${response.status}.`;
+      throw new Error(message);
+    }
 
-          if (payload?.errors?.length) {
-            reject(
-              new Error(
-                payload.errors
-                  .map((error) => error.message)
-                  .join("; "),
-              ),
-            );
-            return;
-          }
+    if (payload?.errors?.length) {
+      throw new Error(
+        payload.errors
+          .map((error) => error.message)
+          .join("; "),
+      );
+    }
 
-          resolve({
-            status: response.status,
-            payload,
-          });
-        },
-        onerror: () =>
-          reject(new Error("Runtime network request failed.")),
-        ontimeout: () =>
-          reject(new Error("Runtime request timed out.")),
-      });
-    });
+    return {
+      status: response.status,
+      payload,
+    };
   }
 
   /**
@@ -5667,14 +9134,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       const variables = variablesText
         ? JSON.parse(variablesText)
         : undefined;
-      const parsedHeaders = JSON.parse(headersText);
-      if (
-        !parsedHeaders ||
-        Array.isArray(parsedHeaders) ||
-        typeof parsedHeaders !== "object"
-      ) {
-        throw new Error("Headers must be a JSON object.");
-      }
+      const parsedHeaders = parseActionPlaygroundHeaders(headersText);
 
       const headers = Object.fromEntries(
         Object.entries(parsedHeaders).map(([key, value]) => [
@@ -5745,11 +9205,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return;
     }
 
-    const playgroundButton = Array.from(
-      dialog.querySelectorAll("button"),
-    ).find(
-      (button) => button.textContent.trim() === "Go to playground",
-    );
+    const playgroundButton = findActionPlaygroundButton(dialog);
     if (!playgroundButton) {
       return;
     }
@@ -5808,50 +9264,37 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     const identifier =
       currentPowerBrowserContext?.identifier ||
       location.hostname.split(".")[0];
-    const csrfToken = getCsrfToken() || getNextgenLogCsrfToken();
+    const csrfToken = getNextgenCsrfToken();
     if (!actionId || !identifier || !csrfToken) {
       throw new Error(
         "The action, application identifier, or CSRF token is unavailable.",
       );
     }
 
-    const response = await fetch(
-      `${location.origin}/api/meta/graphql?applicationId=${encodeURIComponent(identifier)}`,
+    const data = await requestNextgenMetaGraphql(
       {
-        headers: {
-          Accept: "*/*",
-          "application-identifier": identifier,
-          "content-type": "application/json",
-          "x-csrf-token": csrfToken,
+        operationName: "groupedLogs",
+        variables: {
+          page,
+          perPage: 50,
+          filter: { actionId },
         },
-        referrer: `${location.origin}/app/logs?actionid=${encodeURIComponent(actionId)}`,
-        body: JSON.stringify({
-          operationName: "groupedLogs",
-          variables: {
-            page,
-            perPage: 50,
-            filter: { actionId },
-          },
-          query: ACTION_LOGS_QUERY,
-        }),
-        method: "POST",
-        mode: "cors",
-        credentials: "include",
+        query: ACTION_LOGS_QUERY,
+      },
+      {
+        identifier,
+        csrfToken,
+        url: `${location.origin}/api/meta/graphql?applicationId=${encodeURIComponent(identifier)}`,
+        init: {
+          referrer: `${location.origin}/app/logs?actionid=${encodeURIComponent(actionId)}`,
+          mode: "cors",
+        },
+        fetchWith: (resource, options) => fetch(resource, options),
+        statusMessage: (status) =>
+          `Logs request failed with status ${status}.`,
       },
     );
-    if (!response.ok) {
-      throw new Error(
-        `Logs request failed with status ${response.status}.`,
-      );
-    }
-
-    const payload = await response.json();
-    if (payload.errors?.length) {
-      throw new Error(
-        payload.errors.map((error) => error.message).join("; "),
-      );
-    }
-    return payload.data?.groupedLogs || { results: [] };
+    return data?.groupedLogs || { results: [] };
   }
 
   function formatActionLogValue(value) {
@@ -5905,6 +9348,46 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
   }
 
+  /**
+   * Creates one log list entry: an item holding a row with chevron, level
+   * badge, message, service and time.
+   *
+   * @param {{itemClassName: string, rowTagName: string, level: string, chevron: string, badge: string, message: string, service: string, timestamp: unknown}} entry
+   * @returns {{item: HTMLDivElement, row: HTMLElement, chevron: HTMLSpanElement}}
+   */
+  function createActionLogEntry({
+    itemClassName,
+    rowTagName,
+    level,
+    chevron,
+    badge,
+    message,
+    service,
+    timestamp,
+  }) {
+    const item = document.createElement("div");
+    item.className = itemClassName;
+    const row = document.createElement(rowTagName);
+    row.className = "power-browser-action-log-row-v350";
+    row.dataset.level = level;
+    const [chevronElement, ...labels] = [
+      ["power-browser-action-log-chevron-v350", chevron],
+      ["power-browser-action-log-level-v350", badge],
+      ["power-browser-action-log-message-v350", message],
+      ["power-browser-action-log-service-v350", service],
+    ].map(([className, text]) => {
+      const span = document.createElement("span");
+      span.className = className;
+      span.textContent = text;
+      return span;
+    });
+    const time = document.createElement("time");
+    time.textContent = formatActionLogTimestamp(timestamp);
+    row.append(chevronElement, ...labels, time);
+    item.appendChild(row);
+    return { item, row, chevron: chevronElement };
+  }
+
   function renderActionPlaygroundRequestLogs(panel, container) {
     container.replaceChildren();
     const requestLogs = Array.isArray(
@@ -5913,31 +9396,20 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       ? panel.powerBrowserRequestLogsV350
       : [];
     requestLogs.forEach((log) => {
-      const item = document.createElement("div");
-      item.className =
-        "power-browser-action-log-item-v350 power-browser-action-local-log-v350";
-      const row = document.createElement("div");
-      row.className = "power-browser-action-log-row-v350";
-      row.dataset.level =
-        log.status >= 200 && log.status < 300 ? "info" : "error";
+      const { item, row, chevron } = createActionLogEntry({
+        itemClassName:
+          "power-browser-action-log-item-v350 power-browser-action-local-log-v350",
+        rowTagName: "div",
+        level: log.status >= 200 && log.status < 300 ? "info" : "error",
+        chevron: "›",
+        badge: "request",
+        message: `Playground response (${log.status})`,
+        service: "Local",
+        timestamp: log.createdAt,
+      });
       row.setAttribute("role", "button");
       row.setAttribute("tabindex", "0");
       row.setAttribute("aria-expanded", "false");
-      const chevron = document.createElement("span");
-      chevron.className =
-        "power-browser-action-log-chevron-v350";
-      chevron.textContent = "›";
-      const badge = document.createElement("span");
-      badge.className = "power-browser-action-log-level-v350";
-      badge.textContent = "request";
-      const message = document.createElement("span");
-      message.className = "power-browser-action-log-message-v350";
-      message.textContent = `Playground response (${log.status})`;
-      const service = document.createElement("span");
-      service.className = "power-browser-action-log-service-v350";
-      service.textContent = "Local";
-      const timestamp = document.createElement("time");
-      timestamp.textContent = formatActionLogTimestamp(log.createdAt);
       const details = document.createElement("div");
       details.className =
         "power-browser-action-log-details-v350 power-browser-action-response-v350";
@@ -5960,8 +9432,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         event.preventDefault();
         toggle();
       });
-      row.append(chevron, badge, message, service, timestamp);
-      item.append(row, details);
+      item.append(details);
       container.appendChild(item);
     });
     container.hidden = requestLogs.length === 0;
@@ -6029,41 +9500,26 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       list.append(empty);
     }
     results.forEach((log) => {
-      const item = document.createElement("div");
-      item.className = "power-browser-action-log-item-v350";
-      const row = document.createElement("a");
       const level = String(log.level || "unknown").toLowerCase();
-      row.className = "power-browser-action-log-row-v350";
-      row.dataset.level = level;
+      const { item, row } = createActionLogEntry({
+        itemClassName: "power-browser-action-log-item-v350",
+        rowTagName: "a",
+        level,
+        chevron: "↗",
+        badge: level,
+        message:
+          log.message?.summary ||
+          log.action?.name ||
+          log.service ||
+          "No summary",
+        service: String(log.service || ""),
+        timestamp: log.maxTimestamp || log.minTimestamp,
+      });
       row.href = `/app/logs?actionid=${encodeURIComponent(log.action?.id || getCurrentActionId() || "")}`;
       row.setAttribute(
         "aria-label",
         `Open native logs for ${log.action?.name || "this action"}`,
       );
-
-      const chevron = document.createElement("span");
-      chevron.className =
-        "power-browser-action-log-chevron-v350";
-      chevron.textContent = "↗";
-      const badge = document.createElement("span");
-      badge.className = "power-browser-action-log-level-v350";
-      badge.textContent = level;
-      const message = document.createElement("span");
-      message.className = "power-browser-action-log-message-v350";
-      message.textContent =
-        log.message?.summary ||
-        log.action?.name ||
-        log.service ||
-        "No summary";
-      const service = document.createElement("span");
-      service.className = "power-browser-action-log-service-v350";
-      service.textContent = String(log.service || "");
-      const timestamp = document.createElement("time");
-      timestamp.textContent = formatActionLogTimestamp(
-        log.maxTimestamp || log.minTimestamp,
-      );
-      row.append(chevron, badge, message, service, timestamp);
-      item.appendChild(row);
       list.append(item);
     });
     panel.append(toolbar, list);
@@ -6139,39 +9595,28 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     logsPanel.setAttribute("aria-labelledby", logsTab.id);
     logsPanel.hidden = true;
 
-    const selectPlayground = () => {
-      playgroundTab.setAttribute("aria-selected", "true");
-      playgroundTab.dataset.state = "active";
-      playgroundTab.tabIndex = 0;
-      playgroundPanel.hidden = false;
-      playgroundPanel.dataset.state = "active";
-      logsTab.setAttribute("aria-selected", "false");
-      logsTab.dataset.state = "inactive";
-      logsTab.tabIndex = -1;
-      logsPanel.hidden = true;
-      logsPanel.dataset.state = "inactive";
-      updateActionPlaygroundTabIndicator(playgroundTab);
-    };
-    const selectLogs = () => {
-      playgroundTab.setAttribute("aria-selected", "false");
-      playgroundTab.dataset.state = "inactive";
-      playgroundTab.tabIndex = -1;
-      playgroundPanel.hidden = true;
-      playgroundPanel.dataset.state = "inactive";
-      logsTab.setAttribute("aria-selected", "true");
-      logsTab.dataset.state = "active";
-      logsTab.tabIndex = 0;
-      logsPanel.hidden = false;
-      logsPanel.dataset.state = "active";
-      updateActionPlaygroundTabIndicator(logsTab);
-      if (!logsPanel.dataset.logsState) {
+    const selectTab = (logsActive) => {
+      [
+        [playgroundTab, playgroundPanel, !logsActive],
+        [logsTab, logsPanel, logsActive],
+      ].forEach(([tab, tabPanel, active]) => {
+        tab.setAttribute("aria-selected", String(active));
+        tab.dataset.state = active ? "active" : "inactive";
+        tab.tabIndex = active ? 0 : -1;
+        tabPanel.hidden = !active;
+        tabPanel.dataset.state = active ? "active" : "inactive";
+      });
+      updateActionPlaygroundTabIndicator(
+        logsActive ? logsTab : playgroundTab,
+      );
+      if (logsActive && !logsPanel.dataset.logsState) {
         void loadActionPlaygroundLogs(logsPanel);
       }
     };
     logsTab.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      selectLogs();
+      selectTab(true);
     });
     playgroundTab.addEventListener(
       "click",
@@ -6179,7 +9624,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         if (logsTab.dataset.state !== "active") return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        selectPlayground();
+        selectTab(false);
       },
       true,
     );
@@ -6224,29 +9669,17 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
     document
       .querySelectorAll(
-        "[data-power-browser-action-logs-tab-v350], [data-power-browser-action-logs-panel-v350]",
+        [
+          "[data-power-browser-action-logs-tab-v350]",
+          "[data-power-browser-action-logs-panel-v350]",
+          "[data-power-browser-action-alert-v2]",
+          "[data-power-browser-action-run-request-v2]",
+          "[data-power-browser-action-headers-v2]",
+        ].join(", "),
       )
       .forEach((element) => {
         if (!activeDialog?.contains(element)) {
           element.remove();
-        }
-      });
-    document
-      .querySelectorAll(
-        "[data-power-browser-action-alert-v2]",
-      )
-      .forEach((alert) => {
-        if (!activeDialog?.contains(alert)) {
-          alert.remove();
-        }
-      });
-    document
-      .querySelectorAll(
-        "[data-power-browser-action-run-request-v2]",
-      )
-      .forEach((button) => {
-        if (!activeDialog?.contains(button)) {
-          button.remove();
         }
       });
     document
@@ -6258,13 +9691,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           dialog.classList.remove(
             "power-browser-action-playground-dialog-v2",
           );
-        }
-      });
-    document
-      .querySelectorAll("[data-power-browser-action-headers-v2]")
-      .forEach((field) => {
-        if (!activeDialog?.contains(field)) {
-          field.remove();
         }
       });
     document
@@ -6607,20 +10033,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
   }
 
-  /**
-   * Returns whether the current page is the Next-gen grouped-logs screen.
-   *
-   * @returns {boolean}
-   */
   const NEXTGEN_ACTION_TYPE_ICON_CLASS = "power-browser-action-type-icon";
   const NEXTGEN_ACTION_TYPE_ICON_STYLE_ID =
     "power-browser-action-type-icon-styles";
   const nextgenActionTypeIconTemplates = new Map();
   const nextgenPendingActionTypeIconNodes = new Set();
-
-  function getNextgenActionTypeIconRouteId() {
-    return location.pathname.match(/\/app\/actions\/([^/?#]+)/i)?.[1] || null;
-  }
 
   function getFunctionTypeIconElement(type) {
     const iconMarkupByType = {
@@ -6649,11 +10066,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   function ensureNextgenActionTypeIconStyles() {
-    if (document.getElementById(NEXTGEN_ACTION_TYPE_ICON_STYLE_ID)) return;
-    const style = document.createElement("style");
-    style.id = NEXTGEN_ACTION_TYPE_ICON_STYLE_ID;
-    style.textContent = `[data-testid="function-type-icon"].hidden{display:block!important}[data-testid="function-type-icon"] svg{fill:#374151!important}svg.${NEXTGEN_ACTION_TYPE_ICON_CLASS}{display:inline-block;flex:0 0 auto;width:1rem;height:1rem;margin-left:.25rem;fill:#374151!important}.react-flow__node-yieldsAll svg.${NEXTGEN_ACTION_TYPE_ICON_CLASS}{margin-right:.375rem}`;
-    document.head.appendChild(style);
+    ensurePowerBrowserStyle(
+      NEXTGEN_ACTION_TYPE_ICON_STYLE_ID,
+      `[data-testid="function-type-icon"].hidden{display:block!important}[data-testid="function-type-icon"] svg{fill:#374151!important}svg.${NEXTGEN_ACTION_TYPE_ICON_CLASS}{display:inline-block;flex:0 0 auto;width:1rem;height:1rem;margin-left:.25rem;fill:#374151!important}.react-flow__node-yieldsAll svg.${NEXTGEN_ACTION_TYPE_ICON_CLASS}{margin-right:.375rem}`,
+    );
   }
 
   function clearNextgenActionTypeIcons() {
@@ -6717,27 +10133,23 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
 
   async function fetchNextgenActionTypeIcons(actionId) {
     const identifier = currentPowerBrowserContext?.identifier;
-    const csrfToken = getCsrfToken() || getNextgenLogCsrfToken();
+    const csrfToken = getNextgenCsrfToken();
     if (!identifier || !csrfToken) return new Map();
-    const response = await fetch(`${location.origin}/api/meta/graphql`, {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        Accept: "*/*",
-        "Content-Type": "application/json",
-        "application-identifier": identifier,
-        "x-csrf-token": csrfToken,
-      },
-      body: JSON.stringify({
+    const data = await requestNextgenMetaGraphql(
+      {
         operationName: "PowerBrowserActionFunctionTypes",
         variables: { input: { id: actionId } },
         query: `query PowerBrowserActionFunctionTypes($input: ActionInput!) { action(input: $input) { actionSteps { id nativeFunction { name } applicationFunction { name } blockStoreFunction { name } } } }`,
-      }),
-    });
-    if (!response.ok) throw new Error(`Action request failed (${response.status}).`);
-    const payload = await response.json();
-    if (payload.errors?.length) throw new Error(payload.errors[0].message);
-    return (payload.data?.action?.actionSteps || []).reduce((types, step) => {
+      },
+      {
+        identifier,
+        csrfToken,
+        fetchWith: (resource, options) => fetch(resource, options),
+        statusMessage: (status) => `Action request failed (${status}).`,
+        errorMessage: (errors) => errors[0].message,
+      },
+    );
+    return (data?.action?.actionSteps || []).reduce((types, step) => {
       const type = step.applicationFunction
         ? "application"
         : step.blockStoreFunction
@@ -6800,7 +10212,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   async function applyNextgenActionTypeIconsSetting() {
-    const actionId = getNextgenActionTypeIconRouteId();
+    const actionId = getCurrentActionId();
     if (!getSettingValue("nextgenActionTypeIcons") || !actionId) {
       cleanupNextgenActionTypeIcons();
       return;
@@ -6837,17 +10249,16 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     "power-browser-always-show-action-name-styles";
 
   function ensureNextgenAlwaysShowActionNameStyles() {
-    if (document.getElementById(NEXTGEN_ALWAYS_SHOW_ACTION_NAME_STYLE_ID)) return;
-    const style = document.createElement("style");
-    style.id = NEXTGEN_ALWAYS_SHOW_ACTION_NAME_STYLE_ID;
-    style.textContent = `
+    ensurePowerBrowserStyle(
+      NEXTGEN_ALWAYS_SHOW_ACTION_NAME_STYLE_ID,
+      `
       html.${NEXTGEN_ALWAYS_SHOW_ACTION_NAME_CLASS} #actionCanvas :is(.react-flow__node-step, .react-flow__node-yieldsAll) p[class~="group-hover:max-h-4"] {
         max-height: 1rem !important;
         opacity: 1 !important;
         visibility: visible !important;
       }
-    `;
-    document.head.appendChild(style);
+    `,
+    );
   }
 
   function cleanupNextgenAlwaysShowActionName() {
@@ -7183,8 +10594,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     "power-browser-action-step-quick-actions-style";
   const NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS =
     "power-browser-action-step-edge-paste";
-  const NEXTGEN_ACTION_STEP_EDGE_PASTE_STYLE_ID =
-    "power-browser-action-step-edge-paste-style";
   const NEXTGEN_ACTION_STEP_EDGE_PASTE_ACTIVE_CLASS =
     "power-browser-action-step-edge-paste-shortcut-active";
   const NEXTGEN_ACTION_STEP_CLIPBOARD_KEY =
@@ -7230,7 +10639,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     (_key, _oldValue, newValue) => {
       nextgenActionStepClipboard = newValue || null;
       nextgenPasteFunctionMatchCache.clear();
-      refreshNextgenPasteButtons();
+      void installNextgenActionStepEdgePasteButtons();
     },
   );
   const NEXTGEN_ACTION_CANVAS_QUERY = `query Action($input: ActionInput!) {
@@ -7264,35 +10673,40 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     return crypto.randomUUID().replaceAll("-", "");
   }
 
-  async function requestNextgenActionStepGraphql(
-    operationName,
-    query,
-    variables,
-  ) {
-    const identifier = currentPowerBrowserContext?.identifier;
-    const csrfToken = getCsrfToken() || getNextgenLogCsrfToken();
-    if (!identifier || !csrfToken) {
-      throw new Error("The application identifier or CSRF token is unavailable.");
-    }
-    const response = await pageWindow.fetch(`${location.origin}/api/meta/graphql`, {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        Accept: "*/*",
-        "Content-Type": "application/json",
-        "application-identifier": identifier,
-        "x-csrf-token": csrfToken,
+  async function fetchNextgenActionCanvas(actionId) {
+    const data = await requestNextgenActionStepGraphql(
+      "Action",
+      NEXTGEN_ACTION_CANVAS_QUERY,
+      { input: { id: actionId } },
+    );
+    return data.action || null;
+  }
+
+  function deleteNextgenActionStepById(stepId) {
+    return requestNextgenActionStepGraphql(
+      "DeleteActionStep",
+      `mutation DeleteActionStep($deleteActionStepInput: DeleteActionStepInput, $moveActionStepsInput: [MoveActionStepsInput]) {
+          deleteActionStep(input: $deleteActionStepInput)
+          moveActionSteps(input: $moveActionStepsInput)
+        }`,
+      {
+        deleteActionStepInput: { id: stepId },
+        moveActionStepsInput: [],
       },
-      body: JSON.stringify({ operationName, query, variables }),
-    });
-    if (!response.ok) {
-      throw new Error(`Betty Blocks returned status ${response.status}.`);
-    }
-    const payload = await response.json();
-    if (payload.errors?.length) {
-      throw new Error(payload.errors.map((error) => error.message).join("; "));
-    }
-    return payload.data;
+    );
+  }
+
+  async function listNextgenActionFunctions(operationName) {
+    const data = await requestNextgenActionStepGraphql(
+      operationName,
+      `query ${operationName}($filter: ListActionFunctionFilter) {
+        listActionFunctions(filter: $filter) {
+          results { id name type version }
+        }
+      }`,
+      {},
+    );
+    return data.listActionFunctions?.results || [];
   }
 
   function getNextgenActionRuntimeBridge() {
@@ -7470,12 +10884,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       clients,
       actionId,
     );
-    const data = await requestNextgenActionStepGraphql(
-      "Action",
-      NEXTGEN_ACTION_CANVAS_QUERY,
-      { input: { id: actionId } },
-    );
-    const action = data.action || null;
+    const action = await fetchNextgenActionCanvas(actionId);
     if (action?.id !== actionId || !Array.isArray(action.actionSteps)) {
       throw new Error("The full Action query returned an invalid canvas payload.");
     }
@@ -7621,6 +11030,69 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     return null;
   }
 
+  const NEXTGEN_ACTION_FUNCTION_ID_KEYS = {
+    NATIVE: "nativeFunctionId",
+    APPLICATION: "applicationFunctionId",
+    BLOCKSTORE: "blockStoreFunctionId",
+  };
+
+  function toNextgenActionStepPathInput(path, options, id = path.id) {
+    return {
+      id,
+      index: path.index,
+      isElse: Boolean(path.isElse),
+      label: path.label,
+      options,
+    };
+  }
+
+  function clearNextgenCreateOnlyFunctionOptions(
+    functionOptions,
+    options,
+    localVariableIds,
+  ) {
+    (options || [])
+      .filter(
+        (option) =>
+          option?.meta?.output ||
+          hasNextgenActionStepValueId(
+            functionOptions[option.name],
+            localVariableIds,
+          ),
+      )
+      .forEach((option) => {
+        functionOptions[option.name] = null;
+      });
+    return functionOptions;
+  }
+
+  async function createNextgenLocalActionVariable(
+    operationName,
+    actionId,
+    actionStepId,
+    variable,
+    options,
+  ) {
+    const data = await requestNextgenActionStepGraphql(
+      operationName,
+      `mutation ${operationName}($input: CreateActionVariableInput) {
+          createActionVariable(input: $input) { id }
+        }`,
+      {
+        input: {
+          name: variable.name,
+          kind: variable.kind,
+          scope: "LOCAL",
+          actionId,
+          hideFromLogs: Boolean(variable.hideFromLogs),
+          actionStepId,
+          options,
+        },
+      },
+    );
+    return data.createActionVariable?.id;
+  }
+
   async function getNextgenSourceActionStepVariables(source) {
     const savedVariables = (source.actionStepVariables?.results || []).filter(
       (variable) => variable.actionStepId === source.actionStep.id,
@@ -7691,10 +11163,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         id,
         kind: variable.kind,
         scope: variable.scope,
-        options:
-          typeof variable.options === "string"
-            ? variable.options
-            : JSON.stringify(variable.options || {}),
+        options: serializeNextgenActionStepValue(variable.options),
         };
       });
 
@@ -7926,17 +11395,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     if (!applicationIdentifier) return null;
     const cacheKey = `${applicationIdentifier}:${getNextgenActionStepClipboardSignature(clipboard)}`;
     if (!nextgenPasteFunctionMatchCache.has(cacheKey)) {
-      const lookup = requestNextgenActionStepGraphql(
-        "ListActionFunctions",
-        `query ListActionFunctions($filter: ListActionFunctionFilter) {
-          listActionFunctions(filter: $filter) {
-            results { id name type version }
-          }
-        }`,
-        {},
-      )
-        .then((data) => {
-          const available = data.listActionFunctions?.results || [];
+      const lookup = listNextgenActionFunctions("ListActionFunctions")
+        .then((available) => {
           const matches = new Map();
           for (const requested of getNextgenClipboardActionFunctions(clipboard)) {
             const match = available.find(
@@ -8015,10 +11475,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
   }
 
-  function refreshNextgenPasteButtons() {
-    void installNextgenActionStepEdgePasteButtons();
-  }
-
   async function copyNextgenActionStep(button, context) {
     button.disabled = true;
     button.classList.add("is-loading");
@@ -8054,7 +11510,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         nextgenActionStepClipboard,
       );
       nextgenPasteFunctionMatchCache.clear();
-      refreshNextgenPasteButtons();
+      void installNextgenActionStepEdgePasteButtons();
       console.info("[Power Browser] Action step copied.", {
         actionId: context.actionId,
         stepId: context.stepId,
@@ -8063,12 +11519,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         functionVersion: descriptor.value.version,
       });
     } catch (error) {
-      console.error("[Power Browser] Unable to copy action step.", {
-        ...context,
-        error,
-      });
-      window.alert(
-        `Unable to copy this action step: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to copy action step.",
+        { ...context, error },
+        "Unable to copy this action step",
       );
     } finally {
       button.disabled = false;
@@ -8124,12 +11578,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     if (cachedAction?.revision === revision) return cachedAction.action;
     const existingFetch = nextgenScopeActionFetches.get(actionId);
     if (existingFetch) return existingFetch;
-    const actionFetch = requestNextgenActionStepGraphql(
-      "Action",
-      NEXTGEN_ACTION_CANVAS_QUERY,
-      { input: { id: actionId } },
-    ).then((data) => {
-      const action = data.action || null;
+    const actionFetch = fetchNextgenActionCanvas(actionId).then((action) => {
       if (revision === nextgenActionScopeRevision) {
         nextgenScopeActionCache.set(actionId, { revision, action });
       }
@@ -8362,7 +11811,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       };
       GM_setValue(NEXTGEN_ACTION_STEP_CLIPBOARD_KEY, nextgenActionStepClipboard);
       nextgenPasteFunctionMatchCache.clear();
-      refreshNextgenPasteButtons();
+      void installNextgenActionStepEdgePasteButtons();
       announcePowerBrowser(
         `${nextgenActionStepClipboard.rootLabel} scope copied (${snapshots.length} steps).`,
       );
@@ -8371,12 +11820,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         stepCount: snapshots.length,
       });
     } catch (error) {
-      console.error("[Power Browser] Unable to copy action scope.", {
-        ...context,
-        error,
-      });
-      window.alert(
-        `Unable to copy this action scope: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to copy action scope.",
+        { ...context, error },
+        "Unable to copy this action scope",
       );
     } finally {
       button.disabled = false;
@@ -8509,11 +11956,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     button.disabled = true;
     button.classList.add("is-loading");
     const bridge = getNextgenActionRuntimeBridge();
-    if (!bridge) {
-      button.disabled = false;
-      button.classList.remove("is-loading");
-      throw new Error("The action-canvas runtime bridge was not found.");
-    }
     const historyState = getSettingValue("nextgenActionStepHistory")
       ? getNextgenActionHistoryState(context.actionId)
       : null;
@@ -8593,17 +12035,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       }
       if (rollbackStepId) {
         try {
-          await requestNextgenActionStepGraphql(
-            "DeleteActionStep",
-            `mutation DeleteActionStep($deleteActionStepInput: DeleteActionStepInput, $moveActionStepsInput: [MoveActionStepsInput]) {
-              deleteActionStep(input: $deleteActionStepInput)
-              moveActionSteps(input: $moveActionStepsInput)
-            }`,
-            {
-              deleteActionStepInput: { id: rollbackStepId },
-              moveActionStepsInput: [],
-            },
-          );
+          await deleteNextgenActionStepById(rollbackStepId);
           console.info("[Power Browser] Partial action scope rolled back.", {
             actionId: context.actionId,
             rootStepId: rollbackStepId,
@@ -8644,12 +12076,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         "PowerBrowserDuplicateActionScope",
       );
     } catch (error) {
-      console.error("[Power Browser] Unable to duplicate action scope.", {
-        ...context,
-        error,
-      });
-      window.alert(
-        `Unable to duplicate this action scope: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to duplicate action scope.",
+        { ...context, error },
+        "Unable to duplicate this action scope",
       );
       button.disabled = false;
       button.classList.remove("is-loading");
@@ -8667,17 +12097,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     button.disabled = true;
     button.classList.add("is-loading");
     try {
-      await requestNextgenActionStepGraphql(
-        "DeleteActionStep",
-        `mutation DeleteActionStep($deleteActionStepInput: DeleteActionStepInput, $moveActionStepsInput: [MoveActionStepsInput]) {
-          deleteActionStep(input: $deleteActionStepInput)
-          moveActionSteps(input: $moveActionStepsInput)
-        }`,
-        {
-          deleteActionStepInput: { id: context.stepId },
-          moveActionStepsInput: [],
-        },
-      );
+      await deleteNextgenActionStepById(context.stepId);
       console.info("[Power Browser] Delete action scope mutation completed.", {
         ...context,
         stepCount: scopeInfo.stepCount,
@@ -8690,12 +12110,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       );
       announcePowerBrowser(`Action scope deleted (${scopeInfo.stepCount} steps).`);
     } catch (error) {
-      console.error("[Power Browser] Unable to delete action scope.", {
-        ...context,
-        error,
-      });
-      window.alert(
-        `Unable to delete this action scope: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to delete action scope.",
+        { ...context, error },
+        "Unable to delete this action scope",
       );
       button.disabled = false;
       button.classList.remove("is-loading");
@@ -8778,7 +12196,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         button,
         placementContext,
         source,
-        placement.stepId,
         placement,
       );
       if (!pastedStepId) return;
@@ -8792,12 +12209,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         functionVersion: match.version,
       });
     } catch (error) {
-      console.error("[Power Browser] Unable to paste action step.", {
-        ...context,
-        error,
-      });
-      window.alert(
-        `Unable to paste this action step: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to paste action step.",
+        { ...context, error },
+        "Unable to paste this action step",
       );
     } finally {
       button.classList.remove("is-loading");
@@ -8809,7 +12224,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     button,
     requestedContext = null,
     sourceOverride = null,
-    placementStepId = null,
     placementPosition = "after",
     returnDetails = false,
   ) {
@@ -8841,56 +12255,32 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         newStepId,
         replacements,
       );
-      const pathTemplates = (source.actionStep.actionStepPaths || []).map((path) => ({
-        id: createPowerBrowserUuid(),
-        index: path.index,
-        isElse: Boolean(path.isElse),
-        label: path.label,
-        options: path.options,
-      }));
+      const pathTemplates = (source.actionStep.actionStepPaths || []).map((path) =>
+        toNextgenActionStepPathInput(path, path.options, createPowerBrowserUuid()),
+      );
       const placement = getNextgenDuplicatePlacement(
         source.action.actionSteps || [],
-        placementStepId || context.stepId,
+        context.stepId,
         newStepId,
         placementPosition,
         source.action.actionStepPaths || [],
       );
-      const actionFunction = getNextgenActionStepFunctionDescriptor(
+      const descriptor = getNextgenActionStepFunctionDescriptor(
         source.actionStep,
-      )?.value;
+      );
+      const actionFunction = descriptor?.value;
       if (!actionFunction) {
         throw new Error("The source action function was not returned.");
       }
-      const createFunctionOptions = structuredClone(
-        source.actionStep.functionOptions,
+      const createFunctionOptions = clearNextgenCreateOnlyFunctionOptions(
+        structuredClone(source.actionStep.functionOptions),
+        actionFunction.options,
+        new Set(variableCopies.localVariables.map((variable) => variable.id)),
       );
-      const localVariableIds = new Set(
-        variableCopies.localVariables.map((variable) => variable.id),
-      );
-      (actionFunction?.options || [])
-        .filter(
-          (option) =>
-            option?.meta?.output ||
-            hasNextgenActionStepValueId(
-              createFunctionOptions[option.name],
-              localVariableIds,
-            ),
-        )
-        .forEach((option) => {
-          createFunctionOptions[option.name] = null;
-        });
       const createPaths = pathTemplates.map((path) => ({
         ...path,
-        options:
-          typeof path.options === "string"
-            ? path.options
-            : JSON.stringify(path.options || {}),
+        options: serializeNextgenActionStepValue(path.options),
       }));
-      const functionIdKey = source.actionStep.nativeFunction
-        ? "nativeFunctionId"
-        : source.actionStep.applicationFunction
-          ? "applicationFunctionId"
-          : "blockStoreFunctionId";
 
       await requestNextgenActionStepGraphql(
         "PowerBrowserCreateDuplicateActionStep",
@@ -8907,33 +12297,19 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
             index: placement.duplicate.index,
             id: newStepId,
             functionOptions: JSON.stringify(createFunctionOptions),
-            [functionIdKey]: actionFunction.id,
+            [NEXTGEN_ACTION_FUNCTION_ID_KEYS[descriptor.type]]: actionFunction.id,
           },
           moveInput: placement.moveActionStepInput,
         },
       );
       for (const variable of variableCopies.localVariables) {
-        const data = await requestNextgenActionStepGraphql(
+        const newVariableId = await createNextgenLocalActionVariable(
           "PowerBrowserCreateDuplicateLocalVariable",
-          `mutation PowerBrowserCreateDuplicateLocalVariable($input: CreateActionVariableInput) {
-            createActionVariable(input: $input) { id }
-          }`,
-          {
-            input: {
-              name: variable.name,
-              kind: variable.kind,
-              scope: "LOCAL",
-              actionId: context.actionId,
-              hideFromLogs: Boolean(variable.hideFromLogs),
-              actionStepId: newStepId,
-              options:
-                typeof variable.options === "string"
-                  ? variable.options
-                  : JSON.stringify(variable.options || {}),
-            },
-          },
+          context.actionId,
+          newStepId,
+          variable,
+          serializeNextgenActionStepValue(variable.options),
         );
-        const newVariableId = data.createActionVariable?.id;
         if (!newVariableId) {
           throw new Error(`Local variable ${variable.name} was not created.`);
         }
@@ -8943,19 +12319,12 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         source.actionStep.functionOptions,
         replacements,
       );
-      const paths = pathTemplates.map((path) => {
-        const options = replaceNextgenActionStepValueIds(
-          path.options,
-          replacements,
-        );
-        return {
-          ...path,
-          options:
-            typeof options === "string"
-              ? options
-              : JSON.stringify(options || {}),
-        };
-      });
+      const paths = pathTemplates.map((path) => ({
+        ...path,
+        options: serializeNextgenActionStepValue(
+          replaceNextgenActionStepValueIds(path.options, replacements),
+        ),
+      }));
       await requestNextgenActionStepGraphql(
         "PowerBrowserConfigureDuplicateActionStep",
         `mutation PowerBrowserConfigureDuplicateActionStep($updateInput: UpdateActionStepInput!, $toggleSyncInput: ToggleSyncActionStepWithPageComponentInput) {
@@ -8999,7 +12368,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         }`,
       );
       window.alert(
-        `Unable to duplicate this action step: ${error instanceof Error ? error.message : String(error)}`,
+        `Unable to duplicate this action step: ${getPowerBrowserErrorMessage(error)}`,
       );
       return null;
     } finally {
@@ -9008,11 +12377,85 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
   }
 
+  /**
+   * Builds a Betty Blocks style confirmation dialog for an action step.
+   *
+   * Every class name starts with `classPrefix` and the dialog's data-test
+   * value is its class name; the heading and description ids start with
+   * `idPrefix`. `content` is placed between the description and the buttons.
+   */
+  function createNextgenActionStepConfirmDialog({
+    classPrefix,
+    idPrefix,
+    title,
+    description,
+    content = [],
+    confirmLabel,
+    confirmTestId,
+    onClose,
+    onConfirm,
+  }) {
+    const button = (name, props) =>
+      el("button", { type: "button", className: `${classPrefix}-${name}`, ...props });
+    const cancel = button("cancel", { textContent: "Cancel", onClick: onClose });
+    const confirm = button("confirm", {
+      dataset: { test: confirmTestId },
+      textContent: confirmLabel,
+      onClick: () => void onConfirm(),
+    });
+    const close = button("close", {
+      "aria-label": "Close dialog",
+      innerHTML:
+        '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M2.006 3.244a.875.875 0 0 1 1.238-1.238L7 5.763l3.756-3.757a.875.875 0 0 1 1.238 1.238L8.237 7l3.757 3.756a.875.875 0 0 1-1.238 1.238L7 8.237l-3.756 3.757a.875.875 0 0 1-1.238-1.238L5.763 7 2.006 3.244Z"></path></svg>',
+      onClick: onClose,
+    });
+    const dialog = el(
+      "section",
+      {
+        className: `${classPrefix}-dialog`,
+        dataset: { test: `${classPrefix}-dialog` },
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-hidden": "true",
+        "aria-labelledby": `${idPrefix}-title`,
+        "aria-describedby": `${idPrefix}-description`,
+        onKeydown: (event) => {
+          if (event.key !== "Enter" || event.repeat || event.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          void onConfirm();
+        },
+      },
+      [
+        el("h2", { id: `${idPrefix}-title`, textContent: title }),
+        el("p", { id: `${idPrefix}-description`, textContent: description }),
+        content,
+        el("div", { className: `${classPrefix}-actions` }, [cancel, confirm]),
+        close,
+      ],
+    );
+    const overlay = el("div", { className: `${classPrefix}-overlay`, "aria-hidden": "true" }, dialog);
+    overlay.addEventListener("pointerdown", (event) => {
+      if (event.target === overlay) onClose();
+    });
+    document.body.appendChild(overlay);
+    return { overlay, dialog, cancel, confirm, close };
+  }
+
+  function openNextgenActionStepConfirmDialog(state, close, announcement) {
+    openPowerBrowserModal({
+      dialog: state.dialog,
+      overlay: state.overlay,
+      close,
+      initialFocus: () => state.confirm,
+      announcement,
+    });
+    state.confirm.focus();
+  }
+
   function closeNextgenActionStepDeleteDialog() {
     const state = nextgenActionStepDeleteDialogState;
     if (!state || state.busy) return;
-    state.overlay.setAttribute("aria-hidden", "true");
-    state.dialog.setAttribute("aria-hidden", "true");
     state.context = null;
     state.sourceButton = null;
     closePowerBrowserModal(state.dialog);
@@ -9022,72 +12465,22 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     if (nextgenActionStepDeleteDialogState?.dialog.isConnected) {
       return nextgenActionStepDeleteDialogState;
     }
-    const overlay = document.createElement("div");
-    overlay.className = "power-browser-quick-delete-overlay";
-    overlay.setAttribute("aria-hidden", "true");
-    const dialog = document.createElement("section");
-    dialog.className = "power-browser-quick-delete-dialog";
-    dialog.dataset.test = "power-browser-quick-delete-dialog";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-hidden", "true");
-    dialog.setAttribute("aria-labelledby", "power-browser-quick-delete-title");
-    dialog.setAttribute(
-      "aria-describedby",
-      "power-browser-quick-delete-description",
-    );
-    const heading = document.createElement("h2");
-    heading.id = "power-browser-quick-delete-title";
-    heading.textContent = "You are about to delete this step";
-    const description = document.createElement("p");
-    description.id = "power-browser-quick-delete-description";
-    description.textContent =
-      "Are you sure you want to delete this step? This can't be undone.";
-    const actions = document.createElement("div");
-    actions.className = "power-browser-quick-delete-actions";
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.className = "power-browser-quick-delete-cancel";
-    cancel.textContent = "Cancel";
-    const confirm = document.createElement("button");
-    confirm.type = "button";
-    confirm.className = "power-browser-quick-delete-confirm";
-    confirm.dataset.test = "power-browser-confirm-delete-step";
-    confirm.textContent = "Delete";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "power-browser-quick-delete-close";
-    close.setAttribute("aria-label", "Close dialog");
-    close.innerHTML =
-      '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M2.006 3.244a.875.875 0 0 1 1.238-1.238L7 5.763l3.756-3.757a.875.875 0 0 1 1.238 1.238L8.237 7l3.757 3.756a.875.875 0 0 1-1.238 1.238L7 8.237l-3.756 3.757a.875.875 0 0 1-1.238-1.238L5.763 7 2.006 3.244Z"></path></svg>';
-    actions.append(cancel, confirm);
-    dialog.append(heading, description, actions, close);
-    overlay.appendChild(dialog);
-    document.body.appendChild(overlay);
     nextgenActionStepDeleteDialogState = {
-      overlay,
-      dialog,
-      cancel,
-      confirm,
-      close,
+      ...createNextgenActionStepConfirmDialog({
+        classPrefix: "power-browser-quick-delete",
+        idPrefix: "power-browser-quick-delete",
+        title: "You are about to delete this step",
+        description:
+          "Are you sure you want to delete this step? This can't be undone.",
+        confirmLabel: "Delete",
+        confirmTestId: "power-browser-confirm-delete-step",
+        onClose: closeNextgenActionStepDeleteDialog,
+        onConfirm: confirmNextgenActionStepDeletion,
+      }),
       context: null,
       sourceButton: null,
       busy: false,
     };
-    cancel.addEventListener("click", closeNextgenActionStepDeleteDialog);
-    close.addEventListener("click", closeNextgenActionStepDeleteDialog);
-    overlay.addEventListener("pointerdown", (event) => {
-      if (event.target === overlay) closeNextgenActionStepDeleteDialog();
-    });
-    confirm.addEventListener("click", () =>
-      void confirmNextgenActionStepDeletion(),
-    );
-    dialog.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || event.repeat || event.isComposing) return;
-      event.preventDefault();
-      event.stopPropagation();
-      void confirmNextgenActionStepDeletion();
-    });
     return nextgenActionStepDeleteDialogState;
   }
 
@@ -9095,16 +12488,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     const state = ensureNextgenActionStepDeleteDialog();
     state.context = { ...context };
     state.sourceButton = button;
-    state.overlay.setAttribute("aria-hidden", "false");
-    state.dialog.setAttribute("aria-hidden", "false");
-    openPowerBrowserModal({
-      dialog: state.dialog,
-      overlay: state.overlay,
-      close: closeNextgenActionStepDeleteDialog,
-      initialFocus: () => state.confirm,
-      announcement: "Delete action step confirmation opened.",
-    });
-    state.confirm.focus();
+    openNextgenActionStepConfirmDialog(
+      state,
+      closeNextgenActionStepDeleteDialog,
+      "Delete action step confirmation opened.",
+    );
   }
 
   async function confirmNextgenActionStepDeletion() {
@@ -9117,17 +12505,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     state.close.disabled = true;
     if (state.sourceButton?.isConnected) state.sourceButton.disabled = true;
     try {
-      await requestNextgenActionStepGraphql(
-        "DeleteActionStep",
-        `mutation DeleteActionStep($deleteActionStepInput: DeleteActionStepInput, $moveActionStepsInput: [MoveActionStepsInput]) {
-          deleteActionStep(input: $deleteActionStepInput)
-          moveActionSteps(input: $moveActionStepsInput)
-        }`,
-        {
-          deleteActionStepInput: { id: context.stepId },
-          moveActionStepsInput: [],
-        },
-      );
+      await deleteNextgenActionStepById(context.stepId);
       console.info("[Power Browser] Delete action step mutation completed.", context);
       await refreshNextgenActionCanvas(
         context.actionId,
@@ -9138,12 +12516,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       state.busy = false;
       closeNextgenActionStepDeleteDialog();
     } catch (error) {
-      console.error("[Power Browser] Unable to delete action step.", {
-        ...context,
-        error,
-      });
-      window.alert(
-        `Unable to delete this action step: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to delete action step.",
+        { ...context, error },
+        "Unable to delete this action step",
       );
     } finally {
       state.busy = false;
@@ -9154,15 +12530,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
   }
 
-  function deleteNextgenActionStep(button, context) {
-    openNextgenActionStepDeleteDialog(button, context);
-  }
-
   function ensureNextgenActionStepQuickActionStyles() {
-    if (document.getElementById(NEXTGEN_ACTION_STEP_QUICK_ACTIONS_STYLE_ID)) return;
-    const style = document.createElement("style");
-    style.id = NEXTGEN_ACTION_STEP_QUICK_ACTIONS_STYLE_ID;
-    style.textContent = `
+    ensurePowerBrowserStyle(
+      NEXTGEN_ACTION_STEP_QUICK_ACTIONS_STYLE_ID,
+      `
       .react-flow__node-step,.react-flow__node-yieldsAll{overflow:visible!important}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS}{position:absolute;left:0;bottom:calc(100% + 3px);z-index:20;display:flex;align-items:center;gap:2px;padding:3px;border:1px solid #e5e7eb;border-radius:6px;background:#fff;box-shadow:0 2px 8px rgba(15,23,42,.14);opacity:0;visibility:hidden;pointer-events:none;transform:translateY(2px);transition:opacity .12s,transform .12s,visibility 0s linear .12s}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS}::after{content:"";position:absolute;left:0;right:0;bottom:-4px;height:4px}
@@ -9171,8 +12542,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button:hover,.${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button:focus-visible{opacity:1;background:#f3f4f6;outline:none}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button[data-test="power-browser-quick-delete-step"]:hover{background:#fef2f2}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button:disabled{cursor:wait;opacity:.4}
-      .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button.is-unavailable,.${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button.is-unavailable:disabled{cursor:not-allowed;opacity:.32;background:transparent}
-      .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button.is-unavailable svg{fill:#9ca3af}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button.is-loading{background:#f3f4f6;opacity:1}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button.is-loading svg{fill:#9ca3af}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} svg{display:inline-block;flex:0 0 auto;width:.75rem;height:.75rem;fill:#374151}
@@ -9207,17 +12576,14 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       .power-browser-action-scope-menu button[data-test="power-browser-delete-action-scope"]{color:#dc2626}
       .power-browser-action-scope-menu button[data-test="power-browser-delete-action-scope"] svg{fill:#dc2626}
       .power-browser-action-scope-menu button[data-test="power-browser-delete-action-scope"]:hover{background:#fef2f2}
-    `;
-    document.head.appendChild(style);
+    `,
+    );
   }
 
   function cleanupNextgenActionStepEdgePasteButtons() {
     document
       .querySelectorAll(`.${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS}`)
       .forEach((control) => control.remove());
-    document
-      .getElementById(NEXTGEN_ACTION_STEP_EDGE_PASTE_STYLE_ID)
-      ?.remove();
   }
 
   function setNextgenActionStepPasteShortcutActive(active) {
@@ -9317,28 +12683,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
     resetNextgenActionStepPasteShortcut();
   }
-
-  function ensureNextgenActionStepEdgePasteStyles() {
-    if (document.getElementById(NEXTGEN_ACTION_STEP_EDGE_PASTE_STYLE_ID)) return;
-    const style = document.createElement("style");
-    style.id = NEXTGEN_ACTION_STEP_EDGE_PASTE_STYLE_ID;
-    style.textContent = `
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS}{display:none;overflow:visible;pointer-events:none}
-      html.${NEXTGEN_ACTION_STEP_EDGE_PASTE_ACTIVE_CLASS} .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS}{display:block;pointer-events:all}
-      .react-flow__edge:not(.inactive)>.${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS},.react-flow__edge:has(circle.scale-100)>.${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS}{display:none;pointer-events:none}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS}>div{display:flex;width:32px;height:32px;align-items:center;justify-content:center;transform-origin:center}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS}>div.is-new{animation:power-browser-edge-paste-in .18s ease-out}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} button{display:flex;width:26px;height:26px;align-items:center;justify-content:center;padding:0;border:2px dashed #5597ed;border-radius:999px;background:#fff;box-shadow:0 2px 7px rgba(15,23,42,.18);cursor:pointer;transition:transform .15s,background .15s,border-color .15s}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} button:hover,.${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} button:focus-visible{transform:scale(1.12);background:#eff6ff;border-color:#2563eb;outline:none}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} button:disabled{cursor:wait;opacity:.55}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} button.is-loading{background:#f3f4f6;border-color:#9ca3af}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} svg{width:12px;height:12px;fill:#2563eb}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} button.is-loading svg{fill:#9ca3af}
-      @keyframes power-browser-edge-paste-in{from{opacity:0;transform:scale(.65)}to{opacity:1;transform:scale(1)}}
-    `;
-    document.head.appendChild(style);
-  }
-
   function getNextgenActionStepEdgePlacement(
     edge,
     actionStepIds,
@@ -9407,7 +12751,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       cleanupNextgenActionStepEdgePasteButtons();
       return;
     }
-    const actionId = location.pathname.match(/\/app\/actions\/([^/?#]+)/i)?.[1];
+    const actionId = getCurrentActionId();
     if (!actionId) {
       cleanupNextgenActionStepEdgePasteButtons();
       return;
@@ -9429,9 +12773,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     let compatible = false;
     try {
       compatible = Boolean(
-        clipboard.schemaVersion === 2
-          ? await resolveNextgenPasteActionFunctions(clipboard)
-          : await resolveNextgenPasteActionFunction(clipboard),
+        await resolveNextgenPasteActionFunctions(clipboard),
       );
     } catch (error) {
       console.error(
@@ -9447,7 +12789,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       cleanupNextgenActionStepEdgePasteButtons();
       return;
     }
-    ensureNextgenActionStepEdgePasteStyles();
     const actionStepIds = new Set(
       Array.from(
         document.querySelectorAll(
@@ -9641,31 +12982,19 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       "power-browser-copy-action-scope",
       '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M4.4 0A1.8 1.8 0 0 0 2.6 1.8v.8h1.8v-.8h7.8v7.8h-.8v1.8h.8A1.8 1.8 0 0 0 14 9.6V1.8A1.8 1.8 0 0 0 12.2 0H4.4Z"></path><path d="M1.8 3.5A1.8 1.8 0 0 0 0 5.3v7A1.8 1.8 0 0 0 1.8 14h7a1.8 1.8 0 0 0 1.7-1.8v-7a1.8 1.8 0 0 0-1.7-1.7h-7Zm0 1.8h7v7h-7v-7Z"></path></svg>',
     );
-    copyScope.textContent = "Copy entire scope";
-    copyScope.insertAdjacentHTML(
-      "afterbegin",
-      '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M4.4 0A1.8 1.8 0 0 0 2.6 1.8v.8h1.8v-.8h7.8v7.8h-.8v1.8h.8A1.8 1.8 0 0 0 14 9.6V1.8A1.8 1.8 0 0 0 12.2 0H4.4Z"></path><path d="M1.8 3.5A1.8 1.8 0 0 0 0 5.3v7A1.8 1.8 0 0 0 1.8 14h7a1.8 1.8 0 0 0 1.7-1.8v-7a1.8 1.8 0 0 0-1.7-1.7h-7Zm0 1.8h7v7h-7v-7Z"></path></svg>',
-    );
+    copyScope.append("Copy entire scope");
     const duplicateScope = createNextgenActionStepQuickAction(
       "Duplicate entire scope",
       "power-browser-duplicate-action-scope",
       '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M5.4 1.6A1.6 1.6 0 0 1 7 0v3.1H5.4V1.6ZM12.4 8.6A1.6 1.6 0 0 0 14 7h-3.1v1.6h1.5ZM1.6 4.7A1.6 1.6 0 0 0 0 6.2v6.2A1.6 1.6 0 0 0 1.6 14h6.2a1.6 1.6 0 0 0 1.5-1.6V6.2a1.6 1.6 0 0 0-1.5-1.5H1.6Zm0 1.5h6.2v6.2H1.6V6.2ZM8.9 0h1.6v1.6H8.9V0Zm3.5 3.5H14v1.6h-1.6V3.5ZM12.4 0A1.6 1.6 0 0 1 14 1.6h-1.6V0Z"></path></svg>',
     );
-    duplicateScope.textContent = "Duplicate entire scope";
-    duplicateScope.insertAdjacentHTML(
-      "afterbegin",
-      '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M5.4 1.6A1.6 1.6 0 0 1 7 0v3.1H5.4V1.6ZM12.4 8.6A1.6 1.6 0 0 0 14 7h-3.1v1.6h1.5ZM1.6 4.7A1.6 1.6 0 0 0 0 6.2v6.2A1.6 1.6 0 0 0 1.6 14h6.2a1.6 1.6 0 0 0 1.5-1.6V6.2a1.6 1.6 0 0 0-1.5-1.5H1.6Zm0 1.5h6.2v6.2H1.6V6.2ZM8.9 0h1.6v1.6H8.9V0Zm3.5 3.5H14v1.6h-1.6V3.5ZM12.4 0A1.6 1.6 0 0 1 14 1.6h-1.6V0Z"></path></svg>',
-    );
+    duplicateScope.append("Duplicate entire scope");
     const deleteScope = createNextgenActionStepQuickAction(
       "Delete entire scope",
       "power-browser-delete-action-scope",
       '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M3.5.9v.9H.9a.9.9 0 0 0 0 1.7h12.2a.9.9 0 0 0 0-1.7h-2.6V.9a.9.9 0 0 0-.9-.9H4.4a.9.9 0 0 0-.9.9ZM12.3 5.3H1.8l.7 7.1A1.8 1.8 0 0 0 4.2 14h5.6a1.8 1.8 0 0 0 1.7-1.6l.8-7.1Z"></path></svg>',
     );
-    deleteScope.textContent = "Delete entire scope";
-    deleteScope.insertAdjacentHTML(
-      "afterbegin",
-      '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M3.5.9v.9H.9a.9.9 0 0 0 0 1.7h12.2a.9.9 0 0 0 0-1.7h-2.6V.9a.9.9 0 0 0-.9-.9H4.4a.9.9 0 0 0-.9.9ZM12.3 5.3H1.8l.7 7.1A1.8 1.8 0 0 0 4.2 14h5.6a1.8 1.8 0 0 0 1.7-1.6l.8-7.1Z"></path></svg>',
-    );
+    deleteScope.append("Delete entire scope");
 
     const menuButtons = getSettingValue("nextgenActionStepCopyPaste")
       ? [copyScope, duplicateScope, deleteScope]
@@ -9703,27 +13032,49 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
 
     if (!nextgenScopeMenuDocumentListenerInstalled) {
       nextgenScopeMenuDocumentListenerInstalled = true;
-      document.addEventListener("pointerdown", (event) => {
-        if (!event.target.closest?.(".power-browser-action-scope-menu")) {
-          closeNextgenActionScopeMenus();
-        }
-      });
-      window.addEventListener("resize", () => {
-        document
-          .querySelectorAll(".power-browser-action-scope-menu:not([hidden])")
-          .forEach(positionNextgenActionScopeMenu);
-      });
+      document.addEventListener(
+        "pointerdown",
+        handleNextgenActionScopeMenuPointerDown,
+      );
+      window.addEventListener("resize", repositionOpenNextgenActionScopeMenus);
       document.addEventListener(
         "scroll",
-        (event) => {
-          if (event.target.closest?.(".power-browser-action-scope-menu")) return;
-          document
-            .querySelectorAll(".power-browser-action-scope-menu:not([hidden])")
-            .forEach(positionNextgenActionScopeMenu);
-        },
+        handleNextgenActionScopeMenuScroll,
         true,
       );
     }
+  }
+
+  function handleNextgenActionScopeMenuPointerDown(event) {
+    if (!event.target.closest?.(".power-browser-action-scope-menu")) {
+      closeNextgenActionScopeMenus();
+    }
+  }
+
+  function repositionOpenNextgenActionScopeMenus() {
+    document
+      .querySelectorAll(".power-browser-action-scope-menu:not([hidden])")
+      .forEach(positionNextgenActionScopeMenu);
+  }
+
+  function handleNextgenActionScopeMenuScroll(event) {
+    if (event.target.closest?.(".power-browser-action-scope-menu")) return;
+    repositionOpenNextgenActionScopeMenus();
+  }
+
+  function removeNextgenActionScopeMenuListeners() {
+    if (!nextgenScopeMenuDocumentListenerInstalled) return;
+    nextgenScopeMenuDocumentListenerInstalled = false;
+    document.removeEventListener(
+      "pointerdown",
+      handleNextgenActionScopeMenuPointerDown,
+    );
+    window.removeEventListener("resize", repositionOpenNextgenActionScopeMenus);
+    document.removeEventListener(
+      "scroll",
+      handleNextgenActionScopeMenuScroll,
+      true,
+    );
   }
 
   async function installNextgenActionScopeMenu(toolbar, context) {
@@ -9813,7 +13164,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     const copyPasteEnabled = Boolean(
       getSettingValue("nextgenActionStepCopyPaste"),
     );
-    const actionId = location.pathname.match(/\/app\/actions\/([^/?#]+)/i)?.[1];
+    const actionId = getCurrentActionId();
     if (!actionId) return;
     ensureNextgenActionStepQuickActionStyles();
     if (!roots) cleanupDetachedNextgenActionScopeMenus();
@@ -9832,9 +13183,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         }
         const context = { actionId, stepId };
         if (existingToolbar) {
-          existingToolbar
-            .querySelector('[data-test="power-browser-quick-paste-step"]')
-            ?.remove();
           void installNextgenActionScopeMenu(existingToolbar, context);
           return;
         }
@@ -9874,7 +13222,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           );
         }
         remove.addEventListener("click", () =>
-          void deleteNextgenActionStep(remove, context),
+          openNextgenActionStepDeleteDialog(remove, context),
         );
         toolbar.append(...actionButtons);
         node.appendChild(toolbar);
@@ -10020,10 +13368,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   function ensureNextgenActionStepUpdateStyles() {
-    if (document.getElementById(NEXTGEN_UPDATE_STEP_STYLE_ID)) return;
-    const style = document.createElement("style");
-    style.id = NEXTGEN_UPDATE_STEP_STYLE_ID;
-    style.textContent = `
+    ensurePowerBrowserStyle(
+      NEXTGEN_UPDATE_STEP_STYLE_ID,
+      `
       .power-browser-action-step-update-button{border-color:#2563eb!important;background:#eff6ff!important;color:#1d4ed8!important;font-weight:600!important}
       .power-browser-action-step-update-button:hover:not(:disabled){border-color:#1d4ed8!important;background:#dbeafe!important;color:#1e40af!important}
       .power-browser-action-step-update-overlay{position:fixed;inset:0;z-index:2147483004;display:flex;align-items:flex-start;justify-content:center;padding:112px 24px 24px;background:rgba(17,24,39,.45);box-sizing:border-box}
@@ -10044,15 +13391,13 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       .power-browser-action-step-update-close:hover{background:#f9fafb}
       .power-browser-action-step-update-close svg{width:12px;height:12px;fill:#374151}
       .power-browser-action-step-update-dialog button:disabled{cursor:wait;opacity:.5}
-    `;
-    document.head.appendChild(style);
+    `,
+    );
   }
 
   function closeNextgenActionStepUpdateDialog() {
     const state = nextgenActionStepUpdateDialogState;
     if (!state || state.busy) return;
-    state.overlay.setAttribute("aria-hidden", "true");
-    state.dialog.setAttribute("aria-hidden", "true");
     state.sourceButton = null;
     state.error.hidden = true;
     state.error.textContent = "";
@@ -10089,76 +13434,28 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return nextgenActionStepUpdateDialogState;
     }
     ensureNextgenActionStepUpdateStyles();
-    const overlay = document.createElement("div");
-    overlay.className = "power-browser-action-step-update-overlay";
-    overlay.setAttribute("aria-hidden", "true");
-    const dialog = document.createElement("section");
-    dialog.className = "power-browser-action-step-update-dialog";
-    dialog.dataset.test = "power-browser-action-step-update-dialog";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-hidden", "true");
-    dialog.setAttribute("aria-labelledby", "power-browser-update-step-title");
-    dialog.setAttribute(
-      "aria-describedby",
-      "power-browser-update-step-description",
-    );
-    const heading = document.createElement("h2");
-    heading.id = "power-browser-update-step-title";
-    heading.textContent = "Update this action step (BETA)";
-    const description = document.createElement("p");
-    description.id = "power-browser-update-step-description";
-    description.textContent =
-      "Power Browser will replace this step with the newest version while preserving its label, compatible options, variables and references. Review the step afterward if the new version introduces additional options.";
-    const error = document.createElement("p");
-    error.className = "power-browser-action-step-update-error";
-    error.setAttribute("role", "alert");
-    error.hidden = true;
-    const actions = document.createElement("div");
-    actions.className = "power-browser-action-step-update-actions";
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.className = "power-browser-action-step-update-cancel";
-    cancel.textContent = "Cancel";
-    const confirm = document.createElement("button");
-    confirm.type = "button";
-    confirm.className = "power-browser-action-step-update-confirm";
-    confirm.dataset.test = "power-browser-confirm-update-step";
-    confirm.textContent = "Update";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "power-browser-action-step-update-close";
-    close.setAttribute("aria-label", "Close dialog");
-    close.innerHTML =
-      '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M2.006 3.244a.875.875 0 0 1 1.238-1.238L7 5.763l3.756-3.757a.875.875 0 0 1 1.238 1.238L8.237 7l3.757 3.756a.875.875 0 0 1-1.238 1.238L7 8.237l-3.756 3.757a.875.875 0 0 1-1.238-1.238L5.763 7 2.006 3.244Z"></path></svg>';
-    actions.append(cancel, confirm);
-    dialog.append(heading, description, error, actions, close);
-    overlay.appendChild(dialog);
-    document.body.appendChild(overlay);
+    const error = el("p", {
+      className: "power-browser-action-step-update-error",
+      role: "alert",
+      hidden: true,
+    });
     nextgenActionStepUpdateDialogState = {
-      overlay,
-      dialog,
+      ...createNextgenActionStepConfirmDialog({
+        classPrefix: "power-browser-action-step-update",
+        idPrefix: "power-browser-update-step",
+        title: "Update this action step (BETA)",
+        description:
+          "Power Browser will replace this step with the newest version while preserving its label, compatible options, variables and references. Review the step afterward if the new version introduces additional options.",
+        content: error,
+        confirmLabel: "Update",
+        confirmTestId: "power-browser-confirm-update-step",
+        onClose: closeNextgenActionStepUpdateDialog,
+        onConfirm: confirmNextgenActionStepUpdate,
+      }),
       error,
-      cancel,
-      confirm,
-      close,
       sourceButton: null,
       busy: false,
     };
-    cancel.addEventListener("click", closeNextgenActionStepUpdateDialog);
-    close.addEventListener("click", closeNextgenActionStepUpdateDialog);
-    overlay.addEventListener("pointerdown", (event) => {
-      if (event.target === overlay) closeNextgenActionStepUpdateDialog();
-    });
-    confirm.addEventListener("click", () =>
-      void confirmNextgenActionStepUpdate(),
-    );
-    dialog.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || event.repeat || event.isComposing) return;
-      event.preventDefault();
-      event.stopPropagation();
-      void confirmNextgenActionStepUpdate();
-    });
     return nextgenActionStepUpdateDialogState;
   }
 
@@ -10167,16 +13464,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     state.sourceButton = button;
     state.error.hidden = true;
     state.error.textContent = "";
-    state.overlay.setAttribute("aria-hidden", "false");
-    state.dialog.setAttribute("aria-hidden", "false");
-    openPowerBrowserModal({
-      dialog: state.dialog,
-      overlay: state.overlay,
-      close: closeNextgenActionStepUpdateDialog,
-      initialFocus: () => state.confirm,
-      announcement: "Update action step confirmation opened.",
-    });
-    state.confirm.focus();
+    openNextgenActionStepConfirmDialog(
+      state,
+      closeNextgenActionStepUpdateDialog,
+      "Update action step confirmation opened.",
+    );
   }
 
   async function resolveNextgenActionStepUpdate(actionStep) {
@@ -10184,16 +13476,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     if (!current?.value?.name || !current.value.version) {
       throw new Error("The current action function and version were not returned.");
     }
-    const data = await requestNextgenActionStepGraphql(
-      "PowerBrowserResolveActionStepUpdate",
-      `query PowerBrowserResolveActionStepUpdate($filter: ListActionFunctionFilter) {
-        listActionFunctions(filter: $filter) {
-          results { id name type version }
-        }
-      }`,
-      {},
-    );
-    const latest = (data.listActionFunctions?.results || [])
+    const latest = (
+      await listNextgenActionFunctions("PowerBrowserResolveActionStepUpdate")
+    )
       .filter(
         (candidate) =>
           candidate.type === current.type &&
@@ -10254,18 +13539,17 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         JSON.stringify(nextFunctionOptions) !==
         JSON.stringify(originalFunctionOptions);
       const originalPaths = pathsByOwner.get(step.id) || [];
-      const nextPaths = originalPaths.map((path) => ({
-        id: path.id,
-        index: path.index,
-        isElse: Boolean(path.isElse),
-        label: path.label,
-        options: serializeNextgenActionStepValue(
-          replaceNextgenActionStepValueIds(
-            parseNextgenActionStepSerializedValue(path.options),
-            replacements,
+      const nextPaths = originalPaths.map((path) =>
+        toNextgenActionStepPathInput(
+          path,
+          serializeNextgenActionStepValue(
+            replaceNextgenActionStepValueIds(
+              parseNextgenActionStepSerializedValue(path.options),
+              replacements,
+            ),
           ),
         ),
-      }));
+      );
       const pathsChanged = originalPaths.some((path) =>
         hasNextgenActionStepValueId(
           parseNextgenActionStepSerializedValue(path.options),
@@ -10283,13 +13567,12 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       }
       if (pathsChanged) {
         forward.actionStepPaths = nextPaths;
-        rollback.actionStepPaths = originalPaths.map((path) => ({
-          id: path.id,
-          index: path.index,
-          isElse: Boolean(path.isElse),
-          label: path.label,
-          options: serializeNextgenActionStepValue(path.options),
-        }));
+        rollback.actionStepPaths = originalPaths.map((path) =>
+          toNextgenActionStepPathInput(
+            path,
+            serializeNextgenActionStepValue(path.options),
+          ),
+        );
       }
       migrations.push({ forward, rollback });
     }
@@ -10323,12 +13606,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       if (!source.actionStep || !source.action) {
         throw new Error("The current action step was not returned.");
       }
-      const actionData = await requestNextgenActionStepGraphql(
-        "Action",
-        NEXTGEN_ACTION_CANVAS_QUERY,
-        { input: { id: context.actionId } },
-      );
-      const action = actionData.action;
+      const action = await fetchNextgenActionCanvas(context.actionId);
       if (!action) throw new Error("The current action was not returned.");
       if (
         source.actionStep.actionStepPaths?.length ||
@@ -10356,7 +13634,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         workerButton,
         context,
         replacementSource,
-        context.stepId,
         "after",
         true,
       );
@@ -10458,12 +13735,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     } catch (error) {
       if (!sourceDeleted && replacementStepId) {
         try {
-          const currentAction = await requestNextgenActionStepGraphql(
-            "Action",
-            NEXTGEN_ACTION_CANVAS_QUERY,
-            { input: { id: context.actionId } },
+          const currentAction = await fetchNextgenActionCanvas(
+            context.actionId,
           );
-          sourceDeleted = !currentAction.action?.actionSteps?.some(
+          sourceDeleted = !currentAction?.actionSteps?.some(
             (step) => step.id === context.stepId,
           );
         } catch (verificationError) {
@@ -10514,7 +13789,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       showNextgenActionStepUpdateError(
         sourceDeleted
           ? "The step was updated, but the canvas could not refresh. Reload the page to see the result."
-          : `Unable to update this action step: ${error instanceof Error ? error.message : String(error)}`,
+          : `Unable to update this action step: ${getPowerBrowserErrorMessage(error)}`,
       );
       return false;
     } finally {
@@ -10606,6 +13881,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     document
       .querySelectorAll(".power-browser-action-scope-menu")
       .forEach((menu) => menu.remove());
+    removeNextgenActionScopeMenuListeners();
     if (nextgenActionStepDeleteDialogState) {
       nextgenActionStepDeleteDialogState.busy = false;
       closeNextgenActionStepDeleteDialog();
@@ -10622,6 +13898,24 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     document.getElementById(NEXTGEN_UPDATE_STEP_STYLE_ID)?.remove();
     cleanupNextgenActionStepPasteShortcut();
     cleanupNextgenActionStepEdgePasteButtons();
+    removeNextgenActionScopeHooks();
+  }
+
+  function removeNextgenActionScopeHooks() {
+    if (!nextgenActionScopeHooksInstalled) return;
+    nextgenActionScopeHooksInstalled = false;
+    const bridge = getNextgenActionRuntimeBridge();
+    if (bridge) {
+      // Replace rather than splice: an in-flight fetch keeps its own hook list.
+      bridge.actionMutationHooks = bridge.actionMutationHooks.filter(
+        (hook) => hook !== nextgenActionScopeMutationHook,
+      );
+      bridge.graphqlResponseHooks = bridge.graphqlResponseHooks.filter(
+        (hook) => hook !== nextgenActionScopeGraphqlResponseHook,
+      );
+    }
+    // Nothing invalidates the scope cache while the hooks are removed.
+    invalidateNextgenActionScopeData();
   }
 
   function applyNextgenDuplicateActionStepSetting() {
@@ -10666,8 +13960,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     "power-browser-action-history-controls";
   const NEXTGEN_ACTION_HISTORY_MINIMAP_CLASS =
     "power-browser-action-history-minimap";
-  const NEXTGEN_ACTION_HISTORY_STYLE_ID =
-    "power-browser-action-history-style";
   const NEXTGEN_ACTION_VERSIONS_KEY =
     "powerBrowserNextgenActionVersionsV1";
   const NEXTGEN_ACTION_HISTORY_STORAGE_KEY =
@@ -10703,11 +13995,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       Number(getSettingValue("nextgenActionStepHistoryLength")),
     );
     return Number.isFinite(value) ? Math.min(50, Math.max(1, value)) : 20;
-  }
-
-  function getNextgenActionHistoryRoute() {
-    const match = location.pathname.match(/\/app\/actions\/([^/?#]+)/i);
-    return match ? { actionId: match[1] } : null;
   }
 
   function getNextgenActionStorageScopeKey(actionId) {
@@ -10817,7 +14104,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
 
   function resolveNextgenActionHistoryActionId(stepId, explicitActionId) {
     if (explicitActionId) return explicitActionId;
-    const routeActionId = getNextgenActionHistoryRoute()?.actionId;
+    const routeActionId = getCurrentActionId();
     if (routeActionId) return routeActionId;
     const bridge = getNextgenActionRuntimeBridge();
     for (const store of bridge?.reduxStores || []) {
@@ -10900,12 +14187,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   async function captureNextgenActionGraphSnapshot(actionId) {
-    const data = await requestNextgenActionStepGraphql(
-      "Action",
-      NEXTGEN_ACTION_CANVAS_QUERY,
-      { input: { id: actionId } },
-    );
-    const action = data.action;
+    const action = await fetchNextgenActionCanvas(actionId);
     if (!action) throw new Error("The action was not returned.");
     const snapshots = [];
     for (const position of action.actionSteps || []) {
@@ -10924,13 +14206,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     };
   }
 
-  function getNextgenActionVersionScopeKey(actionId) {
-    return getNextgenActionStorageScopeKey(actionId);
-  }
-
   function getStoredNextgenActionVersions(actionId) {
     const stored = GM_getValue(NEXTGEN_ACTION_VERSIONS_KEY, {});
-    const scopeKey = getNextgenActionVersionScopeKey(actionId);
+    const scopeKey = getNextgenActionStorageScopeKey(actionId);
     let versions = stored?.[scopeKey];
     if (!Array.isArray(versions)) {
       const legacyKeys = new Set([
@@ -10976,7 +14254,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     const stored = GM_getValue(NEXTGEN_ACTION_VERSIONS_KEY, {});
     GM_setValue(NEXTGEN_ACTION_VERSIONS_KEY, {
       ...(stored && typeof stored === "object" ? stored : {}),
-      [getNextgenActionVersionScopeKey(actionId)]: versions,
+      [getNextgenActionStorageScopeKey(actionId)]: versions,
     });
   }
 
@@ -11161,27 +14439,16 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       (item) => item.scope === "LOCAL",
     )) {
       if (currentIds.has(variable.id)) continue;
-      const data = await requestNextgenActionStepGraphql(
+      const newId = await createNextgenLocalActionVariable(
         "PowerBrowserRestoreActionHistoryLocalVariable",
-        `mutation PowerBrowserRestoreActionHistoryLocalVariable($input: CreateActionVariableInput) {
-          createActionVariable(input: $input) { id }
-        }`,
-        {
-          input: {
-            name: variable.name,
-            kind: variable.kind,
-            scope: "LOCAL",
-            actionId,
-            hideFromLogs: Boolean(variable.hideFromLogs),
-            actionStepId: stepId,
-            options: replaceNextgenHistorySerializedValue(
-              variable.options || "{}",
-              replacements,
-            ),
-          },
-        },
+        actionId,
+        stepId,
+        variable,
+        replaceNextgenHistorySerializedValue(
+          variable.options || "{}",
+          replacements,
+        ),
       );
-      const newId = data.createActionVariable?.id;
       if (!newId) throw new Error(`Local variable ${variable.name} was not restored.`);
       replacements.set(variable.id, newId);
     }
@@ -11225,13 +14492,19 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           id: variable.id,
           kind: variable.kind,
           scope: variable.scope,
-          options:
-            typeof variable.options === "string"
-              ? variable.options
-              : JSON.stringify(variable.options || {}),
+          options: serializeNextgenActionStepValue(variable.options),
         });
       });
     return variables;
+  }
+
+  function getNextgenHistoryPathInputs(paths, replacements) {
+    return (paths || []).map((path) =>
+      toNextgenActionStepPathInput(
+        path,
+        replaceNextgenHistorySerializedValue(path.options || {}, replacements),
+      ),
+    );
   }
 
   async function configureNextgenActionStepFromHistory(
@@ -11254,16 +14527,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       snapshot.actionStep.functionOptions,
       replacements,
     );
-    const paths = (snapshot.actionStep.actionStepPaths || []).map((path) => ({
-      id: path.id,
-      index: path.index,
-      isElse: Boolean(path.isElse),
-      label: path.label,
-      options: replaceNextgenHistorySerializedValue(
-        path.options || {},
-        replacements,
-      ),
-    }));
+    const paths = getNextgenHistoryPathInputs(
+      snapshot.actionStep.actionStepPaths,
+      replacements,
+    );
     await requestNextgenActionStepGraphql(
       "PowerBrowserRestoreActionHistoryStep",
       `mutation PowerBrowserRestoreActionHistoryStep($updateInput: UpdateActionStepInput!, $toggleSyncInput: ToggleSyncActionStepWithPageComponentInput) {
@@ -11306,32 +14573,18 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         .filter((variable) => variable.scope === "LOCAL")
         .map((variable) => variable.id),
     );
-    const createFunctionOptions = replaceNextgenActionStepValueIds(
-      structuredClone(step.functionOptions || {}),
-      replacements,
+    const createFunctionOptions = clearNextgenCreateOnlyFunctionOptions(
+      replaceNextgenActionStepValueIds(
+        structuredClone(step.functionOptions || {}),
+        replacements,
+      ),
+      descriptor.value.options,
+      localIds,
     );
-    (descriptor.value.options || [])
-      .filter(
-        (option) =>
-          option?.meta?.output ||
-          hasNextgenActionStepValueId(
-            createFunctionOptions[option.name],
-            localIds,
-          ),
-      )
-      .forEach((option) => {
-        createFunctionOptions[option.name] = null;
-      });
     const moveInput = getNextgenHistoryRestorePlacement(
       actionSteps,
       snapshot.position,
     );
-    const functionIdKey =
-      descriptor.type === "NATIVE"
-        ? "nativeFunctionId"
-        : descriptor.type === "APPLICATION"
-          ? "applicationFunctionId"
-          : "blockStoreFunctionId";
     await requestNextgenActionStepGraphql(
       "PowerBrowserRecreateActionHistoryStep",
       `mutation PowerBrowserRecreateActionHistoryStep($createInput: CreateActionStepInput, $moveInput: [MoveActionStepsInput]) {
@@ -11340,16 +14593,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       }`,
       {
         createInput: {
-          actionStepPaths: (step.actionStepPaths || []).map((path) => ({
-            id: path.id,
-            index: path.index,
-            isElse: Boolean(path.isElse),
-            label: path.label,
-            options: replaceNextgenHistorySerializedValue(
-              path.options || {},
-              replacements,
-            ),
-          })),
+          actionStepPaths: getNextgenHistoryPathInputs(
+            step.actionStepPaths,
+            replacements,
+          ),
           parentId: snapshot.position.parentId || null,
           actionStepPathId: snapshot.position.actionStepPathId || null,
           actionId,
@@ -11358,7 +14605,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
             snapshot.position.index,
           id: step.id,
           functionOptions: JSON.stringify(createFunctionOptions),
-          [functionIdKey]: descriptor.value.id,
+          [NEXTGEN_ACTION_FUNCTION_ID_KEYS[descriptor.type]]: descriptor.value.id,
         },
         moveInput,
       },
@@ -11391,17 +14638,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         ),
     );
     for (const snapshot of roots) {
-      await requestNextgenActionStepGraphql(
-        "DeleteActionStep",
-        `mutation DeleteActionStep($deleteActionStepInput: DeleteActionStepInput, $moveActionStepsInput: [MoveActionStepsInput]) {
-          deleteActionStep(input: $deleteActionStepInput)
-          moveActionSteps(input: $moveActionStepsInput)
-        }`,
-        {
-          deleteActionStepInput: { id: snapshot.actionStep.id },
-          moveActionStepsInput: [],
-        },
-      );
+      await deleteNextgenActionStepById(snapshot.actionStep.id);
     }
   }
 
@@ -11467,12 +14704,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       await deleteNextgenActionHistorySteps(entry.actionId, removed);
     }
     if (target.length) {
-      const data = await requestNextgenActionStepGraphql(
-        "Action",
-        NEXTGEN_ACTION_CANVAS_QUERY,
-        { input: { id: entry.actionId } },
-      );
-      const actionSteps = structuredClone(data.action?.actionSteps || []);
+      const action = await fetchNextgenActionCanvas(entry.actionId);
+      const actionSteps = structuredClone(action?.actionSteps || []);
       const snapshotsById = new Map(
         target.map((snapshot) => [snapshot.actionStep.id, snapshot]),
       );
@@ -11509,7 +14742,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   async function replayNextgenActionHistory(direction) {
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     if (!actionId || !getSettingValue("nextgenActionStepHistory")) return;
     const state = getNextgenActionHistoryState(actionId);
     const sourceStack = direction === "undo" ? state.undo : state.redo;
@@ -11537,13 +14770,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         redoDepth: state.redo.length,
       });
     } catch (error) {
-      console.error(`[Power Browser] Unable to ${direction} action-step change.`, {
-        actionId,
-        entry,
-        error,
-      });
-      window.alert(
-        `Unable to ${direction} this action-step change: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        `[Power Browser] Unable to ${direction} action-step change.`,
+        { actionId, entry, error },
+        `Unable to ${direction} this action-step change`,
       );
     } finally {
       bridge.suppressActionHistory = Math.max(
@@ -11555,51 +14785,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       renderNextgenActionHistoryDialog();
     }
   }
-
-  function ensureNextgenActionHistoryStyles() {
-    if (document.getElementById(NEXTGEN_ACTION_HISTORY_STYLE_ID)) return;
-    const style = document.createElement("style");
-    style.id = NEXTGEN_ACTION_HISTORY_STYLE_ID;
-    style.textContent = `
-      .${NEXTGEN_ACTION_HISTORY_MINIMAP_CLASS}{overflow:visible!important}
-      .${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS}{position:absolute;top:calc(100% + 8px);right:0;z-index:25;display:flex;gap:2px;padding:3px;border:1px solid #e5e7eb;border-radius:6px;background:#fff;box-shadow:0 2px 8px rgba(15,23,42,.14)}
-      .${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS} button{display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:4px;background:transparent;cursor:pointer;opacity:.8}
-      .${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS} button:hover:not(:disabled),.${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS} button:focus-visible:not(:disabled){background:#f3f4f6;opacity:1;outline:none}
-      .${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS} button:disabled{cursor:not-allowed;opacity:.3}
-      .${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS} svg{width:14px;height:14px;fill:#374151}
-      .power-browser-action-history-overlay{position:fixed;inset:0;z-index:2147483004;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(15,23,42,.4)}
-      .power-browser-action-history-overlay[aria-hidden="true"]{display:none}
-      .power-browser-action-history-dialog{display:flex;flex-direction:column;width:min(620px,calc(100vw - 48px));max-height:min(720px,calc(100vh - 48px));padding:20px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;box-shadow:0 20px 50px rgba(15,23,42,.24);color:#111827}
-      .power-browser-action-history-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:16px}
-      .power-browser-action-history-dialog h2{margin:0;font-size:18px;font-weight:600}
-      .power-browser-action-history-dialog>header button{display:flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:5px;background:transparent;color:#4b5563;font-size:24px;line-height:1;cursor:pointer}
-      .power-browser-action-history-dialog>header button:hover{background:#f3f4f6;color:#111827}
-      .power-browser-action-history-dialog>p{margin:8px 0 16px;color:#6b7280;font-size:13px}
-      .power-browser-action-history-list{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto}
-      .power-browser-action-history-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 12px;border:1px solid #e5e7eb;border-radius:7px;background:#fff}
-      .power-browser-action-history-copy{display:flex;flex-direction:column;min-width:0;gap:3px}
-      .power-browser-action-history-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600}
-      .power-browser-action-history-copy span{color:#6b7280;font-size:12px}
-      .power-browser-action-history-row>button{flex:0 0 auto;padding:6px 10px;border:1px solid #d1d5db;border-radius:5px;background:#fff;color:#374151;font-size:12px;font-weight:600;cursor:pointer}
-      .power-browser-action-history-row>button:hover:not(:disabled){border-color:#9ca3af;background:#f9fafb}
-      .power-browser-action-history-row>button:disabled{cursor:not-allowed;opacity:.4}
-      .power-browser-action-history-empty{padding:28px 12px;text-align:center!important;color:#6b7280!important}
-      .power-browser-action-version-save{display:flex;gap:8px;margin:0 0 16px}
-      .power-browser-action-version-save input{min-width:0;flex:1;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;color:#111827;font-size:13px;outline:none}
-      .power-browser-action-version-save input:focus{border-color:#6366f1;box-shadow:0 0 0 2px rgba(99,102,241,.15)}
-      .power-browser-action-version-save button,.power-browser-action-version-actions button{padding:7px 11px;border:1px solid #d1d5db;border-radius:5px;background:#fff;color:#374151;font-size:12px;font-weight:600;cursor:pointer}
-      .power-browser-action-version-save button{border-color:#4f46e5;background:#4f46e5;color:#fff}
-      .power-browser-action-version-save button:hover:not(:disabled){background:#4338ca}
-      .power-browser-action-version-actions{display:flex;flex:0 0 auto;gap:6px}
-      .power-browser-action-version-actions button:hover:not(:disabled){border-color:#9ca3af;background:#f9fafb}
-      .power-browser-action-version-actions button:last-child{color:#dc2626}
-      .power-browser-action-version-save button:disabled,.power-browser-action-version-actions button:disabled{cursor:not-allowed;opacity:.45}
-    `;
-    document.head.appendChild(style);
-  }
-
   function updateNextgenActionHistoryControls() {
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     const state = actionId ? getNextgenActionHistoryState(actionId) : null;
     document
       .querySelectorAll(`.${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS}`)
@@ -11669,15 +14856,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   function closeNextgenActionHistoryDialog() {
-    if (!nextgenActionHistoryDialogState) return;
-    const { overlay, dialog } = nextgenActionHistoryDialogState;
-    overlay.setAttribute("aria-hidden", "true");
-    dialog.setAttribute("aria-hidden", "true");
-    closePowerBrowserModal(dialog);
+    closePowerBrowserModal(nextgenActionHistoryDialogState?.dialog);
   }
 
   async function revertSelectedNextgenActionHistoryEntry(index) {
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     if (!actionId) return;
     const state = getNextgenActionHistoryState(actionId);
     const entry = state.undo[index];
@@ -11705,13 +14888,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         remainingUndoDepth: state.undo.length,
       });
     } catch (error) {
-      console.error("[Power Browser] Unable to revert selected history entry.", {
-        actionId,
-        entry,
-        error,
-      });
-      window.alert(
-        `Unable to revert this action-step change: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to revert selected history entry.",
+        { actionId, entry, error },
+        "Unable to revert this action-step change",
       );
     } finally {
       bridge.suppressActionHistory = Math.max(
@@ -11727,7 +14907,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   function renderNextgenActionHistoryDialog() {
     if (!nextgenActionHistoryDialogState) return;
     const { list } = nextgenActionHistoryDialogState;
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     const state = actionId ? getNextgenActionHistoryState(actionId) : null;
     list.replaceChildren();
     if (!state?.undo.length) {
@@ -11774,48 +14954,64 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       });
   }
 
+  /**
+   * Builds the shared shell of the history and saved-version dialogs: a
+   * titled header with a close button, a description, optional content and
+   * an empty list.
+   */
+  function createNextgenActionHistoryDialog({
+    overlayClassName = "power-browser-action-history-overlay",
+    dialogClassName = "power-browser-action-history-dialog",
+    title,
+    closeLabel,
+    description,
+    content = [],
+    onClose,
+  }) {
+    const close = el("button", { type: "button", "aria-label": closeLabel, textContent: "×" });
+    close.addEventListener("click", onClose);
+    const list = el("div", { className: "power-browser-action-history-list" });
+    const dialog = el(
+      "section",
+      {
+        className: dialogClassName,
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-label": title,
+        "aria-hidden": "true",
+      },
+      [
+        el("header", {}, [el("h2", { textContent: title }), close]),
+        el("p", { textContent: description }),
+        content,
+        list,
+      ],
+    );
+    const overlay = el("div", { className: overlayClassName, "aria-hidden": "true" }, dialog);
+    overlay.addEventListener("pointerdown", (event) => {
+      if (event.target === overlay) onClose();
+    });
+    document.body.appendChild(overlay);
+    return { overlay, dialog, list, close };
+  }
+
   function ensureNextgenActionHistoryDialog() {
     if (nextgenActionHistoryDialogState?.dialog.isConnected) {
       return nextgenActionHistoryDialogState;
     }
-    const overlay = document.createElement("div");
-    overlay.className = "power-browser-action-history-overlay";
-    overlay.setAttribute("aria-hidden", "true");
-    const dialog = document.createElement("section");
-    dialog.className = "power-browser-action-history-dialog";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-label", "Action-step history");
-    dialog.setAttribute("aria-hidden", "true");
-    const header = document.createElement("header");
-    const heading = document.createElement("h2");
-    heading.textContent = "Action-step history";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.setAttribute("aria-label", "Close action-step history");
-    close.textContent = "×";
-    close.addEventListener("click", closeNextgenActionHistoryDialog);
-    header.append(heading, close);
-    const description = document.createElement("p");
-    description.textContent =
-      "Revert one independent change without undoing the newer entries above it.";
-    const list = document.createElement("div");
-    list.className = "power-browser-action-history-list";
-    dialog.append(header, description, list);
-    overlay.appendChild(dialog);
-    overlay.addEventListener("pointerdown", (event) => {
-      if (event.target === overlay) closeNextgenActionHistoryDialog();
+    nextgenActionHistoryDialogState = createNextgenActionHistoryDialog({
+      title: "Action-step history",
+      closeLabel: "Close action-step history",
+      description:
+        "Revert one independent change without undoing the newer entries above it.",
+      onClose: closeNextgenActionHistoryDialog,
     });
-    document.body.appendChild(overlay);
-    nextgenActionHistoryDialogState = { overlay, dialog, list, close };
     return nextgenActionHistoryDialogState;
   }
 
   function openNextgenActionHistoryDialog() {
     const state = ensureNextgenActionHistoryDialog();
     renderNextgenActionHistoryDialog();
-    state.overlay.setAttribute("aria-hidden", "false");
-    state.dialog.setAttribute("aria-hidden", "false");
     openPowerBrowserModal({
       dialog: state.dialog,
       overlay: state.overlay,
@@ -11826,15 +15022,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   function closeNextgenActionVersionDialog() {
-    if (!nextgenActionVersionDialogState) return;
-    const { overlay, dialog } = nextgenActionVersionDialogState;
-    overlay.setAttribute("aria-hidden", "true");
-    dialog.setAttribute("aria-hidden", "true");
-    closePowerBrowserModal(dialog);
+    closePowerBrowserModal(nextgenActionVersionDialogState?.dialog);
   }
 
   async function saveNextgenActionVersion() {
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     const state = nextgenActionVersionDialogState;
     if (!actionId || !state) return;
     const name = state.nameInput.value.trim();
@@ -11868,12 +15060,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       renderNextgenActionVersionDialog();
       announcePowerBrowser(`Action version ${name} saved.`);
     } catch (error) {
-      console.error("[Power Browser] Unable to save action version.", {
-        actionId,
-        error,
-      });
-      window.alert(
-        `Unable to save this action version: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to save action version.",
+        { actionId, error },
+        "Unable to save this action version",
       );
     } finally {
       state.saveButton.disabled = false;
@@ -11882,7 +15072,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   async function loadNextgenActionVersion(version) {
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     if (
       !actionId ||
       !window.confirm(
@@ -11965,7 +15155,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         }
       }
       window.alert(
-        `Unable to load this action version: ${error instanceof Error ? error.message : String(error)}`,
+        `Unable to load this action version: ${getPowerBrowserErrorMessage(error)}`,
       );
     } finally {
       bridge.suppressActionHistory = Math.max(
@@ -11980,7 +15170,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   function deleteNextgenActionVersion(version) {
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     if (
       !actionId ||
       !window.confirm(`Delete saved action version “${version.name}”?`)
@@ -12000,7 +15190,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   function renderNextgenActionVersionDialog() {
     if (!nextgenActionVersionDialogState) return;
     const { list } = nextgenActionVersionDialogState;
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     const historyState = actionId
       ? getNextgenActionHistoryState(actionId)
       : null;
@@ -12056,57 +15246,34 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     if (nextgenActionVersionDialogState?.dialog.isConnected) {
       return nextgenActionVersionDialogState;
     }
-    const overlay = document.createElement("div");
-    overlay.className =
-      "power-browser-action-history-overlay power-browser-action-version-overlay";
-    overlay.setAttribute("aria-hidden", "true");
-    const dialog = document.createElement("section");
-    dialog.className =
-      "power-browser-action-history-dialog power-browser-action-version-dialog";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-label", "Saved action versions");
-    dialog.setAttribute("aria-hidden", "true");
-    const header = document.createElement("header");
-    const heading = document.createElement("h2");
-    heading.textContent = "Saved action versions";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.setAttribute("aria-label", "Close saved action versions");
-    close.textContent = "×";
-    close.addEventListener("click", closeNextgenActionVersionDialog);
-    header.append(heading, close);
-    const description = document.createElement("p");
-    description.textContent =
-      "Save the complete action canvas, then load it again later.";
-    const saveRow = document.createElement("form");
-    saveRow.className = "power-browser-action-version-save";
-    const nameInput = document.createElement("input");
-    nameInput.type = "text";
-    nameInput.maxLength = 100;
-    nameInput.placeholder = "Version name";
-    nameInput.setAttribute("aria-label", "Action version name");
-    const saveButton = document.createElement("button");
-    saveButton.type = "submit";
-    saveButton.textContent = "Save version";
+    const nameInput = el("input", {
+      type: "text",
+      maxLength: 100,
+      placeholder: "Version name",
+      "aria-label": "Action version name",
+    });
+    const saveButton = el("button", { type: "submit", textContent: "Save version" });
+    const saveRow = el("form", { className: "power-browser-action-version-save" }, [
+      nameInput,
+      saveButton,
+    ]);
     saveRow.addEventListener("submit", (event) => {
       event.preventDefault();
       void saveNextgenActionVersion();
     });
-    saveRow.append(nameInput, saveButton);
-    const list = document.createElement("div");
-    list.className = "power-browser-action-history-list";
-    dialog.append(header, description, saveRow, list);
-    overlay.appendChild(dialog);
-    overlay.addEventListener("pointerdown", (event) => {
-      if (event.target === overlay) closeNextgenActionVersionDialog();
-    });
-    document.body.appendChild(overlay);
     nextgenActionVersionDialogState = {
-      overlay,
-      dialog,
-      list,
-      close,
+      ...createNextgenActionHistoryDialog({
+        overlayClassName:
+          "power-browser-action-history-overlay power-browser-action-version-overlay",
+        dialogClassName:
+          "power-browser-action-history-dialog power-browser-action-version-dialog",
+        title: "Saved action versions",
+        closeLabel: "Close saved action versions",
+        description:
+          "Save the complete action canvas, then load it again later.",
+        content: saveRow,
+        onClose: closeNextgenActionVersionDialog,
+      }),
       nameInput,
       saveButton,
     };
@@ -12116,8 +15283,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   function openNextgenActionVersionDialog() {
     const state = ensureNextgenActionVersionDialog();
     renderNextgenActionVersionDialog();
-    state.overlay.setAttribute("aria-hidden", "false");
-    state.dialog.setAttribute("aria-hidden", "false");
     openPowerBrowserModal({
       dialog: state.dialog,
       overlay: state.overlay,
@@ -12129,11 +15294,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
 
   function installNextgenActionHistoryControls() {
     if (!getSettingValue("nextgenActionStepHistory")) return;
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     const canvas = document.querySelector(".react-flow");
     const minimap = canvas?.querySelector('[data-testid="rf__minimap"]');
     if (!actionId || !canvas || !minimap) return;
-    ensureNextgenActionHistoryStyles();
     minimap.classList.add(NEXTGEN_ACTION_HISTORY_MINIMAP_CLASS);
     const existingControls = canvas.querySelector(
       `.${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS}`,
@@ -12237,9 +15401,12 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   function trimNextgenActionHistory() {
     const limit = getNextgenActionHistoryLimit();
     nextgenActionHistoryByAction.forEach((state) => {
-      state.undo.splice(0, Math.max(0, state.undo.length - limit));
-      state.redo.splice(0, Math.max(0, state.redo.length - limit));
-      persistNextgenActionHistoryState(state.actionId, state);
+      const trimmed =
+        state.undo.splice(0, Math.max(0, state.undo.length - limit)).length +
+        state.redo.splice(0, Math.max(0, state.redo.length - limit)).length;
+      if (trimmed) {
+        persistNextgenActionHistoryState(state.actionId, state);
+      }
     });
     updateNextgenActionHistoryControls();
     renderNextgenActionHistoryDialog();
@@ -12261,7 +15428,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       .forEach((minimap) =>
         minimap.classList.remove(NEXTGEN_ACTION_HISTORY_MINIMAP_CLASS),
       );
-    document.getElementById(NEXTGEN_ACTION_HISTORY_STYLE_ID)?.remove();
     if (nextgenActionHistoryDialogState) {
       closeNextgenActionHistoryDialog();
       nextgenActionHistoryDialogState.overlay.remove();
@@ -12303,6 +15469,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       });
     }
   }
+  /**
+   * Returns whether the current page is the Next-gen grouped-logs screen.
+   *
+   * @returns {boolean}
+   */
   function isNextgenLogsPage() {
     return (
       location.hostname.endsWith(".bettyblocks.com") &&
@@ -12384,39 +15555,52 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
 
   /**
    * Hooks the page's fetch implementation so filters selected in the log UI
-   * can be reused by the CSV request.
+   * can be reused by the CSV request. A wrapper that is still chained from an
+   * earlier capture is reactivated instead of wrapped again.
    *
    * @returns {void}
    */
   function captureNextgenLogGraphqlRequests() {
-    if (
-      nextgenLogDownloaderPatchedFetch ||
-      typeof pageWindow.fetch !== "function"
-    ) {
+    if (nextgenLogDownloaderPatchedFetch) {
+      nextgenLogDownloaderCaptureActive = true;
       return;
     }
 
-    nextgenLogDownloaderOriginalFetch = pageWindow.fetch;
-    nextgenLogDownloaderPatchedFetch = function patchedFetch(input, init) {
-      rememberNextgenLogGraphqlRequest(input, init);
-      return nextgenLogDownloaderOriginalFetch.apply(this, arguments);
+    if (typeof pageWindow.fetch !== "function") {
+      return;
+    }
+
+    const originalFetch = pageWindow.fetch;
+    const patchedFetch = function patchedFetch(input, init) {
+      if (nextgenLogDownloaderCaptureActive) {
+        rememberNextgenLogGraphqlRequest(input, init);
+      }
+      return originalFetch.apply(this, arguments);
     };
-    pageWindow.fetch = nextgenLogDownloaderPatchedFetch;
+    nextgenLogDownloaderOriginalFetch = originalFetch;
+    nextgenLogDownloaderPatchedFetch = patchedFetch;
+    nextgenLogDownloaderCaptureActive = true;
+    pageWindow.fetch = patchedFetch;
   }
 
   /**
    * Restores the page's fetch implementation if Power Browser still owns it.
+   * When other code has wrapped fetch since, the wrapper stays chained as an
+   * inactive pass-through and is reused by the next capture.
    *
    * @returns {void}
    */
   function releaseNextgenLogGraphqlCapture() {
+    nextgenLogDownloaderCaptureActive = false;
+
     if (
-      nextgenLogDownloaderPatchedFetch &&
-      pageWindow.fetch === nextgenLogDownloaderPatchedFetch
+      !nextgenLogDownloaderPatchedFetch ||
+      pageWindow.fetch !== nextgenLogDownloaderPatchedFetch
     ) {
-      pageWindow.fetch = nextgenLogDownloaderOriginalFetch;
+      return;
     }
 
+    pageWindow.fetch = nextgenLogDownloaderOriginalFetch;
     nextgenLogDownloaderOriginalFetch = null;
     nextgenLogDownloaderPatchedFetch = null;
   }
@@ -12496,51 +15680,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       location.hostname.split(".")[0];
     const apiUrl = new URL("/api/meta/graphql", location.origin);
     apiUrl.searchParams.set("applicationId", identifier);
-    const headers = {
-      accept: "*/*",
-      "application-identifier": identifier,
-      "content-type": "application/json",
-    };
-
-    if (csrfToken) {
-      headers["x-csrf-token"] = csrfToken;
-    }
-
-    const query = `query groupedLogs($page: Int!, $perPage: Int, $filter: GroupedLogsFilter!) {
-      groupedLogs(page: $page, perPage: $perPage, filter: $filter) {
-        pageInfo {
-          currentPage
-          totalCount
-          hasNextPage
-          lastPage
-          __typename
-        }
-        results {
-          logId
-          service
-          maxTimestamp
-          minTimestamp
-          level
-          action {
-            id
-            name
-            __typename
-          }
-          message {
-            summary
-            __typename
-          }
-          __typename
-        }
-        __typename
-      }
-    }`;
     const fetchImplementation =
       nextgenLogDownloaderOriginalFetch || pageWindow.fetch;
-    const response = await fetchImplementation.call(pageWindow, apiUrl.href, {
-      headers,
-      referrer: location.href,
-      body: JSON.stringify({
+    const data = await requestNextgenMetaGraphql(
+      {
         ...(csrfToken ? { _csrf_token: csrfToken } : {}),
         operationName: "groupedLogs",
         variables: {
@@ -12548,37 +15691,21 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           perPage: 1000000,
           filter,
         },
-        query,
-      }),
-      method: "POST",
-      mode: "cors",
-      credentials: "include",
-    });
+        query: ACTION_LOGS_QUERY,
+      },
+      {
+        identifier,
+        csrfToken,
+        url: apiUrl.href,
+        init: { referrer: location.href, mode: "cors" },
+        fetchWith: (resource, options) =>
+          fetchImplementation.call(pageWindow, resource, options),
+        statusMessage: (status) =>
+          `Grouped-logs request failed with HTTP ${status}.`,
+      },
+    );
 
-    if (!response.ok) {
-      throw new Error(
-        `Grouped-logs request failed with HTTP ${response.status}.`,
-      );
-    }
-
-    const payload = await response.json();
-    if (payload.errors?.length) {
-      throw new Error(
-        payload.errors.map((error) => error.message).join("; "),
-      );
-    }
-
-    return payload.data?.groupedLogs || { results: [] };
-  }
-
-  /**
-   * Escapes a value for the semicolon-delimited CSV file.
-   *
-   * @param {unknown} value
-   * @returns {string}
-   */
-  function nextgenLogCsvCell(value) {
-    return powerBrowserCsvCell(value);
+    return data?.groupedLogs || { results: [] };
   }
 
   /**
@@ -12631,20 +15758,13 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       ]),
     ];
     const csv = rows
-      .map((row) => row.map(nextgenLogCsvCell).join(";"))
+      .map((row) => row.map((cell) => powerBrowserCsvCell(cell)).join(";"))
       .join("\r\n");
-    const blob = new Blob([`\uFEFF${csv}`], {
-      type: "text/csv;charset=utf-8",
-    });
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-
-    link.href = objectUrl;
-    link.download = createNextgenLogFilename(filter);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+    downloadPowerBrowserTextFile(
+      createNextgenLogFilename(filter),
+      `\uFEFF${csv}`,
+      "text/csv;charset=utf-8",
+    );
   }
 
   /**
@@ -12653,13 +15773,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
    * @returns {void}
    */
   function ensureNextgenLogDownloaderStyle() {
-    if (document.getElementById("power-browser-log-downloader-style-v2")) {
-      return;
-    }
-
-    const style = document.createElement("style");
-    style.id = "power-browser-log-downloader-style-v2";
-    style.textContent = `
+    ensurePowerBrowserStyle(
+      "power-browser-log-downloader-style-v2",
+      `
       .power-browser-log-downloader-v2 {
         align-items: center;
         display: inline-flex;
@@ -12704,8 +15820,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       .power-browser-log-downloader-status-v2[data-status="error"] {
         color: #c52a3a;
       }
-    `;
-    (document.head || document.documentElement).appendChild(style);
+    `,
+    );
   }
 
   /**
@@ -12851,38 +15967,16 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     syncNextgenLogDownloader();
   }
 
-  function applySettingChange(navigator, definition, value) {
-    if (
-      [
-        "themeMode",
-        "iconOnlyMode",
-        "navigationBarStyle",
-        "settingsDialogSize",
-        "settingsTextSize",
-        "sandboxSwitcherShowApplicationName",
-      ].includes(definition.key)
-    ) {
-      applyAppearanceSettings(navigator);
-    }
-
-    if (definition.key === "settingsSectionsExpandedByDefault") {
-      if (settingsState) {
-        settingsState.sectionsExpanded = true;
-        renderSettingsTab(navigator);
-      }
-    }
-
-    if (
-      definition.key.endsWith("Hidden") ||
-      definition.key === "buttonB5Models" ||
-      definition.key === "buttonB5Monitoring" ||
-      definition.key === "sandboxSwitcherHidden" ||
-      definition.key.startsWith("nextgenNavigation")
-    ) {
-      applyNavigatorVisibilitySettings(navigator);
-    }
-
-    if (definition.key === "environmentSafetyBadge") {
+  /**
+   * Effects that bring the page in line with the stored settings. Each effect
+   * reads the current settings itself, except the per-setting effects that
+   * receive the changed value.
+   */
+  const settingChangeEffects = {
+    appearance: (navigator) => applyAppearanceSettings(navigator),
+    navigatorVisibility: (navigator) =>
+      applyNavigatorVisibilitySettings(navigator),
+    environmentBadge: (navigator, value) => {
       const showEnvironmentBadge = Boolean(value);
       navigator.environmentBadge.hidden = !showEnvironmentBadge;
       if (showEnvironmentBadge) {
@@ -12891,87 +15985,36 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       } else {
         delete navigator.navigatorBar.dataset.environment;
       }
-    }
-
-    if (definition.flag && currentPowerBrowserContext?.siteType) {
-      applyFeatureFlagSettings(currentPowerBrowserContext.siteType);
-    }
-
-    if (["extraHotfix", "extraAdvancedMode"].includes(definition.key)) {
-      applyBetty5Setting(definition.key, value);
-    }
-
-    if (definition.key === "extraHotfix") {
-      applyHotfixMenuState();
-    }
-
-    if (definition.key === "extraB5Highlighting") {
-      applyBetty5ActionHighlighting();
-    }
-
-    if (definition.key === "extraB5PasswordRevealer") {
-      applyBetty5PasswordRevealer();
-    }
-
-    if (definition.key === "extraB5VariableSearch") {
-      applyBetty5VariableSearch();
-    }
-
-    if (definition.key === "extraPageUIRemoveUneditableLayer") {
-      applyUiBuilderMaskSetting();
-    }
-
-    if (definition.key === "nextgenLogDumpDownloader") {
-      syncNextgenLogDownloader();
-    }
-
-    if (definition.key === "nextgenEditableActionPlayground") {
-      applyNextgenActionPlaygroundSetting();
-    }
-
-    if (definition.key === "nextgenActionTypeIcons") {
-      applyNextgenActionTypeIconsSetting();
-    }
-
-    if (definition.key === "nextgenAlwaysShowActionName") {
-      applyNextgenAlwaysShowActionNameSetting();
-    }
-
-    if (definition.key === "nextgenSubActionAutoName") {
-      applyNextgenSubActionAutoNameSetting();
-    }
-
-    if (
-      [
-        "nextgenDuplicateActionStep",
-        "nextgenActionStepQuickActions",
-        "nextgenActionStepCopyPaste",
-      ].includes(definition.key)
-    ) {
-      applyNextgenDuplicateActionStepSetting();
-    }
-
-    if (definition.key === "nextgenActionStepPasteShortcut") {
-      resetNextgenActionStepPasteShortcut();
-    }
-
-    if (
-      [
-        "nextgenActionStepHistory",
-        "nextgenActionStepHistoryLength",
-      ].includes(definition.key)
-    ) {
-      applyNextgenActionStepHistorySetting();
-    }
-
-    if (
-      definition.key === "runtimeSearchResultTypes" &&
-      modelSearchState?.dialog.classList.contains("open")
-    ) {
-      renderModelSearchResults();
-    }
-
-    if (definition.key === "extraModelSearchShortcut") {
+    },
+    featureFlags: () => {
+      if (currentPowerBrowserContext?.siteType) {
+        applyFeatureFlagSettings(currentPowerBrowserContext.siteType);
+      }
+    },
+    hotfixCookie: (_navigator, value) =>
+      applyBetty5Setting("extraHotfix", value),
+    advancedModeCookie: (_navigator, value) =>
+      applyBetty5Setting("extraAdvancedMode", value),
+    hotfixMenu: () => applyHotfixMenuState(),
+    actionHighlighting: () => applyBetty5ActionHighlighting(),
+    passwordRevealer: () => applyBetty5PasswordRevealer(),
+    variableSearch: () => applyBetty5VariableSearch(),
+    modernBackoffice: () => applyBetty5ModernBackofficeSetting(),
+    uiBuilderMask: () => applyUiBuilderMaskSetting(),
+    logDownloader: () => syncNextgenLogDownloader(),
+    actionPlayground: () => applyNextgenActionPlaygroundSetting(),
+    actionTypeIcons: () => applyNextgenActionTypeIconsSetting(),
+    alwaysShowActionName: () => applyNextgenAlwaysShowActionNameSetting(),
+    subActionAutoName: () => applyNextgenSubActionAutoNameSetting(),
+    actionStepTools: () => applyNextgenDuplicateActionStepSetting(),
+    pasteShortcut: () => resetNextgenActionStepPasteShortcut(),
+    actionStepHistory: () => applyNextgenActionStepHistorySetting(),
+    quickSwitcherResults: () => {
+      if (modelSearchState?.dialog.classList.contains("open")) {
+        renderModelSearchResults();
+      }
+    },
+    quickSwitcherShortcut: (navigator, value) => {
       if (modelSearchState) {
         modelSearchState.shortcut.textContent = String(value || "");
       }
@@ -12979,19 +16022,94 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         "buttonRuntimeModelSearch",
       );
       if (searchButton) {
-        searchButton.title = `Quick switcher+ (${value || "No shortcut"})`;
+        setNavigatorTooltip(
+          searchButton,
+          `Quick switcher+ (${value || "No shortcut"})`,
+        );
       }
+    },
+  };
+
+  /**
+   * Setting keys and the effects, in order, that apply them. Keys ending in
+   * "Hidden" or starting with "nextgenNavigation" also update the navigator
+   * visibility, and settings with a feature flag update the flags.
+   */
+  const settingChangeEffectsByKey = {
+    themeMode: ["appearance", "modernBackoffice"],
+    iconOnlyMode: ["appearance"],
+    navigationBarStyle: ["appearance"],
+    settingsDialogSize: ["appearance"],
+    settingsTextSize: ["appearance"],
+    sandboxSwitcherShowApplicationName: ["appearance"],
+    buttonB5Models: ["navigatorVisibility"],
+    buttonB5Monitoring: ["navigatorVisibility"],
+    environmentSafetyBadge: ["environmentBadge"],
+    extraHotfix: ["hotfixCookie", "hotfixMenu"],
+    extraAdvancedMode: ["advancedModeCookie"],
+    extraB5Highlighting: ["actionHighlighting"],
+    extraB5PasswordRevealer: ["passwordRevealer"],
+    extraB5VariableSearch: ["variableSearch"],
+    extraB5ModernBackoffice: ["modernBackoffice"],
+    extraPageUIRemoveUneditableLayer: ["uiBuilderMask"],
+    nextgenLogDumpDownloader: ["logDownloader"],
+    nextgenEditableActionPlayground: ["actionPlayground"],
+    nextgenActionTypeIcons: ["actionTypeIcons"],
+    nextgenAlwaysShowActionName: ["alwaysShowActionName"],
+    nextgenSubActionAutoName: ["subActionAutoName"],
+    nextgenDuplicateActionStep: ["actionStepTools"],
+    nextgenActionStepQuickActions: ["actionStepTools"],
+    nextgenActionStepCopyPaste: ["actionStepTools"],
+    nextgenActionStepPasteShortcut: ["pasteShortcut"],
+    nextgenActionStepHistory: ["actionStepHistory"],
+    nextgenActionStepHistoryLength: ["actionStepHistory"],
+    runtimeSearchResultTypes: ["quickSwitcherResults"],
+    extraModelSearchShortcut: ["quickSwitcherShortcut"],
+  };
+
+  function getSettingChangeEffects(definition) {
+    const effects = [...(settingChangeEffectsByKey[definition.key] || [])];
+    if (
+      definition.key.endsWith("Hidden") ||
+      definition.key.startsWith("nextgenNavigation")
+    ) {
+      effects.push("navigatorVisibility");
     }
+    if (definition.flag) {
+      effects.push("featureFlags");
+    }
+    return [...new Set(effects)];
+  }
+
+  function applySettingChange(navigator, definition, value) {
+    getSettingChangeEffects(definition).forEach((effect) =>
+      settingChangeEffects[effect](navigator, value),
+    );
+  }
+
+  /**
+   * Applies several settings, running each distinct effect once, at the
+   * position of the first setting that needs it.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @param {object[]} definitions
+   * @returns {void}
+   */
+  function applySettingChanges(navigator, definitions) {
+    const applied = new Set();
+    definitions.forEach((definition) => {
+      const value = getSettingValue(definition.key);
+      getSettingChangeEffects(definition).forEach((effect) => {
+        if (!applied.has(effect)) {
+          applied.add(effect);
+          settingChangeEffects[effect](navigator, value);
+        }
+      });
+    });
   }
 
   function applyEffectiveSettings(navigator) {
-    SettingsDefinitions.forEach((definition) => {
-      applySettingChange(
-        navigator,
-        definition,
-        getSettingValue(definition.key),
-      );
-    });
+    applySettingChanges(navigator, SettingsDefinitions);
   }
 
   function formatShortcutEvent(event) {
@@ -13032,6 +16150,40 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     container.appendChild(section);
   }
 
+  function createSettingsButton(label, className = null, onClick = null) {
+    return el("button", {
+      type: "button",
+      className: ["power-browser-button-v2", className].filter(Boolean).join(" "),
+      textContent: label,
+      onClick,
+    });
+  }
+
+  const SETTINGS_DIAGNOSTIC_STATUSES = Object.freeze({
+    idle: { label: "Not checked", tone: "neutral" },
+    loading: { label: "Loading", tone: "info" },
+    success: { label: "OK", tone: "success" },
+    warning: { label: "Warning", tone: "warn" },
+    error: { label: "Error", tone: "danger" },
+  });
+
+  function appendSettingsInfoEmpty(message) {
+    settingsState.list.appendChild(
+      el("div", { className: "power-browser-settings-info-empty-v2", textContent: message }),
+    );
+  }
+
+  /**
+   * @param {object} application An application-family member.
+   * @returns {"Production"|"Sandbox"|"Branch"}
+   */
+  function getApplicationEnvironmentLabel(application) {
+    if (!application.parentId && !application.parent) {
+      return "Production";
+    }
+    return application.isBranch ? "Branch" : "Sandbox";
+  }
+
   /**
    * Creates a read-only information card.
    *
@@ -13047,33 +16199,21 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     status = "",
     copyable = true,
   ) {
-    const card = document.createElement("div");
-    card.className =
-      "power-browser-settings-card-v2 power-browser-settings-info-card-v2";
-    const heading = document.createElement("div");
-    heading.className = "power-browser-settings-info-title-v2";
-    const headingText = document.createElement("span");
-    headingText.textContent = title;
-    heading.appendChild(headingText);
+    const heading = el("div", { className: "power-browser-settings-info-title-v2" }, [
+      el("span", { textContent: title }),
+    ]);
     if (status) {
-      const badge = document.createElement("span");
-      badge.className =
-        "power-browser-settings-info-status-v2";
-      badge.textContent = status;
-      heading.appendChild(badge);
+      heading.appendChild(
+        el("span", {
+          className: "power-browser-chip-v2",
+          dataset: { tone: "success" },
+          textContent: status,
+        }),
+      );
     }
 
-    const grid = document.createElement("dl");
-    grid.className = "power-browser-settings-info-grid-v2";
+    const grid = el("dl", { className: "power-browser-settings-info-grid-v2" });
     entries.forEach(([label, rawValue]) => {
-      const item = document.createElement("div");
-      item.className = "power-browser-settings-info-item-v2";
-      const term = document.createElement("dt");
-      term.textContent = label;
-      const valueRow = document.createElement("div");
-      valueRow.className =
-        "power-browser-settings-info-value-v2";
-      const value = document.createElement("dd");
       const hasValue =
         rawValue !== null &&
         rawValue !== undefined &&
@@ -13081,14 +16221,14 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       const displayValue = hasValue
         ? String(rawValue)
         : "Unavailable";
-      value.textContent = displayValue;
-      valueRow.appendChild(value);
+      const valueRow = el("div", { className: "power-browser-settings-info-value-v2" }, [
+        el("dd", { textContent: displayValue }),
+      ]);
       if (hasValue && copyable) {
-        const copyButton = document.createElement("button");
-        copyButton.type = "button";
-        copyButton.className =
-          "power-browser-settings-copy-value-v2";
-        copyButton.textContent = "Copy";
+        const copyButton = createSettingsButton(
+          "Copy",
+          "power-browser-settings-copy-value-v2",
+        );
         copyButton.setAttribute(
           "aria-label",
           `Copy ${label}`,
@@ -13104,12 +16244,18 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         });
         valueRow.appendChild(copyButton);
       }
-      item.appendChild(term);
-      item.appendChild(valueRow);
-      grid.appendChild(item);
+      grid.appendChild(
+        el("div", { className: "power-browser-settings-info-item-v2" }, [
+          el("dt", { textContent: label }),
+          valueRow,
+        ]),
+      );
     });
-    card.appendChild(heading);
-    card.appendChild(grid);
+    const card = el("div", {
+      className:
+        "power-browser-settings-card-v2 power-browser-settings-info-card-v2",
+    });
+    card.append(heading, grid);
     return card;
   }
 
@@ -13191,10 +16337,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     } catch (error) {
       return {
         status: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Unable to inspect the runtime bearer.",
+        message: getPowerBrowserErrorMessage(
+          error,
+          "Unable to inspect the runtime bearer.",
+        ),
         details: {
           available: true,
           validJwt: false,
@@ -13211,20 +16357,28 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
    * @returns {HTMLElement}
    */
   function createSettingsDiagnosticCard(title, diagnostic) {
-    const card = document.createElement("div");
-    card.className = "power-browser-settings-diagnostic-v2";
-    card.dataset.status = diagnostic.status || "idle";
-    const heading = document.createElement("strong");
-    heading.textContent = title;
-    const message = document.createElement("span");
-    message.textContent = diagnostic.message || "No status available.";
-    card.appendChild(heading);
-    card.appendChild(message);
+    const status = diagnostic.status || "idle";
+    const card = el("div", {
+      className: "power-browser-settings-diagnostic-v2",
+      dataset: { status },
+    });
+    card.append(
+      el("div", { className: "power-browser-settings-diagnostic-title-v2" }, [
+        el("strong", { textContent: title }),
+        el("span", {
+          className: "power-browser-chip-v2",
+          dataset: {
+            tone: SETTINGS_DIAGNOSTIC_STATUSES[status]?.tone || "neutral",
+          },
+          textContent: SETTINGS_DIAGNOSTIC_STATUSES[status]?.label || status,
+        }),
+      ]),
+      el("span", { textContent: diagnostic.message || "No status available." }),
+    );
     if (diagnostic.updatedAt) {
-      const updated = document.createElement("span");
-      updated.textContent =
-        `Updated ${formatSettingsInfoDate(diagnostic.updatedAt)}`;
-      card.appendChild(updated);
+      card.appendChild(
+        el("span", { textContent: `Updated ${formatSettingsInfoDate(diagnostic.updatedAt)}` }),
+      );
     }
     return card;
   }
@@ -13237,11 +16391,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   function buildPowerBrowserDiagnosticSummary() {
     const context = currentPowerBrowserContext;
     const bearer = getBearerDiagnostic();
-    const applicationFamily = Array.isArray(context?.applicationFamily)
-      ? context.applicationFamily
-      : context?.applicationFamily
-        ? [context.applicationFamily]
-        : [];
+    const applicationFamily = toApplicationFamilyList(
+      context?.applicationFamily,
+    );
 
     return {
       generatedAt: new Date().toISOString(),
@@ -13266,9 +16418,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       healthIssues: redactDiagnosticValue(powerBrowserHealthIssues),
       authentication: redactDiagnosticValue(applicationAuthState.current),
       timeline: diagnosticTimeline.entries(),
-      csrfAvailable: Boolean(
-        getCsrfToken() || getNextgenLogCsrfToken(),
-      ),
+      csrfAvailable: Boolean(getNextgenCsrfToken()),
       bearer: bearer.details,
     };
   }
@@ -13297,24 +16447,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       identifier,
       applicationFamily,
     });
-    configureNavigator(navigator, {
-      artifactData,
-      siteType,
-      identifier,
-      applicationFamily,
-    });
-    configureApplicationSwitcher(
-      navigator,
-      applicationFamily,
-      identifier,
-      siteType,
-    );
-    configureModelSearch(
-      navigator,
-      artifactData,
-      identifier,
-      applicationFamily,
-    );
+    configurePowerBrowserFromContext(navigator, [
+      "navigator",
+      "applicationSwitcher",
+      "modelSearch",
+    ]);
     if (
       powerBrowserDiagnostics.artifact.status === "error" ||
       powerBrowserDiagnostics.applicationFamily.status === "error"
@@ -13338,12 +16475,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       "Diagnostics",
       3,
     );
-    const diagnostics = document.createElement("div");
-    diagnostics.className =
-      "power-browser-settings-diagnostics-v2";
-    const csrfAvailable = Boolean(
-      getCsrfToken() || getNextgenLogCsrfToken(),
-    );
+    const diagnostics = el("div", { className: "power-browser-settings-diagnostics-v2" });
+    const csrfAvailable = Boolean(getNextgenCsrfToken());
     [
       ["Artifact", powerBrowserDiagnostics.artifact],
       ["Extension health", powerBrowserDiagnostics.health],
@@ -13382,30 +16515,23 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
     settingsState.list.appendChild(diagnostics);
 
-    const actions = document.createElement("div");
-    actions.className = "power-browser-settings-actions-v2";
-    const refreshButton = document.createElement("button");
-    refreshButton.type = "button";
-    refreshButton.className = "power-browser-settings-action-v2";
-    refreshButton.textContent = "Refresh data";
-    const copyButton = document.createElement("button");
-    copyButton.type = "button";
-    copyButton.className = "power-browser-settings-action-v2";
-    copyButton.textContent = "Copy diagnostics";
-    const artifactButton = document.createElement("button");
-    artifactButton.type = "button";
-    artifactButton.className = "power-browser-settings-action-v2";
-    artifactButton.textContent = "Artifact Explorer";
+    const [refreshButton, copyButton, artifactButton] = [
+      "Refresh data",
+      "Copy diagnostics",
+      "Artifact Explorer",
+    ].map((label) =>
+      createSettingsButton(label),
+    );
     artifactButton.disabled = !currentPowerBrowserContext?.artifactData;
     artifactButton.addEventListener("click", () => {
       closeSettings();
       openArtifactExplorer(navigator);
     });
-    const status = document.createElement("span");
-    status.className =
-      "power-browser-settings-operation-status-v2";
-    status.setAttribute("role", "status");
-    status.setAttribute("aria-live", "polite");
+    const status = el("span", {
+      className: "power-browser-settings-operation-status-v2",
+      role: "status",
+      "aria-live": "polite",
+    });
     if (settingsState.infoOperationStatus) {
       status.dataset.status =
         settingsState.infoOperationStatus.status;
@@ -13435,10 +16561,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       } catch (error) {
         settingsState.infoOperationStatus = {
           status: "error",
-          message:
-            error instanceof Error
-              ? error.message
-              : "Unable to refresh data.",
+          message: getPowerBrowserErrorMessage(
+            error,
+            "Unable to refresh data.",
+          ),
         };
         status.dataset.status = "error";
         status.textContent =
@@ -13468,13 +16594,14 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         "Redacted Power Browser diagnostics copied.",
       );
     });
-    actions.append(
-      refreshButton,
-      copyButton,
-      artifactButton,
-      status,
+    settingsState.list.appendChild(
+      el("div", { className: "power-browser-settings-actions-v2" }, [
+        refreshButton,
+        copyButton,
+        artifactButton,
+        status,
+      ]),
     );
-    settingsState.list.appendChild(actions);
 
     appendSettingsSectionHeading(
       settingsState.list,
@@ -13518,23 +16645,28 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       "Event timeline",
       5,
     );
-    const timeline = document.createElement("ol");
-    timeline.className = "power-browser-settings-timeline-v2";
+    const timeline = el("ol", { className: "power-browser-settings-timeline-v2" });
     const entries = diagnosticTimeline.entries().slice(-50).reverse();
     if (!entries.length) {
-      const empty = document.createElement("li");
-      empty.textContent = "No diagnostic events recorded yet.";
-      timeline.appendChild(empty);
+      timeline.appendChild(
+        el("li", { textContent: "No diagnostic events recorded yet." }),
+      );
     } else {
       entries.forEach((entry) => {
-        const item = document.createElement("li");
-        item.dataset.status = entry.status;
-        const metadata = document.createElement("span");
-        metadata.textContent = `${formatSettingsInfoDate(entry.timestamp)} · ${entry.source}`;
-        const message = document.createElement("strong");
-        message.textContent = entry.message;
-        item.append(metadata, message);
-        timeline.appendChild(item);
+        timeline.appendChild(
+          el("li", { dataset: { status: entry.status } }, [
+            el("span", {
+              textContent: [
+                formatSettingsInfoDate(entry.timestamp),
+                entry.source,
+                entry.status,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            }),
+            el("strong", { textContent: entry.message }),
+          ]),
+        );
       });
     }
     settingsState.list.appendChild(timeline);
@@ -13585,12 +16717,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           [
             "Environment",
             currentApplication
-              ? currentApplication.parentId ||
-                currentApplication.parent
-                ? currentApplication.isBranch
-                  ? "Branch"
-                  : "Sandbox"
-                : "Production"
+              ? getApplicationEnvironmentLabel(currentApplication)
               : "Unavailable",
           ],
           [
@@ -13618,11 +16745,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       1,
     );
     if (!applications.length) {
-      const empty = document.createElement("div");
-      empty.className = "power-browser-settings-info-empty-v2";
-      empty.textContent =
-        "Application-family information is unavailable. Sign in to My Betty Blocks and reload the page.";
-      settingsState.list.appendChild(empty);
+      appendSettingsInfoEmpty(
+        "Application-family information is unavailable. Sign in to My Betty Blocks and reload the page.",
+      );
     } else {
       applications.forEach(({ application, depth }) => {
         const permissions = application.permissions || {};
@@ -13631,19 +16756,13 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           : permissions.isMember
             ? "Member"
             : "No access";
-        const environment =
-          application.parentId || application.parent
-            ? application.isBranch
-              ? "Branch"
-              : "Sandbox"
-            : "Production";
         settingsState.list.appendChild(
           createSettingsInfoCard(
             `${depth ? `${"↳ ".repeat(depth)}` : ""}${application.name || application.identifier}`,
             [
               ["Identifier", application.identifier],
               ["Application UUID", application.appUuid],
-              ["Environment", environment],
+              ["Environment", getApplicationEnvironmentLabel(application)],
               ["Parent", application.parent?.name || "None"],
               [
                 "Application zone",
@@ -13673,11 +16792,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       2,
     );
     if (!artifactData) {
-      const empty = document.createElement("div");
-      empty.className = "power-browser-settings-info-empty-v2";
-      empty.textContent =
-        "No artifact was retrieved for this application.";
-      settingsState.list.appendChild(empty);
+      appendSettingsInfoEmpty("No artifact was retrieved for this application.");
     } else {
       const currentEndpoint = getCurrentEndpoint(artifactData);
       settingsState.list.appendChild(
@@ -13786,22 +16901,13 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   ) {
     const blob = new Blob([text], { type: mimeType });
     const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = filename;
+    const link = el("a", { href: objectUrl, download: filename });
     document.body.appendChild(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
   }
 
-  /**
-   * Validates and applies an imported settings document.
-   *
-   * @param {unknown} payload
-   * @param {ReturnType<typeof initializeNavigator>} navigator
-   * @returns {{applied: number, ignored: number}}
-   */
   function isValidImportedSettingValue(definition, value) {
     return (
       (definition.type === "toggle" &&
@@ -13825,6 +16931,58 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     );
   }
 
+  /**
+   * Keeps the known settings of an imported object and counts unknown keys.
+   * Throws on the first known setting with an invalid value.
+   *
+   * @param {object} settings
+   * @returns {{entries: Array<[string, unknown]>, ignored: number}}
+   */
+  function validateImportedSettings(settings) {
+    let ignored = 0;
+    const entries = Object.entries(settings).filter(([key, value]) => {
+      const definition = getSettingDefinition(key);
+      if (!definition) {
+        ignored += 1;
+        return false;
+      }
+      if (!isValidImportedSettingValue(definition, value)) {
+        throw new Error(
+          `Setting “${definition.label}” has an invalid value.`,
+        );
+      }
+      return true;
+    });
+    return { entries, ignored };
+  }
+
+  /**
+   * Stores the display name of an application profile, or removes it when
+   * the name is empty.
+   *
+   * @param {string} identifier
+   * @param {string} name
+   * @returns {void}
+   */
+  function setApplicationProfileName(identifier, name) {
+    const names = {
+      ...GM_getValue("powerBrowserApplicationProfileNames", {}),
+    };
+    if (name) {
+      names[identifier] = name;
+    } else {
+      delete names[identifier];
+    }
+    GM_setValue("powerBrowserApplicationProfileNames", names);
+  }
+
+  /**
+   * Validates and applies an imported settings document.
+   *
+   * @param {unknown} payload
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @returns {{applied: number, ignored: number}}
+   */
   function importPowerBrowserSettings(payload, navigator) {
     if (!payload || typeof payload !== "object") {
       throw new Error("The imported file must contain a JSON object.");
@@ -13840,42 +16998,24 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       ) {
         throw new Error("This application profile is invalid.");
       }
-      const settings = {};
-      let ignored = 0;
-      Object.entries(payload.settings).forEach(([key, value]) => {
-        const definition = getSettingDefinition(key);
-        if (!definition) {
-          ignored += 1;
-          return;
-        }
-        if (!isValidImportedSettingValue(definition, value)) {
-          throw new Error(
-            `Setting “${definition.label}” has an invalid value.`,
-          );
-        }
-        settings[key] = value;
-      });
-      if (!Object.keys(settings).length) {
+      const { entries, ignored } = validateImportedSettings(
+        payload.settings,
+      );
+      if (!entries.length) {
         throw new Error(
           "The application profile contains no recognized settings.",
         );
       }
       GM_setValue("powerBrowserApplicationProfiles", {
         ...getApplicationProfiles(),
-        [payload.identifier]: settings,
+        [payload.identifier]: Object.fromEntries(entries),
       });
       if (typeof payload.name === "string" && payload.name.trim()) {
-        GM_setValue("powerBrowserApplicationProfileNames", {
-          ...GM_getValue(
-            "powerBrowserApplicationProfileNames",
-            {},
-          ),
-          [payload.identifier]: payload.name.trim(),
-        });
+        setApplicationProfileName(payload.identifier, payload.name.trim());
       }
       applyEffectiveSettings(navigator);
       return {
-        applied: Object.keys(settings).length,
+        applied: entries.length,
         ignored,
       };
     }
@@ -13890,27 +17030,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       !Array.isArray(payload.settings)
         ? payload.settings
         : payload;
-    let ignored = 0;
-    const validatedSettings = [];
-
-    Object.entries(importedSettings).forEach(([key, value]) => {
-      const definition = getSettingDefinition(key);
-      if (!definition) {
-        ignored += 1;
-        return;
-      }
-
-      if (!isValidImportedSettingValue(definition, value)) {
-        throw new Error(
-          `Setting “${definition.label}” has an invalid value.`,
-        );
-      }
-
-      validatedSettings.push({
-        definition,
-        value,
-      });
-    });
+    const validated = validateImportedSettings(importedSettings);
+    const validatedSettings = validated.entries;
+    let { ignored } = validated;
 
     if (!validatedSettings.length) {
       throw new Error(
@@ -13929,26 +17051,17 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           if (!identifier || !settings || typeof settings !== "object" || Array.isArray(settings)) {
             throw new Error("This application profile is invalid.");
           }
-          const entries = Object.entries(settings).filter(([key, value]) => {
-            const definition = getSettingDefinition(key);
-            if (!definition) {
-              ignored += 1;
-              return false;
-            }
-            if (!isValidImportedSettingValue(definition, value)) {
-              throw new Error(`Setting “${definition.label}” has an invalid value.`);
-            }
-            return true;
-          });
-          return [identifier, Object.fromEntries(entries)];
+          const profile = validateImportedSettings(settings);
+          ignored += profile.ignored;
+          return [identifier, Object.fromEntries(profile.entries)];
         }),
       );
     }
 
     // A full backup contains global values, regardless of the editor's scope.
     // Validate every profile before writing or applying any imported settings.
-    validatedSettings.forEach(({ definition, value }) => {
-      GM_setValue(definition.key, value);
+    validatedSettings.forEach(([key, value]) => {
+      GM_setValue(key, value);
     });
     if (validatedProfiles !== undefined) {
       GM_setValue(
@@ -13987,40 +17100,23 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       "Data",
       2,
     );
-    const card = document.createElement("div");
-    card.className =
-      "power-browser-settings-card-v2 power-browser-settings-info-card-v2 power-browser-settings-data-v2";
-    const heading = document.createElement("div");
-    heading.className = "power-browser-settings-info-title-v2";
-    heading.textContent = "Backup and restore";
-    const description = document.createElement("span");
-    description.className =
-      "power-browser-settings-description-v2";
-    description.textContent =
-      "Export your preferences as JSON or restore a validated Power Browser settings file.";
-    const actions = document.createElement("div");
-    actions.className = "power-browser-settings-actions-v2";
-    const exportButton = document.createElement("button");
-    exportButton.type = "button";
-    exportButton.className = "power-browser-settings-action-v2";
-    exportButton.textContent = "Export file";
-    const copyButton = document.createElement("button");
-    copyButton.type = "button";
-    copyButton.className = "power-browser-settings-action-v2";
-    copyButton.textContent = "Copy JSON";
-    const importButton = document.createElement("button");
-    importButton.type = "button";
-    importButton.className = "power-browser-settings-action-v2";
-    importButton.textContent = "Import file";
-    const fileInput = document.createElement("input");
-    fileInput.type = "file";
-    fileInput.accept = "application/json,.json";
-    fileInput.className = "power-browser-settings-file-input-v2";
-    fileInput.hidden = true;
-    fileInput.setAttribute("aria-hidden", "true");
-    const status = document.createElement("span");
-    status.className =
-      "power-browser-settings-operation-status-v2";
+    const [exportButton, copyButton, importButton] = [
+      "Export file",
+      "Copy JSON",
+      "Import file",
+    ].map((label) =>
+      createSettingsButton(label),
+    );
+    const fileInput = el("input", {
+      type: "file",
+      accept: "application/json,.json",
+      className: "power-browser-settings-file-input-v2",
+      hidden: true,
+      "aria-hidden": "true",
+    });
+    const status = el("span", {
+      className: "power-browser-settings-operation-status-v2",
+    });
     if (settingsState.operationStatus) {
       status.dataset.status =
         settingsState.operationStatus.status;
@@ -14074,23 +17170,37 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         renderSettingsTab(navigator);
       } catch (error) {
         status.dataset.status = "error";
-        status.textContent =
-          error instanceof Error
-            ? error.message
-            : "Unable to import settings.";
+        status.textContent = getPowerBrowserErrorMessage(
+          error,
+          "Unable to import settings.",
+        );
         importButton.disabled = false;
         fileInput.value = "";
       }
     });
 
-    actions.append(
-      exportButton,
-      copyButton,
-      importButton,
-      fileInput,
-      status,
+    const card = el("div", {
+      className:
+        "power-browser-settings-card-v2 power-browser-settings-info-card-v2 power-browser-settings-data-v2",
+    });
+    card.append(
+      el("div", {
+        className: "power-browser-settings-info-title-v2",
+        textContent: "Backup and restore",
+      }),
+      el("span", {
+        className: "power-browser-settings-description-v2",
+        textContent:
+          "Export your preferences as JSON or restore a validated Power Browser settings file.",
+      }),
+      el("div", { className: "power-browser-settings-actions-v2" }, [
+        exportButton,
+        copyButton,
+        importButton,
+        fileInput,
+        status,
+      ]),
     );
-    card.append(heading, description, actions);
     settingsState.list.appendChild(card);
   }
 
@@ -14101,12 +17211,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       "Updates",
       1,
     );
-    const card = document.createElement("div");
-    card.className =
-      "power-browser-settings-card-v2 power-browser-settings-update-v2";
-    const copy = document.createElement("div");
-    copy.className = "power-browser-settings-copy-v2";
-    const title = document.createElement("strong");
+    const title = el("strong");
     const currentVersion = String(
       globalThis.GM_info?.script?.version || "unknown",
     );
@@ -14115,9 +17220,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       : powerBrowserUpdateState?.development
         ? `Development version ${currentVersion}`
       : `Power Browser ${currentVersion}`;
-    const description = document.createElement("span");
-    description.className =
-      "power-browser-settings-description-v2";
+    const description = el("span", {
+      className: "power-browser-settings-description-v2",
+    });
     description.textContent = powerBrowserUpdateState?.checking
       ? "Checking GitHub Releases…"
       : powerBrowserUpdateState?.error
@@ -14127,53 +17232,46 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           : powerBrowserUpdateState?.development
             ? `This build is newer than the latest public release (${powerBrowserUpdateState.version}).`
           : "You are using the latest published release.";
-    copy.append(title, description);
-    const actions = document.createElement("div");
-    actions.className =
-      "power-browser-settings-profile-actions-v2";
+    const actions = el("div", {
+      className: "power-browser-settings-profile-actions-v2",
+    });
     if (powerBrowserUpdateState?.available) {
-      const install = document.createElement("button");
-      install.type = "button";
-      install.textContent = "Install update";
-      install.addEventListener("click", () =>
-        openPowerBrowserTab(powerBrowserUpdateState.downloadUrl),
+      actions.appendChild(
+        createSettingsButton(
+          "Install update",
+          "power-browser-button-primary-v2",
+          () => openPowerBrowserTab(powerBrowserUpdateState.downloadUrl),
+        ),
       );
-      actions.appendChild(install);
     }
     if (powerBrowserUpdateState?.development) {
-      const latestRelease = document.createElement("button");
-      latestRelease.type = "button";
-      latestRelease.textContent = "See latest release";
-      latestRelease.addEventListener("click", () =>
-        openPowerBrowserTab(powerBrowserUpdateState.releaseUrl),
+      actions.append(
+        createSettingsButton("See latest release", null, () =>
+          openPowerBrowserTab(powerBrowserUpdateState.releaseUrl),
+        ),
+        createSettingsButton("Show what’s new", null, () =>
+          openPowerBrowserEducation(navigator, "updated"),
+        ),
+        createSettingsButton("Show welcome", null, () =>
+          openPowerBrowserEducation(navigator, "welcome"),
+        ),
       );
-      actions.appendChild(latestRelease);
-
-      const whatsNew = document.createElement("button");
-      whatsNew.type = "button";
-      whatsNew.textContent = "Show what’s new";
-      whatsNew.addEventListener("click", () =>
-        openPowerBrowserEducation(navigator, "updated"),
-      );
-      const welcome = document.createElement("button");
-      welcome.type = "button";
-      welcome.textContent = "Show welcome";
-      welcome.addEventListener("click", () =>
-        openPowerBrowserEducation(navigator, "welcome"),
-      );
-      actions.append(whatsNew, welcome);
     }
-    const check = document.createElement("button");
-    check.type = "button";
-    check.textContent = "Check now";
-    check.disabled = Boolean(powerBrowserUpdateState?.checking);
-    check.addEventListener("click", () => {
+    const check = createSettingsButton("Check now", null, () => {
       void checkPowerBrowserReleaseUpdate(navigator, {
         force: true,
       });
     });
+    check.disabled = Boolean(powerBrowserUpdateState?.checking);
     actions.appendChild(check);
-    card.append(copy, actions);
+    const card = el("div", {
+      className:
+        "power-browser-settings-card-v2 power-browser-settings-update-v2",
+    });
+    card.append(
+      el("div", { className: "power-browser-settings-copy-v2" }, [title, description]),
+      actions,
+    );
     settingsState.list.appendChild(card);
   }
 
@@ -14191,11 +17289,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         Object.keys(profiles[identifier]).length > 0,
     );
     if (!identifiers.length) {
-      const empty = document.createElement("div");
-      empty.className = "power-browser-settings-info-empty-v2";
-      empty.textContent =
-        "No application-specific overrides have been saved yet.";
-      settingsState.list.appendChild(empty);
+      appendSettingsInfoEmpty(
+        "No application-specific overrides have been saved yet.",
+      );
       return;
     }
 
@@ -14222,25 +17318,18 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         ),
       )
       .forEach((identifier) => {
-        const card = document.createElement("div");
-        card.className =
-          "power-browser-settings-card-v2 power-browser-settings-profile-v2";
-        const copy = document.createElement("div");
-        copy.className = "power-browser-settings-copy-v2";
-        const name = document.createElement("input");
-        name.type = "text";
-        name.className = "power-browser-settings-profile-name-v2";
-        name.value =
-          profileNames[identifier] ||
-          knownApplications[identifier]?.name ||
-          identifier;
-        name.setAttribute(
-          "aria-label",
-          `Profile name for ${identifier}`,
-        );
-        const description = document.createElement("span");
-        description.className =
-          "power-browser-settings-description-v2";
+        const name = el("input", {
+          type: "text",
+          className: "power-browser-settings-profile-name-v2",
+          value:
+            profileNames[identifier] ||
+            knownApplications[identifier]?.name ||
+            identifier,
+          "aria-label": `Profile name for ${identifier}`,
+        });
+        const description = el("span", {
+          className: "power-browser-settings-description-v2",
+        });
         const overrideCount = Object.keys(
           profiles[identifier],
         ).length;
@@ -14250,34 +17339,15 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
             ? " · Current application"
             : "");
         name.addEventListener("change", () => {
-          const nextNames = {
-            ...GM_getValue(
-              "powerBrowserApplicationProfileNames",
-              {},
-            ),
-          };
           const value = name.value.trim();
-          if (value) {
-            nextNames[identifier] = value;
-          } else {
-            delete nextNames[identifier];
+          if (!value) {
             name.value =
               knownApplications[identifier]?.name || identifier;
           }
-          GM_setValue(
-            "powerBrowserApplicationProfileNames",
-            nextNames,
-          );
+          setApplicationProfileName(identifier, value);
         });
-        copy.append(name, description);
 
-        const actions = document.createElement("div");
-        actions.className =
-          "power-browser-settings-profile-actions-v2";
-        const exportButton = document.createElement("button");
-        exportButton.type = "button";
-        exportButton.textContent = "Export";
-        exportButton.addEventListener("click", () => {
+        const exportButton = createSettingsButton("Export", null, () => {
           downloadPowerBrowserTextFile(
             `power-browser-profile_${identifier}.json`,
             JSON.stringify(
@@ -14294,11 +17364,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
             "application/json;charset=utf-8",
           );
         });
-        const clearButton = document.createElement("button");
-        clearButton.type = "button";
-        clearButton.className =
-          "power-browser-settings-profile-clear-v2";
-        clearButton.textContent = "Clear overrides";
+        const clearButton = createSettingsButton(
+          "Clear overrides",
+          "power-browser-settings-profile-clear-v2",
+        );
         clearButton.addEventListener("click", () => {
           if (
             !window.confirm(
@@ -14314,17 +17383,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
               identifier,
             ),
           );
-          const nextNames = {
-            ...GM_getValue(
-              "powerBrowserApplicationProfileNames",
-              {},
-            ),
-          };
-          delete nextNames[identifier];
-          GM_setValue(
-            "powerBrowserApplicationProfileNames",
-            nextNames,
-          );
+          setApplicationProfileName(identifier, "");
           if (
             identifier === currentPowerBrowserContext?.identifier
           ) {
@@ -14332,8 +17391,17 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           }
           renderSettingsTab(navigator);
         });
-        actions.append(exportButton, clearButton);
-        card.append(copy, actions);
+        const card = el("div", {
+          className:
+            "power-browser-settings-card-v2 power-browser-settings-profile-v2",
+        });
+        card.append(
+          el("div", { className: "power-browser-settings-copy-v2" }, [name, description]),
+          el("div", { className: "power-browser-settings-profile-actions-v2" }, [
+            exportButton,
+            clearButton,
+          ]),
+        );
         settingsState.list.appendChild(card);
       });
   }
@@ -14351,26 +17419,20 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       "Danger zone",
       4,
     );
-    const danger = document.createElement("div");
-    danger.className = "power-browser-settings-danger-v2";
-    const copy = document.createElement("div");
-    const title = document.createElement("strong");
-    title.textContent = "Reset all settings";
-    const description = document.createElement("span");
-    description.textContent =
-      "Delete every saved Power Browser preference and restore the current defaults.";
-    copy.appendChild(title);
-    copy.appendChild(description);
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className =
-      "power-browser-settings-danger-button-v2";
-    button.textContent = "Reset all settings";
-    button.addEventListener("click", () =>
-      resetAllPowerBrowserSettings(navigator),
-    );
-    danger.appendChild(copy);
-    danger.appendChild(button);
+    const danger = el("div", { className: "power-browser-settings-danger-v2" }, [
+      el("div", {}, [
+        el("strong", { textContent: "Reset all settings" }),
+        el("span", {
+          textContent:
+            "Delete every saved Power Browser preference and restore the current defaults.",
+        }),
+      ]),
+      createSettingsButton(
+        "Reset all settings",
+        "power-browser-button-danger-v2",
+        () => resetAllPowerBrowserSettings(navigator),
+      ),
+    ]);
     settingsState.list.appendChild(danger);
   }
 
@@ -14414,7 +17476,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   /**
-   * Updates the visual state of all subsection shortcuts.
+   * Marks the section strip link of the section in view.
    *
    * @returns {void}
    */
@@ -14423,14 +17485,14 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return;
     }
 
-    settingsState.tabs
+    settingsState.sectionStrip
       .querySelectorAll(".power-browser-settings-section-link-v2")
       .forEach((button) => {
-        button.classList.toggle(
-          "active",
-          button.dataset.tab === settingsState.activeTab &&
-            button.dataset.section === settingsState.activeSection,
-        );
+        if (button.dataset.section === settingsState.activeSection) {
+          button.setAttribute("aria-current", "true");
+        } else {
+          button.removeAttribute("aria-current");
+        }
       });
   }
 
@@ -14477,6 +17539,21 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   /**
+   * Shows a settings tab and remembers the choice.
+   *
+   * @param {string} tabId
+   * @param {string} activeSection
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @returns {void}
+   */
+  function activateSettingsTab(tabId, activeSection, navigator) {
+    settingsState.activeTab = tabId;
+    settingsState.activeSection = activeSection;
+    GM_setValue("powerBrowserSettingsActiveTab", tabId);
+    renderSettingsTab(navigator);
+  }
+
+  /**
    * Switches tabs when needed and scrolls to a settings subsection.
    *
    * @param {string} tabId
@@ -14490,10 +17567,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
 
     if (settingsState.activeTab !== tabId) {
-      settingsState.activeTab = tabId;
-      settingsState.sectionsExpanded = true;
-      GM_setValue("powerBrowserSettingsActiveTab", tabId);
-      renderSettingsTab(navigator);
+      activateSettingsTab(tabId, sectionName, navigator);
     }
 
     settingsState.activeSection = sectionName;
@@ -14514,7 +17588,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   /**
-   * Renders shortcuts for the active tab, or every tab when configured.
+   * Renders the section strip of the active tab. The strip is hidden while
+   * searching and for tabs with fewer than two sections.
    *
    * @param {ReturnType<typeof initializeNavigator>} navigator
    * @returns {void}
@@ -14524,54 +17599,28 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return;
     }
 
-    settingsState.tabs
-      .querySelectorAll(".power-browser-settings-section-links-v2")
-      .forEach((navigation) => navigation.remove());
-
-    const alwaysShowSections = Boolean(
-      getSettingValue("settingsSectionsExpandedByDefault"),
+    const tabId = settingsState.activeTab;
+    const sections = settingsState.searchQuery.trim()
+      ? []
+      : getSettingsTabSections(tabId);
+    const tab = SettingsTabs.find(({ id }) => id === tabId);
+    settingsState.sectionStrip.hidden = sections.length < 2;
+    settingsState.sectionStrip.setAttribute(
+      "aria-label",
+      `${tab?.label || "Settings"} sections`,
     );
-    settingsState.tabs
-      .querySelectorAll(".power-browser-settings-tab-v2")
-      .forEach((tabButton) => {
-        const tabId = tabButton.dataset.tab;
-        const sections = getSettingsTabSections(tabId);
-        const shouldShow =
-          sections.length > 0 &&
-          (alwaysShowSections ||
-            (tabId === settingsState.activeTab &&
-              settingsState.sectionsExpanded));
-
-        if (!shouldShow) {
-          return;
-        }
-
-        const navigation = document.createElement("div");
-        navigation.className =
-          "power-browser-settings-section-links-v2";
-        navigation.setAttribute(
-          "aria-label",
-          `${tabButton.textContent} sections`,
-        );
-        sections.forEach((sectionName) => {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className =
-            "power-browser-settings-section-link-v2";
-          button.dataset.tab = tabId;
-          button.dataset.section = sectionName;
-          button.textContent = sectionName;
-          button.addEventListener("click", () =>
-            navigateToSettingsSection(
-              tabId,
-              sectionName,
-              navigator,
-            ),
-          );
-          navigation.appendChild(button);
-        });
-        tabButton.after(navigation);
-      });
+    settingsState.sectionStrip.replaceChildren(
+      ...sections.map((sectionName) =>
+        el("button", {
+          type: "button",
+          className: "power-browser-settings-section-link-v2",
+          dataset: { section: sectionName },
+          textContent: sectionName,
+          onClick: () =>
+            navigateToSettingsSection(tabId, sectionName, navigator),
+        }),
+      ),
+    );
 
     updateSettingsSectionLinkState();
   }
@@ -14614,6 +17663,37 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   /**
+   * Clears the search, opens the tab of a setting and highlights it.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @param {object} definition
+   * @returns {void}
+   */
+  function showSettingsDefinition(navigator, definition) {
+    settingsState.searchQuery = "";
+    settingsState.searchInput.value = "";
+    activateSettingsTab(definition.tab, definition.section || "", navigator);
+    updateSettingsSectionLinkState();
+    flashSettingsDefinition(definition.key);
+  }
+
+  /**
+   * Opens the settings dialog on one setting, also before the dialog has
+   * ever been opened.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @param {string} settingKey
+   * @returns {void}
+   */
+  function openSettingsAtDefinition(navigator, settingKey) {
+    const definition = getSettingDefinition(settingKey);
+    openSettings(navigator);
+    if (definition) {
+      showSettingsDefinition(navigator, definition);
+    }
+  }
+
+  /**
    * Renders matching settings from every tab.
    *
    * @param {ReturnType<typeof initializeNavigator>} navigator
@@ -14645,61 +17725,111 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     settingsState.reset.hidden = true;
 
     if (!matches.length) {
-      const empty = document.createElement("div");
-      empty.className = "power-browser-settings-info-empty-v2";
-      empty.textContent =
-        `No settings match “${query.trim()}”.`;
-      settingsState.list.appendChild(empty);
+      appendSettingsInfoEmpty(`No settings match “${query.trim()}”.`);
       return;
     }
 
+    const results = el("div", { className: "power-browser-settings-group-v2" });
     matches.forEach((definition) => {
       const tab =
         SettingsTabs.find(({ id }) => id === definition.tab);
-      const result = document.createElement("button");
-      result.type = "button";
-      result.className =
-        "power-browser-settings-card-v2 power-browser-settings-search-result-v2";
-      const copy = document.createElement("div");
-      copy.className = "power-browser-settings-copy-v2";
-      const labelRow = document.createElement("div");
-      labelRow.className =
-        "power-browser-settings-label-row-v2";
-      const label = document.createElement("strong");
-      label.textContent = definition.label;
-      const locationBadge = document.createElement("span");
-      locationBadge.className =
-        "power-browser-settings-info-status-v2";
-      locationBadge.textContent = [
-        tab?.label || definition.tab,
-        definition.section,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      const description = document.createElement("span");
-      description.className =
-        "power-browser-settings-description-v2";
-      description.textContent = definition.description;
-      labelRow.append(label, locationBadge);
-      copy.append(labelRow, description);
-      result.appendChild(copy);
-      result.addEventListener("click", () => {
-        settingsState.searchQuery = "";
-        settingsState.searchInput.value = "";
-        settingsState.activeTab = definition.tab;
-        settingsState.activeSection =
-          definition.section || "";
-        settingsState.sectionsExpanded = true;
-        GM_setValue(
-          "powerBrowserSettingsActiveTab",
-          definition.tab,
-        );
-        renderSettingsTab(navigator);
-        updateSettingsSectionLinkState();
-        flashSettingsDefinition(definition.key);
-      });
-      settingsState.list.appendChild(result);
+      const result = el(
+        "button",
+        {
+          type: "button",
+          className:
+            "power-browser-settings-row-v2 power-browser-settings-search-result-v2",
+          onClick: () => showSettingsDefinition(navigator, definition),
+        },
+        el("span", { className: "power-browser-settings-copy-v2" }, [
+          el("span", { className: "power-browser-settings-label-row-v2" }, [
+            el("strong", { textContent: definition.label }),
+            el("span", {
+              className: "power-browser-chip-v2",
+              textContent: [tab?.label || definition.tab, definition.section]
+                .filter(Boolean)
+                .join(" · "),
+            }),
+          ]),
+          el("span", {
+            className: "power-browser-settings-description-v2",
+            textContent: definition.description,
+          }),
+        ]),
+      );
+      results.appendChild(result);
     });
+    settingsState.list.appendChild(results);
+  }
+
+  /**
+   * Shows the edit scope on the segmented control. "This application" is
+   * unavailable while the current application is unknown, and the global
+   * scope then applies.
+   *
+   * @returns {void}
+   */
+  function renderSettingsScopeControl() {
+    const identifier = currentPowerBrowserContext?.identifier;
+    const currentApplication =
+      sortApplicationFamily(
+        currentPowerBrowserContext?.applicationFamily,
+      ).find(({ application }) => application.identifier === identifier)
+        ?.application || null;
+    const editingApplication =
+      Boolean(identifier) &&
+      GM_getValue("powerBrowserSettingsWriteScope", "global") ===
+        "application";
+    const { global, application } = settingsState.scopeButtons;
+    application.disabled = !identifier;
+    application.setAttribute(
+      "aria-label",
+      identifier
+        ? `This application: ${currentApplication?.name || identifier}`
+        : "This application (unavailable: the current application is unknown)",
+    );
+    global.setAttribute("aria-pressed", String(!editingApplication));
+    application.setAttribute("aria-pressed", String(editingApplication));
+  }
+
+  /**
+   * Returns the chips and the "Use global" link that show where a setting's
+   * value comes from.
+   */
+  function createSettingsScopeLabels(navigator, definition, editingApplication) {
+    if (hasCurrentApplicationSettingOverride(definition.key)) {
+      return [
+        el("span", {
+          className: "power-browser-chip-v2",
+          dataset: { tone: "warn" },
+          textContent: editingApplication
+            ? "Overridden here"
+            : "Overridden for this application",
+        }),
+        el("button", {
+          type: "button",
+          className: "power-browser-link-v2 power-browser-settings-use-global-v2",
+          textContent: "Use global",
+          title: "Delete this application override and inherit the global value.",
+          onClick: () => {
+            if (clearCurrentApplicationSettingOverride(definition.key)) {
+              reapplySettingFromDialog(navigator, definition);
+            }
+          },
+        }),
+      ];
+    }
+    return editingApplication
+      ? [
+          el("span", { className: "power-browser-chip-v2" }, [
+            "Global",
+            el("span", {
+              className: "power-browser-visually-hidden-v2",
+              textContent: ", inherited",
+            }),
+          ]),
+        ]
+      : [];
   }
 
   function renderSettingsTab(navigator) {
@@ -14710,45 +17840,29 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     const tab =
       SettingsTabs.find(({ id }) => id === settingsState.activeTab) ||
       SettingsTabs[0];
-    const descriptions = {
-      info: "Application, sandbox and runtime artifact details for the current page.",
-      general: "Choose which navigation tools are visible and how Quick switcher+ behaves.",
-      betty5: "Legacy Betty 5 behavior and editor preferences.",
-      nextgen: "Action, Page Builder and log tooling for Next-gen applications.",
-      uiBuilder: "Tools for the Betty 5 UI Builder preview.",
-      runtime: "Runtime navigation, authentication and search behavior.",
-      shortcuts: "Capture the keyboard combinations that fit your workflow.",
-      settings: "Power Browser appearance, settings behavior and reset controls.",
-    };
-
     settingsState.heading.textContent = tab.label;
-    settingsState.description.textContent = descriptions[tab.id];
-    const currentApplication =
-      sortApplicationFamily(
-        currentPowerBrowserContext?.applicationFamily,
-      ).find(
-        ({ application }) =>
-          application.identifier ===
-          currentPowerBrowserContext?.identifier,
-      )?.application || null;
-    settingsState.applicationScopeOption.textContent =
-      `Settings for: ${
-        currentApplication?.name ||
-        currentPowerBrowserContext?.identifier ||
-        "current application"
-      }`;
+    settingsState.description.textContent = tab.description;
+    renderSettingsScopeControl();
     const editingApplication =
-      GM_getValue("powerBrowserSettingsWriteScope", "global") ===
-      "application";
+      settingsState.scopeButtons.application.getAttribute("aria-pressed") ===
+      "true";
+    settingsState.tabs
+      .querySelectorAll(".power-browser-settings-tab-v2")
+      .forEach((button) => {
+        const isActive = button.dataset.tab === tab.id;
+        button.classList.toggle("active", isActive);
+        button.setAttribute("aria-selected", String(isActive));
+        button.tabIndex = isActive ? 0 : -1;
+      });
+    settingsState.content.setAttribute(
+      "aria-labelledby",
+      `power-browser-settings-tab-${tab.id}-v2`,
+    );
     settingsState.list.replaceChildren();
     const searchQuery = settingsState.searchQuery || "";
     if (searchQuery.trim()) {
       renderSettingsSearchResults(navigator, searchQuery);
-      settingsState.tabs
-        .querySelectorAll(
-          ".power-browser-settings-section-links-v2",
-        )
-        .forEach((navigation) => navigation.remove());
+      renderSettingsSectionNavigation(navigator);
       return;
     }
     settingsState.reset.hidden = !SettingsDefinitions.some(
@@ -14758,30 +17872,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     if (!sections.includes(settingsState.activeSection)) {
       settingsState.activeSection = sections[0] || "";
     }
-    const alwaysShowSections = Boolean(
-      getSettingValue("settingsSectionsExpandedByDefault"),
-    );
-    settingsState.tabs
-      .querySelectorAll(".power-browser-settings-tab-v2")
-      .forEach((button) => {
-        const isActive = button.dataset.tab === tab.id;
-        const buttonSections = getSettingsTabSections(button.dataset.tab);
-        button.classList.toggle("active", isActive);
-        button.classList.toggle(
-          "has-sections",
-          buttonSections.length > 0,
-        );
-        button.setAttribute("aria-selected", String(isActive));
-        button.tabIndex = isActive ? 0 : -1;
-        button.setAttribute(
-          "aria-expanded",
-          String(
-            buttonSections.length > 0 &&
-              (alwaysShowSections ||
-                (isActive && settingsState.sectionsExpanded)),
-          ),
-        );
-      });
 
     if (tab.id === "info") {
       renderSettingsInfoTab(navigator);
@@ -14789,533 +17879,78 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return;
     }
 
-    let currentSection = "";
+    let currentSection = null;
     let sectionIndex = 0;
+    let group = null;
     SettingsDefinitions.filter(
       (definition) => definition.tab === tab.id,
     ).forEach((definition) => {
-      if (definition.section && definition.section !== currentSection) {
-        currentSection = definition.section;
-        const section = document.createElement("h3");
-        section.className = "power-browser-settings-section-v2";
-        section.textContent = definition.section;
-        section.dataset.settingsSection = definition.section;
-        section.id = `power-browser-settings-section-${tab.id}-${sectionIndex}`;
-        sectionIndex += 1;
-        settingsState.list.appendChild(section);
+      const section = definition.section || "";
+      if (!group || section !== currentSection) {
+        currentSection = section;
+        if (section) {
+          appendSettingsSectionHeading(
+            settingsState.list,
+            tab.id,
+            section,
+            sectionIndex,
+          );
+          sectionIndex += 1;
+        }
+        group = el("div", { className: "power-browser-settings-group-v2" });
+        settingsState.list.appendChild(group);
       }
 
-      const card = document.createElement("div");
-      card.className = "power-browser-settings-card-v2";
-      card.dataset.settingKey = definition.key;
       const settingDisabled = Boolean(
         definition.enabledWhenIconOnly &&
           !getSettingValue("iconOnlyMode"),
       );
-      card.classList.toggle(
-        "setting-disabled",
-        settingDisabled,
-      );
-
-      const copy = document.createElement("div");
-      copy.className = "power-browser-settings-copy-v2";
-      const labelRow = document.createElement("div");
-      labelRow.className = "power-browser-settings-label-row-v2";
-      const label = document.createElement("strong");
-      label.textContent = definition.label;
-      const description = document.createElement("span");
-      description.className = "power-browser-settings-description-v2";
-      description.textContent = definition.description;
-      labelRow.appendChild(label);
-      if (definition.badge) {
-        const badge = document.createElement("span");
-        badge.className = "power-browser-settings-badge-v2";
-        badge.textContent = definition.badge;
-        labelRow.appendChild(badge);
-      }
-      if (hasCurrentApplicationSettingOverride(definition.key)) {
-        const overrideBadge = document.createElement("span");
-        overrideBadge.className =
-          "power-browser-settings-override-badge-v2";
-        overrideBadge.textContent = "Application override";
-        const clearOverride = document.createElement("button");
-        clearOverride.type = "button";
-        clearOverride.className =
-          "power-browser-settings-use-global-v2";
-        clearOverride.textContent = "Use global";
-        clearOverride.title =
-          "Delete this application override and inherit the global value.";
-        clearOverride.addEventListener("click", () => {
-          if (
-            !clearCurrentApplicationSettingOverride(
-              definition.key,
-            )
-          ) {
-            return;
-          }
-          applySettingChange(
-            navigator,
-            definition,
-            getSettingValue(definition.key),
-          );
-          renderSettingsTab(navigator);
-        });
-        labelRow.append(overrideBadge, clearOverride);
-      } else if (editingApplication) {
-        const inheritedBadge = document.createElement("span");
-        inheritedBadge.className =
-          "power-browser-settings-override-badge-v2 inherited";
-        inheritedBadge.textContent = "Inherited from global";
-        labelRow.appendChild(inheritedBadge);
-      }
-      copy.appendChild(labelRow);
-      copy.appendChild(description);
-      card.appendChild(copy);
-
-      if (definition.type === "theme") {
-        const picker = document.createElement("div");
-        picker.className =
-          "power-browser-settings-theme-picker-v2";
-        picker.setAttribute("role", "radiogroup");
-        picker.setAttribute("aria-label", definition.label);
-        const selectedTheme = getPowerBrowserTheme(true);
+      const descriptionId = `power-browser-setting-${definition.key}-description-v2`;
+      const row = el(
+        "div",
+        {
+          className: [
+            "power-browser-settings-row-v2",
+            definition.type === "sortable-list"
+              ? "power-browser-settings-row-list-v2"
+              : "",
+            settingDisabled ? "setting-disabled" : "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+          dataset: { settingKey: definition.key },
+        },
         [
-          ["light", "Light"],
-          ["dark", "Dark"],
-          ["betty", "Betty Blocks"],
-        ].forEach(([themeId, themeLabel]) => {
-          const option = document.createElement("button");
-          option.type = "button";
-          option.className =
-            "power-browser-settings-theme-option-v2";
-          option.dataset.theme = themeId;
-          option.classList.toggle(
-            "active",
-            themeId === selectedTheme,
-          );
-          option.setAttribute("role", "radio");
-          option.setAttribute(
-            "aria-checked",
-            String(themeId === selectedTheme),
-          );
-          const preview = document.createElement("span");
-          preview.className =
-            "power-browser-settings-theme-preview-v2";
-          preview.setAttribute("aria-hidden", "true");
-          const optionLabel = document.createElement("span");
-          optionLabel.textContent = themeLabel;
-          option.appendChild(preview);
-          option.appendChild(optionLabel);
-          option.addEventListener("click", () => {
-            setSettingValue(definition.key, themeId);
-            applySettingChange(
-              navigator,
-              definition,
-              getSettingValue(definition.key),
-            );
-            renderSettingsTab(navigator);
-          });
-          picker.appendChild(option);
-        });
-        card.appendChild(picker);
-      } else if (definition.type === "choice") {
-        const picker = document.createElement("div");
-        picker.className =
-          "power-browser-settings-choice-picker-v2";
-        picker.setAttribute("role", "radiogroup");
-        picker.setAttribute("aria-label", definition.label);
-        const selectedValue = getEditableSettingValue(definition.key);
-        definition.options.forEach(({ value: optionValue, label: optionLabel }) => {
-          const option = document.createElement("button");
-          option.type = "button";
-          option.className =
-            "power-browser-settings-choice-option-v2";
-          option.dataset.value = optionValue;
-          option.textContent = optionLabel;
-          option.classList.toggle(
-            "active",
-            optionValue === selectedValue,
-          );
-          option.setAttribute("role", "radio");
-          option.setAttribute(
-            "aria-checked",
-            String(optionValue === selectedValue),
-          );
-          option.addEventListener("click", () => {
-            setSettingValue(definition.key, optionValue);
-            applySettingChange(
-              navigator,
-              definition,
-              getSettingValue(definition.key),
-            );
-            renderSettingsTab(navigator);
-          });
-          picker.appendChild(option);
-        });
-        card.appendChild(picker);
-      } else if (definition.type === "size") {
-        const picker = document.createElement("div");
-        picker.className =
-          "power-browser-settings-size-picker-v2";
-        picker.setAttribute("role", "radiogroup");
-        picker.setAttribute("aria-label", definition.label);
-        const selectedSize = getSettingsSize(definition.key, true);
-        const sizeNames =
-          definition.sizeKind === "dialog"
-            ? [
-                ["xs", "Compact"],
-                ["sm", "Small"],
-                ["md", "Default"],
-                ["lg", "Large"],
-                ["xl", "Maximum"],
-              ]
-            : [
-                ["xs", "Smallest"],
-                ["sm", "Small"],
-                ["md", "Default"],
-                ["lg", "Large"],
-                ["xl", "Largest"],
-              ];
-        const sizeLabels = {
-          xs: "XS",
-          sm: "S",
-          md: "M",
-          lg: "L",
-          xl: "XL",
-        };
-        sizeNames.forEach(([sizeId, sizeName]) => {
-          const option = document.createElement("button");
-          option.type = "button";
-          option.className =
-            "power-browser-settings-size-option-v2";
-          option.dataset.size = sizeId;
-          option.dataset.sizeKind = definition.sizeKind;
-          option.title = sizeName;
-          option.setAttribute(
-            "aria-label",
-            `${definition.label}: ${sizeName}`,
-          );
-          option.classList.toggle(
-            "active",
-            sizeId === selectedSize,
-          );
-          option.setAttribute("role", "radio");
-          option.setAttribute(
-            "aria-checked",
-            String(sizeId === selectedSize),
-          );
-          const preview = document.createElement("span");
-          preview.className =
-            "power-browser-settings-size-preview-v2";
-          preview.setAttribute("aria-hidden", "true");
-          const optionLabel = document.createElement("span");
-          optionLabel.textContent = sizeLabels[sizeId];
-          option.appendChild(preview);
-          option.appendChild(optionLabel);
-          option.addEventListener("click", () => {
-            setSettingValue(definition.key, sizeId);
-            applySettingChange(
-              navigator,
-              definition,
-              getSettingValue(definition.key),
-            );
-            renderSettingsTab(navigator);
-          });
-          picker.appendChild(option);
-        });
-        card.appendChild(picker);
-      } else if (definition.type === "number") {
-        const input = document.createElement("input");
-        input.type = "number";
-        input.className = "power-browser-settings-shortcut-v2";
-        input.min = String(definition.min);
-        input.max = String(definition.max);
-        input.step = "1";
-        input.value = String(getEditableSettingValue(definition.key));
-        input.setAttribute("aria-label", definition.label);
-        input.addEventListener("change", () => {
-          const value = Math.min(
-            Number(definition.max),
-            Math.max(
-              Number(definition.min),
-              Math.floor(Number(input.value)),
-            ),
-          );
-          input.value = String(value);
-          setSettingValue(definition.key, value);
-          applySettingChange(
-            navigator,
-            definition,
-            getSettingValue(definition.key),
-          );
-          renderSettingsTab(navigator);
-        });
-        card.appendChild(input);
-      } else if (definition.type === "sortable-list") {
-        card.classList.add("power-browser-settings-card-list-v2");
-        const sortableList = document.createElement("div");
-        sortableList.className = "power-browser-settings-sortable-list-v2";
-        sortableList.setAttribute("role", "list");
-        sortableList.setAttribute("aria-label", definition.label);
-        sortableList.addEventListener(
-          "dragstart",
-          (event) => event.preventDefault(),
-          true,
-        );
-        const preferences = normalizeQuickSwitcherResultPreferences(
-          getEditableSettingValue(definition.key),
-        );
-        const labels = new Map(
-          (definition.items || []).map((item) => [item.id, item.label]),
-        );
-        const persistPreferences = (nextPreferences) => {
-          setSettingValue(definition.key, nextPreferences);
-          applySettingChange(
-            navigator,
-            definition,
-            getSettingValue(definition.key),
-          );
-          renderSettingsTab(navigator);
-        };
-        const readCurrentOrder = () => {
-          const byId = new Map(
-            preferences.map((preference) => [preference.id, preference]),
-          );
-          return Array.from(sortableList.children).map(({ dataset }) => ({
-            ...byId.get(dataset.resultType),
-          }));
-        };
-
-        preferences.forEach((preference, index) => {
-          const item = document.createElement("div");
-          item.className = "power-browser-settings-sortable-item-v2";
-          item.dataset.resultType = preference.id;
-          item.tabIndex = 0;
-          item.setAttribute("role", "listitem");
-          item.setAttribute(
-            "aria-label",
-            `${labels.get(preference.id) || preference.id}, priority ${index + 1}`,
-          );
-
-          const handle = document.createElement("span");
-          handle.className = "power-browser-settings-drag-handle-v2";
-          handle.innerHTML = SvgIcons.dragVertical;
-          handle.title = "Drag to change priority";
-          handle.setAttribute("aria-hidden", "true");
-          const priority = document.createElement("span");
-          priority.className = "power-browser-settings-priority-v2";
-          priority.textContent = String(index + 1);
-          const itemLabel = document.createElement("strong");
-          itemLabel.textContent = labels.get(preference.id) || preference.id;
-
-          const toggle = document.createElement("label");
-          toggle.className = "power-browser-settings-toggle-v2";
-          const input = document.createElement("input");
-          input.type = "checkbox";
-          input.checked = preference.enabled;
-          input.setAttribute(
-            "aria-label",
-            `Show ${labels.get(preference.id) || preference.id} results`,
-          );
-          const track = document.createElement("span");
-          track.className = "power-browser-settings-toggle-track-v2";
-          input.addEventListener("change", () => {
-            persistPreferences(
-              preferences.map((itemPreference) =>
-                itemPreference.id === preference.id
-                  ? { ...itemPreference, enabled: input.checked }
-                  : itemPreference,
+          el("div", { className: "power-browser-settings-copy-v2" }, [
+            el("div", { className: "power-browser-settings-label-row-v2" }, [
+              el("strong", { textContent: definition.label }),
+              definition.badge &&
+                el("span", {
+                  className: "power-browser-chip-v2",
+                  dataset: { tone: "flag" },
+                  textContent: definition.badge,
+                }),
+              ...createSettingsScopeLabels(
+                navigator,
+                definition,
+                editingApplication,
               ),
-            );
-          });
-          toggle.append(input, track);
-          item.append(handle, priority, itemLabel, toggle);
-
-          const updateDisplayedPriorities = () => {
-            Array.from(sortableList.children).forEach(
-              (orderedItem, priorityIndex) => {
-                orderedItem.querySelector(
-                  ".power-browser-settings-priority-v2",
-                ).textContent = String(priorityIndex + 1);
-              },
-            );
-          };
-          let activePointerId = null;
-          const movePointerDrag = (event) => {
-            if (activePointerId !== event.pointerId) {
-              return;
-            }
-            event.preventDefault();
-            const beforeItem = Array.from(sortableList.children)
-              .filter((candidate) => candidate !== item)
-              .find(
-                (candidate) =>
-                  event.clientY <
-                  candidate.getBoundingClientRect().top +
-                    candidate.offsetHeight / 2,
-              );
-            sortableList.insertBefore(item, beforeItem || null);
-            updateDisplayedPriorities();
-          };
-          const finishPointerDrag = (event, canceled = false) => {
-            if (activePointerId !== event.pointerId) {
-              return;
-            }
-            activePointerId = null;
-            window.removeEventListener("pointermove", movePointerDrag, true);
-            window.removeEventListener("pointerup", finishPointerDrag, true);
-            window.removeEventListener("pointercancel", cancelPointerDrag, true);
-            window.removeEventListener("blur", cancelPointerDrag, true);
-            item.classList.remove("dragging");
-            sortableList.classList.remove("dragging");
-            document.documentElement.classList.remove(
-              "power-browser-settings-sorting-v2",
-            );
-            if (canceled) {
-              renderSettingsTab(navigator);
-              return;
-            }
-            const nextPreferences = readCurrentOrder();
-            if (
-              nextPreferences.some(
-                ({ id }, preferenceIndex) =>
-                  id !== preferences[preferenceIndex]?.id,
-              )
-            ) {
-              persistPreferences(nextPreferences);
-            }
-          };
-          const cancelPointerDrag = () => {
-            if (activePointerId !== null) {
-              finishPointerDrag({ pointerId: activePointerId }, true);
-            }
-          };
-          item.addEventListener("pointerdown", (event) => {
-            if (
-              event.button !== 0 ||
-              event.target.closest(".power-browser-settings-toggle-v2")
-            ) {
-              return;
-            }
-            event.preventDefault();
-            activePointerId = event.pointerId;
-            item.classList.add("dragging");
-            sortableList.classList.add("dragging");
-            document.documentElement.classList.add(
-              "power-browser-settings-sorting-v2",
-            );
-            window.addEventListener("pointermove", movePointerDrag, true);
-            window.addEventListener("pointerup", finishPointerDrag, true);
-            window.addEventListener("pointercancel", cancelPointerDrag, true);
-            window.addEventListener("blur", cancelPointerDrag, true);
-          });
-          item.addEventListener("keydown", (event) => {
-            if (
-              event.target !== item ||
-              !["ArrowUp", "ArrowDown"].includes(event.key)
-            ) {
-              return;
-            }
-            event.preventDefault();
-            const sibling =
-              event.key === "ArrowUp"
-                ? item.previousElementSibling
-                : item.nextElementSibling;
-            if (!sibling) return;
-            sortableList.insertBefore(
-              item,
-              event.key === "ArrowUp" ? sibling : sibling.nextSibling,
-            );
-            persistPreferences(readCurrentOrder());
-          });
-
-          sortableList.appendChild(item);
-        });
-        card.appendChild(sortableList);
-      } else if (definition.type === "toggle") {
-        const wrapper = document.createElement("label");
-        wrapper.className = "power-browser-settings-toggle-v2";
-        const input = document.createElement("input");
-        input.type = "checkbox";
-        const storedValue = Boolean(
-          getEditableSettingValue(definition.key),
-        );
-        input.checked = definition.invertedValue
-          ? !storedValue
-          : storedValue;
-        input.disabled = settingDisabled;
-        input.setAttribute("aria-label", definition.label);
-        const track = document.createElement("span");
-        track.className = "power-browser-settings-toggle-track-v2";
-        if (settingDisabled) {
-          wrapper.title =
-            "Enable Icons only to use this setting.";
-        }
-        input.addEventListener("change", () => {
-          setSettingValue(
-            definition.key,
-            definition.invertedValue
-              ? !input.checked
-              : input.checked,
-          );
-          applySettingChange(
-            navigator,
-            definition,
-            getSettingValue(definition.key),
-          );
-          renderSettingsTab(navigator);
-        });
-        wrapper.appendChild(input);
-        wrapper.appendChild(track);
-        card.appendChild(wrapper);
-      } else {
-        const input = document.createElement("input");
-        input.type = "text";
-        input.readOnly = true;
-        input.className = "power-browser-settings-shortcut-v2";
-        input.value = String(
-          getEditableSettingValue(definition.key) || "",
-        );
-        input.placeholder = "Click and press a shortcut";
-        input.setAttribute("aria-label", definition.label);
-        input.addEventListener("keydown", (event) => {
-          if (event.key === "Tab") {
-            return;
-          }
-
-          event.preventDefault();
-          event.stopPropagation();
-
-          if (event.key === "Backspace" || event.key === "Delete") {
-            input.value = "";
-            setSettingValue(definition.key, "");
-            applySettingChange(
-              navigator,
-              definition,
-              getSettingValue(definition.key),
-            );
-            renderSettingsTab(navigator);
-            return;
-          }
-
-          const shortcut = formatShortcutEvent(event);
-          if (!shortcut) {
-            return;
-          }
-
-          input.value = shortcut;
-          setSettingValue(definition.key, shortcut);
-          applySettingChange(
-            navigator,
-            definition,
-            getSettingValue(definition.key),
-          );
-          renderSettingsTab(navigator);
-        });
-        card.appendChild(input);
-      }
-
-      settingsState.list.appendChild(card);
+            ]),
+            el("span", {
+              id: descriptionId,
+              className: "power-browser-settings-description-v2",
+              textContent: definition.description,
+            }),
+          ]),
+          createSettingsControl(navigator, definition, settingDisabled),
+        ],
+      );
+      const control = row.lastElementChild;
+      (control.matches("label")
+        ? control.querySelector("input")
+        : control
+      ).setAttribute("aria-describedby", descriptionId);
+      group.appendChild(row);
     });
     if (tab.id === "settings") {
       renderPowerBrowserUpdateControls(navigator);
@@ -15326,44 +17961,484 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     renderSettingsSectionNavigation(navigator);
   }
 
+  /**
+   * Creates the control of one setting row.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @param {object} definition
+   * @param {boolean} settingDisabled
+   * @returns {HTMLElement}
+   */
+  function createSettingsControl(navigator, definition, settingDisabled) {
+    if (["theme", "choice", "size"].includes(definition.type)) {
+      return createSettingsRadioPicker(navigator, definition);
+    }
+    if (definition.type === "number") {
+      const input = el("input", {
+        type: "number",
+        className: "power-browser-settings-shortcut-v2 power-browser-settings-number-v2",
+        min: String(definition.min),
+        max: String(definition.max),
+        step: "1",
+        value: String(getEditableSettingValue(definition.key)),
+        "aria-label": definition.label,
+      });
+      input.addEventListener("change", () => {
+        const value = Math.min(
+          Number(definition.max),
+          Math.max(
+            Number(definition.min),
+            Math.floor(Number(input.value)),
+          ),
+        );
+        input.value = String(value);
+        saveSettingFromDialog(navigator, definition, value);
+      });
+      return input;
+    }
+    if (definition.type === "sortable-list") {
+      return createSettingsSortableList(navigator, definition);
+    }
+    if (definition.type === "toggle") {
+      const storedValue = Boolean(
+        getEditableSettingValue(definition.key),
+      );
+      const input = el("input", {
+        type: "checkbox",
+        checked: definition.invertedValue ? !storedValue : storedValue,
+        disabled: settingDisabled,
+        "aria-label": definition.label,
+      });
+      input.addEventListener("change", () => {
+        saveSettingFromDialog(
+          navigator,
+          definition,
+          definition.invertedValue
+            ? !input.checked
+            : input.checked,
+        );
+      });
+      return createSettingsToggleSwitch(
+        input,
+        settingDisabled ? "Enable Icons only to use this setting." : null,
+      );
+    }
+
+    const input = el("input", {
+      type: "text",
+      readOnly: true,
+      className: "power-browser-settings-shortcut-v2",
+      value: String(getEditableSettingValue(definition.key) || ""),
+      placeholder: "Click and press a shortcut",
+      "aria-label": definition.label,
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Tab") {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (event.key === "Backspace" || event.key === "Delete") {
+        input.value = "";
+        saveSettingFromDialog(navigator, definition, "");
+        return;
+      }
+
+      const shortcut = formatShortcutEvent(event);
+      if (!shortcut) {
+        return;
+      }
+
+      input.value = shortcut;
+      saveSettingFromDialog(navigator, definition, shortcut);
+    });
+    return input;
+  }
+
+  /**
+   * Creates the Quick switcher+ result-type list: drag an item or use the
+   * arrow keys to change its priority, and switch types on or off.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @param {object} definition
+   * @returns {HTMLElement}
+   */
+  function createSettingsSortableList(navigator, definition) {
+    const sortableList = el("div", {
+      className: "power-browser-settings-sortable-list-v2",
+      role: "list",
+      "aria-label": definition.label,
+    });
+    sortableList.addEventListener(
+      "dragstart",
+      (event) => event.preventDefault(),
+      true,
+    );
+    const preferences = normalizeQuickSwitcherResultPreferences(
+      getEditableSettingValue(definition.key),
+    );
+    const labels = new Map(
+      (definition.items || []).map((item) => [item.id, item.label]),
+    );
+    const persistPreferences = (nextPreferences) =>
+      saveSettingFromDialog(navigator, definition, nextPreferences);
+    const readCurrentOrder = () => {
+      const byId = new Map(
+        preferences.map((preference) => [preference.id, preference]),
+      );
+      return Array.from(sortableList.children).map(({ dataset }) => ({
+        ...byId.get(dataset.resultType),
+      }));
+    };
+    preferences.forEach((preference, index) => {
+      const itemName = labels.get(preference.id) || preference.id;
+      const item = el("div", {
+        className: "power-browser-settings-sortable-item-v2",
+        dataset: { resultType: preference.id },
+        tabIndex: 0,
+        role: "listitem",
+        "aria-label": `${itemName}, priority ${index + 1}`,
+      });
+      const input = el("input", {
+        type: "checkbox",
+        checked: preference.enabled,
+        "aria-label": `Show ${itemName} results`,
+      });
+      input.addEventListener("change", () => {
+        persistPreferences(
+          preferences.map((itemPreference) =>
+            itemPreference.id === preference.id
+              ? { ...itemPreference, enabled: input.checked }
+              : itemPreference,
+          ),
+        );
+      });
+      item.append(
+        el("span", {
+          className: "power-browser-settings-drag-handle-v2",
+          innerHTML: SvgIcons.dragVertical,
+          title: "Drag to change priority",
+          "aria-hidden": "true",
+        }),
+        el("span", {
+          className: "power-browser-settings-priority-v2",
+          textContent: String(index + 1),
+        }),
+        el("strong", { textContent: itemName }),
+        createSettingsToggleSwitch(input),
+      );
+
+      const updateDisplayedPriorities = () => {
+        Array.from(sortableList.children).forEach(
+          (orderedItem, priorityIndex) => {
+            orderedItem.querySelector(
+              ".power-browser-settings-priority-v2",
+            ).textContent = String(priorityIndex + 1);
+          },
+        );
+      };
+      let activePointerId = null;
+      const movePointerDrag = (event) => {
+        if (activePointerId !== event.pointerId) {
+          return;
+        }
+        event.preventDefault();
+        const beforeItem = Array.from(sortableList.children)
+          .filter((candidate) => candidate !== item)
+          .find(
+            (candidate) =>
+              event.clientY <
+              candidate.getBoundingClientRect().top +
+                candidate.offsetHeight / 2,
+          );
+        sortableList.insertBefore(item, beforeItem || null);
+        updateDisplayedPriorities();
+      };
+      const finishPointerDrag = (event, canceled = false) => {
+        if (activePointerId !== event.pointerId) {
+          return;
+        }
+        activePointerId = null;
+        window.removeEventListener("pointermove", movePointerDrag, true);
+        window.removeEventListener("pointerup", finishPointerDrag, true);
+        window.removeEventListener("pointercancel", cancelPointerDrag, true);
+        window.removeEventListener("blur", cancelPointerDrag, true);
+        item.classList.remove("dragging");
+        sortableList.classList.remove("dragging");
+        document.documentElement.classList.remove(
+          "power-browser-settings-sorting-v2",
+        );
+        if (canceled) {
+          renderSettingsTab(navigator);
+          return;
+        }
+        const nextPreferences = readCurrentOrder();
+        if (
+          nextPreferences.some(
+            ({ id }, preferenceIndex) =>
+              id !== preferences[preferenceIndex]?.id,
+          )
+        ) {
+          persistPreferences(nextPreferences);
+        }
+      };
+      const cancelPointerDrag = () => {
+        if (activePointerId !== null) {
+          finishPointerDrag({ pointerId: activePointerId }, true);
+        }
+      };
+      item.addEventListener("pointerdown", (event) => {
+        if (
+          event.button !== 0 ||
+          event.target.closest(".power-browser-settings-toggle-v2")
+        ) {
+          return;
+        }
+        event.preventDefault();
+        activePointerId = event.pointerId;
+        item.classList.add("dragging");
+        sortableList.classList.add("dragging");
+        document.documentElement.classList.add(
+          "power-browser-settings-sorting-v2",
+        );
+        window.addEventListener("pointermove", movePointerDrag, true);
+        window.addEventListener("pointerup", finishPointerDrag, true);
+        window.addEventListener("pointercancel", cancelPointerDrag, true);
+        window.addEventListener("blur", cancelPointerDrag, true);
+      });
+      item.addEventListener("keydown", (event) => {
+        if (
+          event.target !== item ||
+          !["ArrowUp", "ArrowDown"].includes(event.key)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        const sibling =
+          event.key === "ArrowUp"
+            ? item.previousElementSibling
+            : item.nextElementSibling;
+        if (!sibling) return;
+        sortableList.insertBefore(
+          item,
+          event.key === "ArrowUp" ? sibling : sibling.nextSibling,
+        );
+        persistPreferences(readCurrentOrder());
+      });
+
+      sortableList.appendChild(item);
+    });
+    return sortableList;
+  }
+
+  /**
+   * Re-applies a setting after the dialog changed it and re-renders the tab.
+   */
+  function reapplySettingFromDialog(navigator, definition) {
+    applySettingChange(
+      navigator,
+      definition,
+      getSettingValue(definition.key),
+    );
+    renderSettingsTab(navigator);
+  }
+
+  function saveSettingFromDialog(navigator, definition, value) {
+    setSettingValue(definition.key, value);
+    reapplySettingFromDialog(navigator, definition);
+  }
+
+  function createSettingsToggleSwitch(input, title = null) {
+    return el("label", { className: "power-browser-settings-toggle-v2", title }, [
+      input,
+      el("span", { className: "power-browser-settings-toggle-track-v2" }),
+    ]);
+  }
+
+  /**
+   * Renders a theme, size or choice setting as a radio group of buttons. Each
+   * kind keeps its own class names, data attributes and option content.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @param {object} definition
+   * @returns {HTMLElement}
+   */
+  function createSettingsRadioPicker(navigator, definition) {
+    const createPicker = (className, selectedValue, options) =>
+      el(
+        "div",
+        { className, role: "radiogroup", "aria-label": definition.label },
+        options.map(([value, props, children]) => {
+          const option = el("button", { type: "button", ...props }, children);
+          option.classList.toggle("active", value === selectedValue);
+          option.setAttribute("role", "radio");
+          option.setAttribute("aria-checked", String(value === selectedValue));
+          option.addEventListener("click", () =>
+            saveSettingFromDialog(navigator, definition, value),
+          );
+          return option;
+        }),
+      );
+    const createPreviewOption = (previewClassName, label) => [
+      el("span", { className: previewClassName, "aria-hidden": "true" }),
+      el("span", { textContent: label }),
+    ];
+
+    if (definition.type === "theme") {
+      return createPicker(
+        "power-browser-settings-theme-picker-v2",
+        getPowerBrowserTheme(true),
+        [
+          ["light", "Light"],
+          ["dark", "Dark"],
+          ["betty", "Betty Blocks"],
+        ].map(([theme, label]) => [
+          theme,
+          {
+            className: "power-browser-settings-theme-option-v2",
+            dataset: { theme },
+          },
+          createPreviewOption("power-browser-settings-theme-preview-v2", label),
+        ]),
+      );
+    }
+
+    if (definition.type === "size") {
+      const sizeNames =
+        definition.sizeKind === "dialog"
+          ? [
+              ["xs", "Compact"],
+              ["sm", "Small"],
+              ["md", "Default"],
+              ["lg", "Large"],
+              ["xl", "Maximum"],
+            ]
+          : [
+              ["xs", "Smallest"],
+              ["sm", "Small"],
+              ["md", "Default"],
+              ["lg", "Large"],
+              ["xl", "Largest"],
+            ];
+      const sizeLabels = { xs: "XS", sm: "S", md: "M", lg: "L", xl: "XL" };
+      return createPicker(
+        "power-browser-settings-size-picker-v2",
+        getSettingsSize(definition.key, true),
+        sizeNames.map(([size, sizeName]) => [
+          size,
+          {
+            className: "power-browser-settings-size-option-v2",
+            dataset: { size, sizeKind: definition.sizeKind },
+            title: sizeName,
+            "aria-label": `${definition.label}: ${sizeName}`,
+          },
+          createPreviewOption(
+            "power-browser-settings-size-preview-v2",
+            sizeLabels[size],
+          ),
+        ]),
+      );
+    }
+
+    return createPicker(
+      "power-browser-settings-choice-picker-v2",
+      getEditableSettingValue(definition.key),
+      definition.options.map(({ value, label }) => [
+        value,
+        {
+          className: "power-browser-settings-choice-option-v2",
+          dataset: { value },
+          textContent: label,
+        },
+      ]),
+    );
+  }
+
   function ensureSettingsDialog(navigator) {
     if (settingsState) {
       return settingsState;
     }
 
-    const overlay = document.createElement("div");
-    overlay.className = "power-browser-settings-overlay-v2";
+    const overlay = el("div", {
+      className: "power-browser-settings-overlay-v2",
+      "aria-hidden": "true",
+    });
 
-    const dialog = document.createElement("section");
-    dialog.className = "power-browser-settings-dialog-v2";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-label", "Power Browser settings");
-    dialog.setAttribute("aria-hidden", "true");
-    overlay.setAttribute("aria-hidden", "true");
+    const dialog = el("section", {
+      className: "power-browser-settings-dialog-v2",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": "Power Browser settings",
+      "aria-hidden": "true",
+    });
 
-    const sidebar = document.createElement("aside");
-    sidebar.className = "power-browser-settings-sidebar-v2";
-    const brand = document.createElement("div");
-    brand.className = "power-browser-settings-brand-v2";
-    brand.innerHTML =
-      "<strong>Power Browser</strong><span>Services developer workspace</span>";
-    const tabs = document.createElement("div");
-    tabs.className = "power-browser-settings-tabs-v2";
-    tabs.setAttribute("role", "tablist");
+    const scriptVersion = globalThis.GM_info?.script?.version;
+    const brand = el("div", { className: "power-browser-settings-brand-v2" }, [
+      el("span", {
+        className: "power-browser-settings-brand-mark-v2",
+        innerHTML: SvgIcons.bolt,
+        "aria-hidden": "true",
+      }),
+      el("span", { className: "power-browser-settings-brand-name-v2" }, [
+        el("strong", { textContent: "Power Browser" }),
+        el("span", {
+          className: "power-browser-settings-version-v2",
+          textContent: scriptVersion ? `Version ${scriptVersion}` : "",
+        }),
+      ]),
+    ]);
+
+    const searchInput = el("input", {
+      id: "power-browser-settings-search-input-v2",
+      type: "search",
+      placeholder: "Search settings",
+      "aria-label": "Search all Power Browser settings",
+    });
+    const searchBar = el(
+      "div",
+      { className: "power-browser-settings-search-v2", role: "search" },
+      [
+        el("span", {
+          className: "power-browser-settings-search-icon-v2",
+          innerHTML: SvgIcons.search,
+          "aria-hidden": "true",
+        }),
+        searchInput,
+      ],
+    );
+
+    const tabs = el("div", {
+      className: "power-browser-settings-tabs-v2",
+      role: "tablist",
+      "aria-label": "Settings tabs",
+      "aria-orientation": "vertical",
+    });
 
     SettingsTabs.forEach((tab) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "power-browser-settings-tab-v2";
-      button.dataset.tab = tab.id;
-      button.textContent = tab.label;
-      button.setAttribute("role", "tab");
+      const button = el("button", {
+        type: "button",
+        id: `power-browser-settings-tab-${tab.id}-v2`,
+        className: "power-browser-settings-tab-v2",
+        dataset: { tab: tab.id },
+        role: "tab",
+        "aria-controls": "power-browser-settings-content-v2",
+        innerHTML: `${tab.icon}<span></span>`,
+      });
+      button.lastElementChild.textContent = tab.label;
       button.addEventListener("keydown", (event) => {
+        // Up and down move through the sidebar; left and right do the same
+        // when a narrow dialog lays the tabs out in a row.
         if (
-          !["ArrowUp", "ArrowDown", "Home", "End"].includes(
-            event.key,
-          )
+          ![
+            "ArrowUp",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowRight",
+            "Home",
+            "End",
+          ].includes(event.key)
         ) {
           return;
         }
@@ -15380,7 +18455,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
             : event.key === "End"
               ? buttons.length - 1
               : (currentIndex +
-                    (event.key === "ArrowDown" ? 1 : -1) +
+                    (["ArrowDown", "ArrowRight"].includes(event.key)
+                      ? 1
+                      : -1) +
                     buttons.length) %
                 buttons.length;
         buttons[nextIndex].click();
@@ -15389,137 +18466,108 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       button.addEventListener("click", () => {
         settingsState.searchQuery = "";
         settingsState.searchInput.value = "";
-        const sections = getSettingsTabSections(tab.id);
-        const alwaysShowSections = Boolean(
-          getSettingValue("settingsSectionsExpandedByDefault"),
-        );
-        if (
-          settingsState.activeTab === tab.id &&
-          sections.length &&
-          !alwaysShowSections
-        ) {
-          settingsState.sectionsExpanded =
-            !settingsState.sectionsExpanded;
-          renderSettingsTab(navigator);
-          return;
-        }
-
-        settingsState.activeTab = tab.id;
-        settingsState.activeSection = sections[0] || "";
-        settingsState.sectionsExpanded = true;
         settingsState.content.scrollTop = 0;
-        GM_setValue("powerBrowserSettingsActiveTab", tab.id);
-        renderSettingsTab(navigator);
+        activateSettingsTab(
+          tab.id,
+          getSettingsTabSections(tab.id)[0] || "",
+          navigator,
+        );
       });
       tabs.appendChild(button);
     });
 
-    const version = document.createElement("div");
-    version.className = "power-browser-settings-version-v2";
-    const scriptVersion = globalThis.GM_info?.script?.version;
-    version.textContent = scriptVersion
-      ? `Power Browser v${scriptVersion}`
-      : "Power Browser";
-    const feedbackButton = document.createElement("button");
-    feedbackButton.type = "button";
-    feedbackButton.className = "power-browser-settings-feedback-v2";
-    feedbackButton.innerHTML =
-      '<span>Report bugs &amp; request features</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2h5v5h-1.5V4.56L7.53 9.53 6.47 8.47l4.97-4.97H9V2Z"/><path d="M3.5 3H7v1.5H3.5v8h8V9H13v3.5A1.5 1.5 0 0 1 11.5 14h-8A1.5 1.5 0 0 1 2 12.5v-8A1.5 1.5 0 0 1 3.5 3Z"/></svg>';
+    const feedbackButton = el("button", {
+      type: "button",
+      className: "power-browser-settings-feedback-v2",
+      innerHTML: `<span>Send feedback</span>${SvgIcons.external}`,
+      "aria-label": "Send feedback (opens GitHub issues in a new tab)",
+    });
     feedbackButton.addEventListener("click", () =>
       openPowerBrowserTab(
         "https://github.com/ebosdnl/powerbrowser-navigator/issues",
       ),
     );
-    sidebar.appendChild(brand);
-    sidebar.appendChild(tabs);
-    sidebar.appendChild(feedbackButton);
-    sidebar.appendChild(version);
+    const sidebar = el("aside", { className: "power-browser-settings-sidebar-v2" }, [
+      brand,
+      searchBar,
+      tabs,
+      feedbackButton,
+    ]);
 
-    const main = document.createElement("main");
-    main.className = "power-browser-settings-main-v2";
-    const header = document.createElement("header");
-    header.className = "power-browser-settings-header-v2";
-    const headingWrapper = document.createElement("div");
-    headingWrapper.className = "power-browser-settings-heading-v2";
-    const heading = document.createElement("h2");
-    const description = document.createElement("p");
-    headingWrapper.appendChild(heading);
-    headingWrapper.appendChild(description);
-    const closeButton = document.createElement("button");
-    closeButton.type = "button";
-    closeButton.className = "power-browser-settings-close-v2";
-    closeButton.innerHTML = "&times;";
-    closeButton.setAttribute("aria-label", "Close settings");
-    const scopeSelect = document.createElement("select");
-    scopeSelect.className = "power-browser-settings-scope-v2";
-    scopeSelect.setAttribute("aria-label", "Settings edit scope");
-    let applicationScopeOption = null;
-    [
-      ["global", "Global settings"],
-      ["application", "Settings for current application"],
-    ].forEach(([value, label]) => {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = label;
-      if (value === "application") {
-        applicationScopeOption = option;
-      }
-      scopeSelect.appendChild(option);
+    const heading = el("h2");
+    const description = el("p");
+    const closeButton = el("button", {
+      type: "button",
+      className: "power-browser-settings-close-v2",
+      innerHTML: SvgIcons.close,
+      "aria-label": "Close settings",
     });
-    scopeSelect.value = GM_getValue(
-      "powerBrowserSettingsWriteScope",
-      "global",
-    );
-    scopeSelect.addEventListener("change", () => {
-      GM_setValue("powerBrowserSettingsWriteScope", scopeSelect.value);
-      renderSettingsTab(navigator);
+    const scopeButtons = {
+      global: el("button", { type: "button", textContent: "Global" }),
+      application: el("button", {
+        type: "button",
+        textContent: "This application",
+      }),
+    };
+    Object.entries(scopeButtons).forEach(([scope, button]) => {
+      button.dataset.scope = scope;
+      button.addEventListener("click", () => {
+        GM_setValue("powerBrowserSettingsWriteScope", scope);
+        renderSettingsTab(navigator);
+      });
     });
-    header.appendChild(headingWrapper);
-    header.appendChild(scopeSelect);
-    header.appendChild(closeButton);
-
-    const reloadAlert = document.createElement("div");
-    reloadAlert.className = "power-browser-settings-alert-v2";
-    reloadAlert.setAttribute("role", "status");
-    const reloadCopy = document.createElement("div");
-    const reloadTitle = document.createElement("strong");
-    reloadTitle.textContent = "Reload required";
-    const reloadText = document.createElement("span");
-    reloadCopy.appendChild(reloadTitle);
-    reloadCopy.appendChild(reloadText);
-    const reloadButton = document.createElement("button");
-    reloadButton.type = "button";
-    reloadButton.className = "power-browser-settings-reload-v2";
-    reloadButton.textContent = "Reload page";
-    reloadButton.addEventListener("click", () => location.reload());
-    reloadAlert.appendChild(reloadCopy);
-    reloadAlert.appendChild(reloadButton);
-
-    const searchBar = document.createElement("div");
-    searchBar.className = "power-browser-settings-search-v2";
-    const searchInput = document.createElement("input");
-    searchInput.type = "search";
-    searchInput.placeholder = "Search all settings…";
-    searchInput.setAttribute(
-      "aria-label",
-      "Search all Power Browser settings",
+    const scopeControl = el(
+      "div",
+      {
+        className: "power-browser-settings-scope-v2",
+        role: "group",
+        "aria-label": "Settings edit scope",
+      },
+      [scopeButtons.global, scopeButtons.application],
     );
-    searchBar.appendChild(searchInput);
+    const header = el("header", { className: "power-browser-settings-header-v2" }, [
+      el("div", { className: "power-browser-settings-heading-v2" }, [heading, description]),
+      scopeControl,
+      closeButton,
+    ]);
+    const sectionStrip = el("nav", {
+      className: "power-browser-settings-sections-v2",
+      hidden: true,
+    });
 
-    const content = document.createElement("div");
-    content.className = "power-browser-settings-content-v2";
-    const list = document.createElement("div");
-    list.className = "power-browser-settings-list-v2";
-    content.appendChild(list);
+    const reloadText = el("span");
+    const reloadButton = el("button", {
+      type: "button",
+      className: "power-browser-button-v2 power-browser-settings-reload-v2",
+      textContent: "Reload page",
+      onClick: () => location.reload(),
+    });
+    const reloadCopy = el("div", {}, [
+      el("strong", { textContent: "Reload required" }),
+      reloadText,
+    ]);
+    const reloadAlert = el(
+      "div",
+      { className: "power-browser-settings-alert-v2", role: "status" },
+      [reloadCopy, reloadButton],
+    );
 
-    const footer = document.createElement("footer");
-    footer.className = "power-browser-settings-footer-v2";
-    const saved = document.createElement("span");
-    saved.textContent = "Changes are applied on all tabs";
-    const reset = document.createElement("button");
-    reset.type = "button";
-    reset.className = "power-browser-settings-reset-v2";
-    reset.textContent = "Reset this tab";
+    const list = el("div", { className: "power-browser-settings-list-v2" });
+    const content = el(
+      "div",
+      {
+        id: "power-browser-settings-content-v2",
+        className: "power-browser-settings-content-v2",
+        role: "tabpanel",
+      },
+      [list],
+    );
+
+    const reset = el("button", {
+      type: "button",
+      className: "power-browser-button-v2 power-browser-settings-reset-v2",
+      textContent: "Reset this tab",
+    });
     reset.addEventListener("click", () => {
       const tabDefinitions = SettingsDefinitions.filter(
         (definition) => definition.tab === settingsState.activeTab,
@@ -15538,26 +18586,22 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           );
         }
       });
-      tabDefinitions.forEach((definition) => {
-        applySettingChange(
-          navigator,
-          definition,
-          getSettingValue(definition.key),
-        );
-      });
+      applySettingChanges(navigator, tabDefinitions);
       renderSettingsTab(navigator);
     });
-    footer.appendChild(saved);
-    footer.appendChild(reset);
-    main.appendChild(header);
-    main.appendChild(reloadAlert);
-    main.appendChild(searchBar);
-    main.appendChild(content);
-    main.appendChild(footer);
-    dialog.appendChild(sidebar);
-    dialog.appendChild(main);
-    document.body.appendChild(overlay);
-    document.body.appendChild(dialog);
+    const footer = el("footer", { className: "power-browser-settings-footer-v2" }, [
+      el("span", { textContent: "Changes are applied on all tabs" }),
+      reset,
+    ]);
+    const main = el("main", { className: "power-browser-settings-main-v2" }, [
+      header,
+      sectionStrip,
+      reloadAlert,
+      content,
+      footer,
+    ]);
+    dialog.append(sidebar, main);
+    document.body.append(overlay, dialog);
 
     const storedTab = GM_getValue(
       "powerBrowserSettingsActiveTab",
@@ -15572,8 +18616,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       tabs,
       heading,
       description,
-      applicationScopeOption,
-      scopeSelect,
+      scopeButtons,
+      sectionStrip,
       searchInput,
       searchQuery: "",
       operationStatus: null,
@@ -15589,8 +18633,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         ? normalizedStoredTab
         : "general",
       activeSection: "",
-      sectionsExpanded: true,
-      lastFocusedElement: null,
     };
 
     const closeSettingsFromClick = (event) =>
@@ -15621,13 +18663,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   function openSettings(navigator) {
     closeModelSearch();
     const state = ensureSettingsDialog(navigator);
-    state.sectionsExpanded = true;
     renderSettingsTab(navigator);
-    state.overlay.classList.add("open");
-    state.dialog.classList.add("open");
     openPowerBrowserModal({
       dialog: state.dialog,
       overlay: state.overlay,
+      toggleOpenClass: true,
       close: closeSettings,
       initialFocus: () => state.tabs.querySelector(".active"),
       announcement: "Power Browser settings opened.",
@@ -15647,8 +18687,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return;
     }
 
-    settingsState.overlay.classList.remove("open");
-    settingsState.dialog.classList.remove("open");
     closePowerBrowserModal(settingsState.dialog, { restoreFocus });
     if (
       !restoreFocus &&
@@ -15742,14 +18780,14 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     );
     globalThis.GM_addValueChangeListener(
       "powerBrowserSettingsWriteScope",
-      (_key, _oldValue, newValue, remote) => {
+      (_key, _oldValue, _newValue, remote) => {
         if (!remote || !settingsState) {
           return;
         }
-        settingsState.scopeSelect.value =
-          newValue === "application" ? "application" : "global";
         if (settingsState.dialog.classList.contains("open")) {
           renderSettingsTab(navigator);
+        } else {
+          renderSettingsScopeControl();
         }
       },
     );
@@ -15773,7 +18811,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     button.disabled = false;
     button.classList.remove(NAV_DISABLED_CLASS);
     button.setAttribute("aria-disabled", "false");
-    button.title = "Power Browser settings";
+    setNavigatorTooltip(button, "Power Browser settings");
     button.addEventListener("click", () => toggleSettings(navigator));
 
     if (typeof GM_registerMenuCommand === "function") {
@@ -15865,14 +18903,12 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
 
     if (!href) {
       control.removeAttribute("href");
-      control.classList.add(NAV_DISABLED_CLASS);
-      control.setAttribute("aria-disabled", "true");
+      setNavigatorControlDisabled(control, true);
       return;
     }
 
     control.href = href;
-    control.classList.remove(NAV_DISABLED_CLASS);
-    control.setAttribute("aria-disabled", "false");
+    setNavigatorControlDisabled(control, false);
   }
 
   function getEnvironmentPrefix() {
@@ -15882,8 +18918,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     return environment ? `${environment}.` : "";
   }
 
-  function normalizeEndpoints(endpoints) {
-    return normalizePowerBrowserEndpoints(endpoints);
+  function getBettyBuilderOrigin(identifier) {
+    return `https://${identifier}.${getEnvironmentPrefix()}bettyblocks.com`;
   }
 
   function getCurrentEndpoint(artifactData) {
@@ -15915,11 +18951,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   function getApplicationId(artifactData, applicationFamily, identifier) {
-    const applications = Array.isArray(applicationFamily)
-      ? applicationFamily
-      : applicationFamily
-        ? [applicationFamily]
-        : [];
+    const applications = toApplicationFamilyList(applicationFamily);
     const currentApplication = applications.find(
       (application) => application.identifier === identifier,
     );
@@ -15941,16 +18973,18 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   function updateBearerButtonState(button) {
     const tokenAvailable = Boolean(getBearerToken());
 
-    button.disabled = !tokenAvailable;
-    button.classList.toggle(NAV_DISABLED_CLASS, !tokenAvailable);
-    button.setAttribute("aria-disabled", String(!tokenAvailable));
-    button.title = tokenAvailable
-      ? "Copy the runtime bearer token"
-      : "Bearer token unavailable. Are you logged in? Betty Auth is not supported.";
+    setNavigatorControlDisabled(button, !tokenAvailable);
+    setNavigatorTooltip(
+      button,
+      tokenAvailable
+        ? "Copy the runtime bearer token"
+        : "Bearer token unavailable. Are you logged in? Betty Auth is not supported.",
+    );
   }
 
   function showBearerFeedback(button, succeeded) {
     const label = button.querySelector("span");
+    const message = succeeded ? "Copied" : "Copy failed";
 
     clearTimeout(bearerFeedbackTimeout);
     button.classList.remove(
@@ -15964,8 +18998,12 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     );
 
     if (label) {
-      label.textContent = succeeded ? "Copied" : "Copy failed";
+      label.textContent = message;
     }
+    setNavigatorTooltip(button, message);
+    announcePowerBrowser(
+      succeeded ? "Bearer token copied." : "The bearer token could not be copied.",
+    );
 
     bearerFeedbackTimeout = setTimeout(() => {
       button.classList.remove(
@@ -15976,6 +19014,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       if (label) {
         label.textContent = "Bearer";
       }
+      updateBearerButtonState(button);
     }, 1200);
   }
 
@@ -16128,6 +19167,15 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     "powerBrowserQuickSwitcherVisits";
   const QUICK_SWITCHER_VISIT_LIMIT = 100;
   const QUICK_SWITCHER_FREQUENT_RESULT_LIMIT = 10;
+  const QUICK_SWITCHER_TYPE_LABELS = Object.freeze({
+    navigation: "Navigation",
+    page: "Page",
+    action: "Action",
+    view: "View",
+    relation: "Relation",
+    property: "Property",
+    model: "Model",
+  });
   const QUICK_SWITCHER_VIEW_CACHE_VERSION = 2;
   const QUICK_SWITCHER_DEVELOPMENT_CACHE_TTL = 5 * 60 * 1000;
   let quickSwitcherViewBridgeInstalled = false;
@@ -16151,16 +19199,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           meta: element ? "Current navigation" : "Navigation",
           order,
           searchText: ["navigation", "nav", item.title, item.testId, href]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase(),
-          searchTextWithoutKind: [
-            "navigation",
-            "nav",
-            item.title,
-            item.testId,
-            href,
-          ]
             .filter(Boolean)
             .join(" ")
             .toLowerCase(),
@@ -16189,23 +19227,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
             .filter(Boolean)
             .join(" ")
             .toLowerCase(),
-          searchTextWithoutKind: [
-            "action",
-            action.id,
-            action.name,
-            action.description,
-            folderName,
-          ]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase(),
         };
       })
-      .sort((left, right) =>
-        left.title.localeCompare(right.title, undefined, {
-          sensitivity: "base",
-        }),
-      );
+      .sort(compareQuickSwitcherTitles);
   }
 
   async function fetchQuickSwitcherActions(identifier) {
@@ -16417,29 +19441,15 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
 
   async function getBetty5CachedReferences(identifier, applicationFamily) {
     const directReferences = getDirectBetty5CachedReferences();
-    if (directReferences) {
-      storeQuickSwitcherViews(
-        identifier,
-        directReferences,
-        applicationFamily,
-      );
+    const references =
+      directReferences || (await requestBetty5CachedReferencesFromPage());
+    if (references) {
+      storeQuickSwitcherViews(identifier, references, applicationFamily);
       return {
-        references: directReferences,
-        source: "Betty.Cache.references",
-        needsRefresh: false,
-      };
-    }
-
-    const bridgedReferences = await requestBetty5CachedReferencesFromPage();
-    if (bridgedReferences) {
-      storeQuickSwitcherViews(
-        identifier,
-        bridgedReferences,
-        applicationFamily,
-      );
-      return {
-        references: bridgedReferences,
-        source: "Betty page-context bridge",
+        references,
+        source: directReferences
+          ? "Betty.Cache.references"
+          : "Betty page-context bridge",
         needsRefresh: false,
       };
     }
@@ -16585,46 +19595,38 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     state.nativeSearchOpenedByQuickSwitcher = false;
   }
 
-  function requestBetty5ReferencesWithUserscript(url, headers) {
+  async function requestBetty5ReferencesWithUserscript(url, headers) {
     if (typeof globalThis.GM_xmlhttpRequest !== "function") {
       throw new Error("No authenticated request method is available.");
     }
 
-    return new Promise((resolve, reject) => {
-      globalThis.GM_xmlhttpRequest({
+    const response = await sendUserscriptRequest(
+      {
         method: "GET",
         url,
         headers,
         timeout: 10000,
         anonymous: false,
-        onload: (response) => {
-          if (response.status < 200 || response.status >= 300) {
-            reject(
-              new Error(`Betty 5 returned status ${response.status}.`),
-            );
-            return;
-          }
-          try {
-            resolve(JSON.parse(response.responseText));
-          } catch (_error) {
-            reject(new Error("Betty 5 returned invalid reference data."));
-          }
-        },
-        onerror: () =>
-          reject(new Error("The Betty 5 reference request failed.")),
-        ontimeout: () =>
-          reject(new Error("The Betty 5 reference request timed out.")),
-      });
-    });
+      },
+      {
+        networkError: "The Betty 5 reference request failed.",
+        timeoutError: "The Betty 5 reference request timed out.",
+      },
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`Betty 5 returned status ${response.status}.`);
+    }
+    try {
+      return JSON.parse(response.responseText);
+    } catch (_error) {
+      throw new Error("Betty 5 returned invalid reference data.");
+    }
   }
 
   async function requestBetty5References(identifier) {
-    const editorOrigin = `https://${identifier}.${getEnvironmentPrefix()}bettyblocks.com`;
+    const editorOrigin = getBettyBuilderOrigin(identifier);
     const url = `${editorOrigin}/api/v2/bootstrap/references`;
-    const csrfToken =
-      pageWindow.Betty?.CSRF ||
-      getCsrfToken() ||
-      getNextgenLogCsrfToken();
+    const csrfToken = pageWindow.Betty?.CSRF || getNextgenCsrfToken();
     const headers = {
       Accept: "application/json",
       "application-identifier": identifier,
@@ -16663,19 +19665,14 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   function normalizeBetty5References(payload) {
-    if (Array.isArray(payload)) {
-      return payload;
-    }
-    if (Array.isArray(payload?.references)) {
-      return payload.references;
-    }
-    if (Array.isArray(payload?.data?.references)) {
-      return payload.data.references;
-    }
-    if (Array.isArray(payload?.data)) {
-      return payload.data;
-    }
-    return [];
+    return (
+      [
+        payload,
+        payload?.references,
+        payload?.data?.references,
+        payload?.data,
+      ].find(Array.isArray) || []
+    );
   }
 
   function buildBetty5ViewSearchEntries(references, artifactData) {
@@ -16728,23 +19725,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
             .filter(Boolean)
             .join(" ")
             .toLowerCase(),
-          searchTextWithoutKind: [
-            id,
-            title,
-            section,
-            modelId,
-            modelName,
-          ]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase(),
         };
       })
-      .sort((left, right) =>
-        left.title.localeCompare(right.title, undefined, {
-          sensitivity: "base",
-        }),
-      );
+      .sort(compareQuickSwitcherTitles);
   }
 
   async function fetchQuickSwitcherViews(
@@ -16850,17 +19833,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           .filter(Boolean)
           .join(" ")
           .toLowerCase(),
-        searchTextWithoutKind: [
-          "page",
-          page.id,
-          page.endpointId,
-          page.name,
-          page.title,
-          page.description,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase(),
       });
     });
 
@@ -16877,10 +19849,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         title,
         meta: String(model.id),
         searchText: [model.id, model.name, model.label]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase(),
-        searchTextWithoutKind: [model.id, model.name, model.label]
           .filter(Boolean)
           .join(" ")
           .toLowerCase(),
@@ -16922,23 +19890,23 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           .filter(Boolean)
           .join(" ")
           .toLowerCase(),
-        searchTextWithoutKind: [
-          property.id,
-          property.name,
-          property.label,
-          modelId,
-          modelName,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase(),
       });
     });
 
-    return entries.sort((left, right) =>
-      left.title.localeCompare(right.title, undefined, {
-        sensitivity: "base",
-      }),
+    return entries.sort(compareQuickSwitcherTitles);
+  }
+
+  function compareQuickSwitcherTitles(left, right) {
+    return left.title.localeCompare(right.title, undefined, {
+      sensitivity: "base",
+    });
+  }
+
+  function getEnabledQuickSwitcherTypes(resultPreferences) {
+    return new Set(
+      resultPreferences
+        .filter((preference) => preference.enabled)
+        .map((preference) => preference.id),
     );
   }
 
@@ -16947,14 +19915,12 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     const resultPreferences = normalizeQuickSwitcherResultPreferences(
       getSettingValue("runtimeSearchResultTypes"),
     );
-    const enabledTypes = new Set(
-      resultPreferences
-        .filter((preference) => preference.enabled)
-        .map((preference) => preference.id),
-    );
+    const enabledTypes = getEnabledQuickSwitcherTypes(resultPreferences);
     const typePriorities = new Map(
       resultPreferences.map((preference, index) => [preference.id, index]),
     );
+    const getTypePriority = (entry) =>
+      typePriorities.get(entry.type) ?? Number.MAX_SAFE_INTEGER;
     const availableEntries = entries.filter((entry) =>
       enabledTypes.has(entry.type),
     );
@@ -16972,11 +19938,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           (left, right) =>
             right.visit.count - left.visit.count ||
             right.visit.lastVisited - left.visit.lastVisited ||
-            (typePriorities.get(left.entry.type) ?? Number.MAX_SAFE_INTEGER) -
-              (typePriorities.get(right.entry.type) ?? Number.MAX_SAFE_INTEGER) ||
-            left.entry.title.localeCompare(right.entry.title, undefined, {
-              sensitivity: "base",
-          }),
+            getTypePriority(left.entry) - getTypePriority(right.entry) ||
+            compareQuickSwitcherTitles(left.entry, right.entry),
         )
         .slice(0, Math.min(limit, QUICK_SWITCHER_FREQUENT_RESULT_LIMIT))
         .map(({ entry, visit }) => ({
@@ -17010,22 +19973,16 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       })
       .sort(
         (left, right) =>
-          (typePriorities.get(left.entry.type) ?? Number.MAX_SAFE_INTEGER) -
-            (typePriorities.get(right.entry.type) ?? Number.MAX_SAFE_INTEGER) ||
+          getTypePriority(left.entry) - getTypePriority(right.entry) ||
           left.score - right.score ||
-          left.entry.title.localeCompare(right.entry.title, undefined, {
-            sensitivity: "base",
-          }),
+          compareQuickSwitcherTitles(left.entry, right.entry),
       )
       .slice(0, limit)
       .map(({ entry }) => entry);
   }
 
   function getModelSearchShortcut() {
-    const shortcut = GM_getValue(
-      "extraModelSearchShortcut",
-      "Ctrl+Shift+K",
-    );
+    const shortcut = getSettingValue("extraModelSearchShortcut");
     return typeof shortcut === "string" ? shortcut.trim() : "";
   }
 
@@ -17071,52 +20028,48 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return modelSearchState;
     }
 
-    const overlay = document.createElement("div");
-    overlay.className = "power-browser-model-search-overlay-v2";
-
-    const dialog = document.createElement("section");
-    dialog.className = "power-browser-model-search-dialog-v2";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-label", "Quick switcher+");
-    dialog.setAttribute("aria-hidden", "true");
-    overlay.setAttribute("aria-hidden", "true");
-
-    const header = document.createElement("div");
-    header.className = "power-browser-model-search-header-v2";
-    header.innerHTML = SvgIcons.search;
-
-    const input = document.createElement("input");
-    input.type = "search";
-    input.className = "power-browser-model-search-input-v2";
-    input.placeholder =
-      "Search navigation, pages, actions, views, models, properties or IDs…";
-    input.autocomplete = "off";
-    input.spellcheck = false;
-
-    const shortcut = document.createElement("span");
-    shortcut.className = "power-browser-model-search-shortcut-v2";
-    shortcut.textContent = getModelSearchShortcut();
-
-    const results = document.createElement("div");
-    results.className = "power-browser-model-search-results-v2";
-    results.setAttribute("role", "listbox");
-
-    const footer = document.createElement("div");
-    footer.className = "power-browser-model-search-footer-v2";
-    footer.innerHTML =
-      "<span>↑↓ Navigate · Enter Open · Esc Close</span><span class=\"power-browser-model-search-count-v2\">0 results</span>";
+    const overlay = el("div", {
+      className: "power-browser-model-search-overlay-v2",
+      "aria-hidden": "true",
+    });
+    const dialog = el("section", {
+      className: "power-browser-model-search-dialog-v2",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": "Quick switcher+",
+      "aria-hidden": "true",
+    });
+    const input = el("input", {
+      type: "search",
+      className: "power-browser-model-search-input-v2",
+      placeholder:
+        "Search navigation, pages, actions, views, models, properties or IDs…",
+      autocomplete: "off",
+      spellcheck: false,
+    });
+    const shortcut = el("span", {
+      className: "power-browser-model-search-shortcut-v2",
+      textContent: getModelSearchShortcut(),
+    });
+    const results = el("div", {
+      className: "power-browser-model-search-results-v2",
+      role: "listbox",
+    });
+    const footer = el("div", {
+      className: "power-browser-model-search-footer-v2",
+      innerHTML:
+        "<span>↑↓ Navigate · Enter Open · Esc Close</span><span class=\"power-browser-model-search-count-v2\">0 results</span>",
+    });
     const count = footer.querySelector(
       ".power-browser-model-search-count-v2",
     );
-
-    header.appendChild(input);
-    header.appendChild(shortcut);
-    dialog.appendChild(header);
-    dialog.appendChild(results);
-    dialog.appendChild(footer);
-    document.body.appendChild(overlay);
-    document.body.appendChild(dialog);
+    const header = el(
+      "div",
+      { className: "power-browser-model-search-header-v2", innerHTML: SvgIcons.search },
+      [input, shortcut],
+    );
+    dialog.append(header, results, footer);
+    document.body.append(overlay, dialog);
 
     modelSearchState = {
       overlay,
@@ -17140,20 +20093,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       identifier: null,
       observedVisitUrl: null,
       currentVisitRecorded: false,
-      lastFocusedElement: null,
     };
     subscribePowerBrowserNavigation(() =>
       recordCurrentQuickSwitcherVisit(),
     );
-    const theme = getPowerBrowserTheme();
-    modelSearchState.dialog.classList.toggle(
-      "power-browser-dark-v2",
-      theme === "dark",
-    );
-    modelSearchState.dialog.classList.toggle(
-      "power-browser-betty-theme-v2",
-      theme === "betty",
-    );
+    applyPowerBrowserThemeClasses(modelSearchState.dialog);
 
     overlay.addEventListener("click", closeModelSearch);
     input.addEventListener("input", () => {
@@ -17175,8 +20119,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return null;
     }
 
-    const environmentPrefix = getEnvironmentPrefix();
-    const editorOrigin = `https://${modelSearchState.identifier}.${environmentPrefix}bettyblocks.com`;
+    const editorOrigin = getBettyBuilderOrigin(modelSearchState.identifier);
     if (entry.type === "navigation") {
       if (entry.externalDestination === "block-store") {
         return `https://my.bettyblocks.com/block-store?appId=${encodeURIComponent(modelSearchState.identifier)}`;
@@ -17204,14 +20147,21 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     return `${editorOrigin}/app/models/${entry.modelId}${propertyPath}`;
   }
 
+  function readQuickSwitcherVisitStore() {
+    const stored = GM_getValue(QUICK_SWITCHER_VISITS_STORAGE_KEY, {});
+    const visits = stored?.[modelSearchState.identifier];
+    return {
+      stored,
+      visits: visits && typeof visits === "object" ? visits : {},
+    };
+  }
+
   function getQuickSwitcherVisits() {
     if (!modelSearchState?.identifier) {
       return {};
     }
 
-    const stored = GM_getValue(QUICK_SWITCHER_VISITS_STORAGE_KEY, {});
-    const visits = stored?.[modelSearchState.identifier];
-    return visits && typeof visits === "object" ? visits : {};
+    return readQuickSwitcherVisitStore().visits;
   }
 
   function getQuickSwitcherVisit(entry, visits = getQuickSwitcherVisits()) {
@@ -17242,10 +20192,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return;
     }
 
-    const stored = GM_getValue(QUICK_SWITCHER_VISITS_STORAGE_KEY, {});
-    const visits = stored?.[modelSearchState.identifier];
-    const currentVisits =
-      visits && typeof visits === "object" ? visits : {};
+    const { stored, visits: currentVisits } = readQuickSwitcherVisitStore();
     const currentVisit = currentVisits[url];
     const nextVisits = {
       ...currentVisits,
@@ -17284,12 +20231,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return;
     }
 
-    const enabledTypes = new Set(
+    const enabledTypes = getEnabledQuickSwitcherTypes(
       normalizeQuickSwitcherResultPreferences(
         getSettingValue("runtimeSearchResultTypes"),
-      )
-        .filter((preference) => preference.enabled)
-        .map((preference) => preference.id),
+      ),
     );
     const matchingEntry = modelSearchState.entries.find(
       (entry) =>
@@ -17315,12 +20260,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return null;
     }
 
-    const environmentPrefix = getEnvironmentPrefix();
     const propertyPath =
       entry.type === "property" || entry.type === "relation"
         ? `/properties/show/${entry.id}`
         : "";
-    return `https://${modelSearchState.identifier}.${environmentPrefix}bettyblocks.com/#models/show/${entry.modelId}${propertyPath}`;
+    return `${getBettyBuilderOrigin(modelSearchState.identifier)}/#models/show/${entry.modelId}${propertyPath}`;
   }
 
   /**
@@ -17439,7 +20383,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     } catch (error) {
       state.viewsLoaded = false;
       console.warn(
-        `[Power Browser] Quick switcher+ could not load model views: ${error instanceof Error ? error.message : String(error)}`,
+        `[Power Browser] Quick switcher+ could not load model views: ${getPowerBrowserErrorMessage(error)}`,
         { identifier, error },
       );
     }
@@ -17470,7 +20414,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     } catch (error) {
       state.actionsLoaded = false;
       console.warn(
-        `[Power Browser] Quick switcher+ could not load actions: ${error instanceof Error ? error.message : String(error)}`,
+        `[Power Browser] Quick switcher+ could not load actions: ${getPowerBrowserErrorMessage(error)}`,
         {
         identifier,
         operationName: "Actions",
@@ -17528,60 +20472,49 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
 
     matches.forEach((entry, index) => {
-      const row = document.createElement("div");
-      row.className = "power-browser-model-search-result-row-v2";
+      const row = el("div", {
+        className: "power-browser-model-search-result-row-v2",
+      });
 
-      const result = document.createElement("div");
-      result.className = `power-browser-model-search-result-v2${index === 0 ? " active" : ""}`;
-      result.setAttribute("role", "option");
-      result.tabIndex = -1;
-      result.setAttribute("aria-selected", String(index === 0));
-
-      const chip = document.createElement("span");
-      chip.className = `power-browser-model-search-chip-v2 ${entry.type}`;
-      const typeLabels = {
-        navigation: "Navigation",
-        page: "Page",
-        action: "Action",
-        view: "View",
-        relation: "Relation",
-        property: "Property",
-        model: "Model",
-      };
-      chip.textContent = typeLabels[entry.type] || "Item";
-
-      const copy = document.createElement("span");
-      copy.className = "power-browser-model-search-copy-v2";
-
-      const title = document.createElement("span");
-      title.className = "power-browser-model-search-title-v2";
-      title.textContent = entry.title;
-
-      const meta = document.createElement("span");
-      meta.className = "power-browser-model-search-meta-v2";
-      meta.textContent = entry.quickSwitcherFrequent
-        ? `Frequently visited ${entry.quickSwitcherVisitCount} ${entry.quickSwitcherVisitCount === 1 ? "time" : "times"} · ${entry.meta}`
-        : entry.meta;
-
-      const open = document.createElement("button");
-      open.type = "button";
-      open.className = "power-browser-model-search-open-v2";
-      open.textContent =
-        entry.type === "navigation"
-          ? "Open"
-          : entry.type === "view"
-            ? "Open view"
-            : "Open IDE";
-      open.setAttribute(
-        "aria-label",
-        `Open ${entry.title} in a new foreground tab`,
+      const open = el("button", {
+        type: "button",
+        className: "power-browser-model-search-open-v2",
+        textContent:
+          entry.type === "navigation"
+            ? "Open"
+            : entry.type === "view"
+              ? "Open view"
+              : "Open IDE",
+        "aria-label": `Open ${entry.title} in a new foreground tab`,
+      });
+      const result = el(
+        "div",
+        {
+          className: `power-browser-model-search-result-v2${index === 0 ? " active" : ""}`,
+          role: "option",
+          tabIndex: -1,
+          "aria-selected": String(index === 0),
+        },
+        [
+          el("span", {
+            className: `power-browser-model-search-chip-v2 ${entry.type}`,
+            textContent: QUICK_SWITCHER_TYPE_LABELS[entry.type] || "Item",
+          }),
+          el("span", { className: "power-browser-model-search-copy-v2" }, [
+            el("span", {
+              className: "power-browser-model-search-title-v2",
+              textContent: entry.title,
+            }),
+            el("span", {
+              className: "power-browser-model-search-meta-v2",
+              textContent: entry.quickSwitcherFrequent
+                ? `Frequently visited ${entry.quickSwitcherVisitCount} ${entry.quickSwitcherVisitCount === 1 ? "time" : "times"} · ${entry.meta}`
+                : entry.meta,
+            }),
+          ]),
+          open,
+        ],
       );
-
-      copy.appendChild(title);
-      copy.appendChild(meta);
-      result.appendChild(chip);
-      result.appendChild(copy);
-      result.appendChild(open);
       row.addEventListener("mouseenter", () => {
         setActiveModelSearchResult(index);
       });
@@ -17602,22 +20535,20 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       const backofficeUrl = getModelBackofficeUrl(entry);
       row.appendChild(result);
       if (backofficeUrl) {
-        const backofficeButton = document.createElement("button");
-        backofficeButton.type = "button";
-        backofficeButton.className =
-          "power-browser-model-search-backoffice-v2";
-        backofficeButton.innerHTML = SvgIcons.backoffice;
-        backofficeButton.title = "Open in Betty 5 back office";
-        backofficeButton.setAttribute(
-          "aria-label",
-          `Open ${entry.title} in Betty 5 back office`,
+        row.appendChild(
+          el("button", {
+            type: "button",
+            className: "power-browser-model-search-backoffice-v2",
+            innerHTML: SvgIcons.backoffice,
+            title: "Open in Betty 5 back office",
+            "aria-label": `Open ${entry.title} in Betty 5 back office`,
+            onClick: (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              openPowerBrowserTab(backofficeUrl);
+            },
+          }),
         );
-        backofficeButton.addEventListener("click", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          openPowerBrowserTab(backofficeUrl);
-        });
-        row.appendChild(backofficeButton);
       }
       modelSearchState.results.appendChild(row);
     });
@@ -17657,12 +20588,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       );
     }
     modelSearchState.shortcut.textContent = getModelSearchShortcut();
-    modelSearchState.overlay.classList.add("open");
-    modelSearchState.dialog.classList.add("open");
     renderModelSearchResults();
     openPowerBrowserModal({
       dialog: modelSearchState.dialog,
       overlay: modelSearchState.overlay,
+      toggleOpenClass: true,
       close: closeModelSearch,
       initialFocus: modelSearchState.input,
       announcement: "Quick switcher+ opened.",
@@ -17674,8 +20604,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return;
     }
 
-    modelSearchState.overlay.classList.remove("open");
-    modelSearchState.dialog.classList.remove("open");
     closeNativeBetty5SearchProxy(modelSearchState);
     closePowerBrowserModal(modelSearchState.dialog);
   }
@@ -17759,10 +20687,12 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     state.applicationFamily = applicationFamily;
     state.identifier = identifier;
     refreshQuickSwitcherEntries();
-    button.classList.remove("power-browser-hidden-v2", NAV_DISABLED_CLASS);
-    button.disabled = false;
-    button.setAttribute("aria-disabled", "false");
-    button.title = `Quick switcher+ (${getModelSearchShortcut()})`;
+    button.classList.remove("power-browser-hidden-v2");
+    setNavigatorControlDisabled(button, false);
+    setNavigatorTooltip(
+      button,
+      `Quick switcher+ (${getModelSearchShortcut()})`,
+    );
     void loadQuickSwitcherActions(state, identifier);
     void loadQuickSwitcherViews(state, identifier, artifactData);
 
@@ -17806,133 +20736,185 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     return powerBrowserArtifactIndex;
   }
 
-  function createArtifactExplorerButton(label, className = "") {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = className;
-    button.textContent = label;
-    return button;
+  function createArtifactExplorerButton(label, className = "", onClick = null) {
+    return el("button", { type: "button", className, textContent: label, onClick });
   }
 
   function createArtifactEntryButton(entry, onClick) {
     const button = createArtifactExplorerButton(
       "",
       "power-browser-artifact-entry-v2",
+      () => onClick(entry),
     );
-    const chip = document.createElement("span");
-    chip.className = "power-browser-artifact-kind-v2";
-    chip.textContent = entry.kind;
-    const copy = document.createElement("span");
-    const title = document.createElement("strong");
-    title.textContent = entry.label;
-    const meta = document.createElement("small");
-    meta.textContent = `${entry.meta} · ${entry.id}`;
-    copy.append(title, meta);
-    button.append(chip, copy);
-    button.addEventListener("click", () => onClick(entry));
+    button.append(
+      el("span", { className: "power-browser-artifact-kind-v2", textContent: entry.kind }),
+      el("span", {}, [
+        el("strong", { textContent: entry.label }),
+        el("small", { textContent: `${entry.meta} · ${entry.id}` }),
+      ]),
+    );
     return button;
   }
 
   function appendArtifactEmpty(container, message) {
-    const empty = document.createElement("div");
-    empty.className = "power-browser-artifact-empty-v2";
-    empty.textContent = message;
-    container.appendChild(empty);
+    container.appendChild(
+      el("div", { className: "power-browser-artifact-empty-v2", textContent: message }),
+    );
+  }
+
+  function showArtifactExplorerTab(activeTab, selectedEntry = null) {
+    if (selectedEntry) {
+      artifactExplorerState.selectedEntry = selectedEntry;
+    }
+    artifactExplorerState.activeTab = activeTab;
+    renderArtifactExplorer();
+  }
+
+  function createArtifactRelationshipsButton(entry) {
+    return createArtifactExplorerButton(
+      "Relationships",
+      "power-browser-artifact-action-v2",
+      () => showArtifactExplorerTab("relationships", entry),
+    );
+  }
+
+  /**
+   * Appends a detail heading with action buttons, followed by code blocks.
+   *
+   * @param {HTMLElement} container
+   * @param {string} title
+   * @param {string} meta
+   * @param {HTMLElement[]} buttons
+   * @param {Array<[string, string]>} codeBlocks Class name and text pairs.
+   * @returns {void}
+   */
+  function appendArtifactDetails(container, title, meta, buttons, codeBlocks) {
+    container.append(
+      el("div", { className: "power-browser-artifact-detail-heading-v2" }, [
+        el("div", {}, [
+          el("h3", { textContent: title }),
+          el("span", { textContent: meta }),
+        ]),
+        el("div", {}, buttons),
+      ]),
+      ...codeBlocks.map(([className, text]) =>
+        el("pre", { className, textContent: text }),
+      ),
+    );
   }
 
   function renderArtifactRecordDetails(container, entry) {
-    const heading = document.createElement("div");
-    heading.className = "power-browser-artifact-detail-heading-v2";
-    const copy = document.createElement("div");
-    const title = document.createElement("h3");
-    title.textContent = entry.label;
-    const meta = document.createElement("span");
-    meta.textContent = `${entry.kind} · ${entry.id}`;
-    copy.append(title, meta);
-    const actions = document.createElement("div");
-    const relationships = createArtifactExplorerButton(
-      "Relationships",
-      "power-browser-artifact-action-v2",
-    );
-    relationships.addEventListener("click", () => {
-      artifactExplorerState.selectedEntry = entry;
-      artifactExplorerState.activeTab = "relationships";
-      renderArtifactExplorer();
-    });
     const copyJson = createArtifactExplorerButton(
       "Copy JSON",
       "power-browser-artifact-action-v2",
+      () => {
+        GM_setClipboard(JSON.stringify(entry.record, null, 2));
+        announcePowerBrowser(`${entry.label} JSON copied.`);
+      },
     );
-    copyJson.addEventListener("click", () => {
-      GM_setClipboard(JSON.stringify(entry.record, null, 2));
-      announcePowerBrowser(`${entry.label} JSON copied.`);
-    });
-    actions.append(relationships, copyJson);
-    heading.append(copy, actions);
-    const data = document.createElement("pre");
-    data.className = "power-browser-artifact-code-v2";
-    data.textContent = JSON.stringify(entry.record, null, 2);
-    container.append(heading, data);
+    appendArtifactDetails(
+      container,
+      entry.label,
+      `${entry.kind} · ${entry.id}`,
+      [createArtifactRelationshipsButton(entry), copyJson],
+      [
+        [
+          "power-browser-artifact-code-v2",
+          JSON.stringify(entry.record, null, 2),
+        ],
+      ],
+    );
   }
 
-  function renderArtifactSearch() {
-    const layout = document.createElement("div");
-    layout.className = "power-browser-artifact-split-v2";
-    const browser = document.createElement("div");
-    browser.className = "power-browser-artifact-browser-v2";
-    const input = document.createElement("input");
-    input.type = "search";
-    input.className = "power-browser-artifact-search-v2";
-    input.placeholder =
-      "Search pages, endpoints, actions, models, properties, forms, variables…";
-    input.value = artifactExplorerState.searchQuery;
-    const results = document.createElement("div");
-    results.className = "power-browser-artifact-results-v2";
+  /**
+   * Renders a searchable entry list beside a details panel.
+   *
+   * Selecting an entry either re-renders the whole explorer or only refreshes
+   * the list and the details, which keeps the search input in place.
+   *
+   * @param {object} options
+   * @returns {void}
+   */
+  function renderArtifactEntryBrowser({
+    placeholder,
+    queryKey,
+    selectedKey,
+    entries,
+    emptyMessage,
+    rerenderOnSelect = false,
+    renderDetails,
+  }) {
+    const input = el("input", {
+      type: "search",
+      className: "power-browser-artifact-search-v2",
+      placeholder,
+      value: artifactExplorerState[queryKey],
+    });
+    const results = el("div", { className: "power-browser-artifact-results-v2" });
+    const details = el("div", { className: "power-browser-artifact-details-v2" });
+    const renderSelectedDetails = () => {
+      details.replaceChildren();
+      renderDetails(details, artifactExplorerState[selectedKey]);
+    };
     const renderResults = () => {
-      artifactExplorerState.searchQuery = input.value;
-      const matches = searchArtifactEntries(
-        artifactExplorerState.entries,
-        input.value,
-        150,
-      );
+      artifactExplorerState[queryKey] = input.value;
+      const matches = searchArtifactEntries(entries, input.value, 150);
       results.replaceChildren();
       if (!matches.length) {
-        appendArtifactEmpty(results, "No matching artifact entries.");
+        appendArtifactEmpty(results, emptyMessage);
         return;
       }
       matches.forEach((entry) => {
         const button = createArtifactEntryButton(entry, (selected) => {
-          artifactExplorerState.selectedEntry = selected;
-          renderArtifactExplorer();
+          artifactExplorerState[selectedKey] = selected;
+          if (rerenderOnSelect) {
+            renderArtifactExplorer();
+            return;
+          }
+          renderResults();
+          renderSelectedDetails();
         });
         button.classList.toggle(
           "active",
-          artifactExplorerState.selectedEntry?.collection ===
+          artifactExplorerState[selectedKey]?.collection ===
             entry.collection &&
-            artifactExplorerState.selectedEntry?.id === entry.id,
+            artifactExplorerState[selectedKey]?.id === entry.id,
         );
         results.appendChild(button);
       });
     };
     input.addEventListener("input", renderResults);
-    browser.append(input, results);
-    const details = document.createElement("div");
-    details.className = "power-browser-artifact-details-v2";
-    if (artifactExplorerState.selectedEntry) {
-      renderArtifactRecordDetails(
+    artifactExplorerState.body.appendChild(
+      el("div", { className: "power-browser-artifact-split-v2" }, [
+        el("div", { className: "power-browser-artifact-browser-v2" }, [input, results]),
         details,
-        artifactExplorerState.selectedEntry,
-      );
-    } else {
-      appendArtifactEmpty(
-        details,
-        "Select an artifact entry to inspect its complete data.",
-      );
-    }
-    layout.append(browser, details);
-    artifactExplorerState.body.appendChild(layout);
+      ]),
+    );
     renderResults();
+    renderSelectedDetails();
     setTimeout(() => input.focus(), 0);
+  }
+
+  function renderArtifactSearch() {
+    renderArtifactEntryBrowser({
+      placeholder:
+        "Search pages, endpoints, actions, models, properties, forms, variables…",
+      queryKey: "searchQuery",
+      selectedKey: "selectedEntry",
+      entries: artifactExplorerState.entries,
+      emptyMessage: "No matching artifact entries.",
+      rerenderOnSelect: true,
+      renderDetails(details, selected) {
+        if (selected) {
+          renderArtifactRecordDetails(details, selected);
+        } else {
+          appendArtifactEmpty(
+            details,
+            "Select an artifact entry to inspect its complete data.",
+          );
+        }
+      },
+    });
   }
 
   function renderArtifactRelationships() {
@@ -17942,34 +20924,30 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         artifactExplorerState.body,
         "Select an entry in Search to inspect its relationships.",
       );
-      const choose = createArtifactExplorerButton(
-        "Choose an artifact entry",
-        "power-browser-artifact-primary-v2",
+      artifactExplorerState.body.appendChild(
+        createArtifactExplorerButton(
+          "Choose an artifact entry",
+          "power-browser-artifact-primary-v2",
+          () => showArtifactExplorerTab("search"),
+        ),
       );
-      choose.addEventListener("click", () => {
-        artifactExplorerState.activeTab = "search";
-        renderArtifactExplorer();
-      });
-      artifactExplorerState.body.appendChild(choose);
       return;
     }
-    const header = document.createElement("div");
-    header.className = "power-browser-artifact-section-header-v2";
-    const title = document.createElement("div");
-    title.innerHTML = `<strong></strong><span></span>`;
+    const title = el("div", { innerHTML: `<strong></strong><span></span>` });
     title.querySelector("strong").textContent = selected.label;
     title.querySelector("span").textContent =
       `${selected.kind} · ${selected.id}`;
     const inspect = createArtifactExplorerButton(
       "Inspect JSON",
       "power-browser-artifact-action-v2",
+      () => showArtifactExplorerTab("search"),
     );
-    inspect.addEventListener("click", () => {
-      artifactExplorerState.activeTab = "search";
-      renderArtifactExplorer();
-    });
-    header.append(title, inspect);
-    artifactExplorerState.body.appendChild(header);
+    artifactExplorerState.body.appendChild(
+      el("div", { className: "power-browser-artifact-section-header-v2" }, [
+        title,
+        inspect,
+      ]),
+    );
 
     const relationships = getArtifactRelationships(
       artifactExplorerState.entries,
@@ -17982,24 +20960,22 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       );
       return;
     }
-    const list = document.createElement("div");
-    list.className = "power-browser-artifact-relationship-list-v2";
+    const list = el("div", {
+      className: "power-browser-artifact-relationship-list-v2",
+    });
     relationships.forEach((relationship) => {
-      const row = createArtifactEntryButton(
-        relationship.entry,
-        (entry) => {
-          artifactExplorerState.selectedEntry = entry;
-          renderArtifactExplorer();
-        },
+      const row = createArtifactEntryButton(relationship.entry, (entry) =>
+        showArtifactExplorerTab("relationships", entry),
       );
-      const direction = document.createElement("span");
-      direction.className =
-        "power-browser-artifact-relationship-direction-v2";
-      direction.textContent =
-        relationship.direction === "incoming"
-          ? `Referenced by · ${relationship.field}`
-          : `References · ${relationship.field}`;
-      row.prepend(direction);
+      row.prepend(
+        el("span", {
+          className: "power-browser-artifact-relationship-direction-v2",
+          textContent:
+            relationship.direction === "incoming"
+              ? `Referenced by · ${relationship.field}`
+              : `References · ${relationship.field}`,
+        }),
+      );
       list.appendChild(row);
     });
     artifactExplorerState.body.appendChild(list);
@@ -18007,16 +20983,19 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
 
   function renderArtifactHealth() {
     const issues = auditArtifact(getCurrentArtifact());
-    const summary = document.createElement("div");
-    summary.className = "power-browser-artifact-health-summary-v2";
+    const summary = el("div", {
+      className: "power-browser-artifact-health-summary-v2",
+    });
     ["error", "warning", "info"].forEach((severity) => {
       const count = issues.filter(
         (issue) => issue.severity === severity,
       ).length;
-      const badge = document.createElement("span");
-      badge.dataset.severity = severity;
-      badge.textContent = `${count} ${severity}${count === 1 ? "" : "s"}`;
-      summary.appendChild(badge);
+      summary.appendChild(
+        el("span", {
+          dataset: { severity },
+          textContent: `${count} ${severity}${count === 1 ? "" : "s"}`,
+        }),
+      );
     });
     artifactExplorerState.body.appendChild(summary);
     if (!issues.length) {
@@ -18026,142 +21005,82 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       );
       return;
     }
-    const list = document.createElement("div");
-    list.className = "power-browser-artifact-health-list-v2";
+    const list = el("div", { className: "power-browser-artifact-health-list-v2" });
     issues.forEach((issue) => {
-      const item = document.createElement("button");
-      item.type = "button";
-      item.className = "power-browser-artifact-health-item-v2";
-      item.dataset.severity = issue.severity;
-      const meta = document.createElement("span");
-      meta.textContent =
-        `${issue.severity} · ${issue.collection}` +
-        (issue.id ? ` · ${issue.id}` : "");
-      const message = document.createElement("strong");
-      message.textContent = issue.message;
-      item.append(meta, message);
       const entry = artifactExplorerState.entries.find(
         (candidate) =>
           candidate.collection === issue.collection &&
           candidate.id === issue.id,
       );
-      item.disabled = !entry;
-      if (entry) {
-        item.addEventListener("click", () => {
-          artifactExplorerState.selectedEntry = entry;
-          artifactExplorerState.activeTab = "relationships";
-          renderArtifactExplorer();
-        });
-      }
+      const meta =
+        `${issue.severity} · ${issue.collection}` +
+        (issue.id ? ` · ${issue.id}` : "");
+      const item = el(
+        "button",
+        {
+          type: "button",
+          className: "power-browser-artifact-health-item-v2",
+          dataset: { severity: issue.severity },
+          disabled: !entry,
+          onClick: entry
+            ? () => showArtifactExplorerTab("relationships", entry)
+            : null,
+        },
+        [
+          el("span", { textContent: meta }),
+          el("strong", { textContent: issue.message }),
+        ],
+      );
       list.appendChild(item);
     });
     artifactExplorerState.body.appendChild(list);
   }
 
   function renderArtifactActions() {
-    const actions = artifactExplorerState.entries.filter(
-      (entry) => entry.collection === "actions",
-    );
-    const layout = document.createElement("div");
-    layout.className = "power-browser-artifact-split-v2";
-    const browser = document.createElement("div");
-    browser.className = "power-browser-artifact-browser-v2";
-    const input = document.createElement("input");
-    input.type = "search";
-    input.className = "power-browser-artifact-search-v2";
-    input.placeholder = "Search actions, IDs, API versions or mutations…";
-    input.value = artifactExplorerState.actionQuery;
-    const results = document.createElement("div");
-    results.className = "power-browser-artifact-results-v2";
-    const details = document.createElement("div");
-    details.className = "power-browser-artifact-details-v2";
-    const renderActionDetails = () => {
-      details.replaceChildren();
-      const selected =
-        artifactExplorerState.selectedAction &&
-        artifactExplorerState.selectedAction.collection === "actions"
-          ? artifactExplorerState.selectedAction
-          : null;
-      if (!selected) {
-        appendArtifactEmpty(
-          details,
-          "Select an action to inspect its mutation and metadata.",
-        );
-        return;
-      }
-      const heading = document.createElement("div");
-      heading.className = "power-browser-artifact-detail-heading-v2";
-      const copy = document.createElement("div");
-      const title = document.createElement("h3");
-      title.textContent = selected.label;
-      const meta = document.createElement("span");
-      meta.textContent =
-        `ID: ${selected.id} · API: ${selected.record.apiVersion || "unknown"}`;
-      copy.append(title, meta);
-      const buttons = document.createElement("div");
-      const copyMutation = createArtifactExplorerButton(
-        "Copy mutation",
-        "power-browser-artifact-action-v2",
-      );
-      copyMutation.disabled = !selected.record.mutation;
-      copyMutation.addEventListener("click", () => {
-        GM_setClipboard(String(selected.record.mutation || ""));
-        announcePowerBrowser(`${selected.label} mutation copied.`);
-      });
-      const relationships = createArtifactExplorerButton(
-        "Relationships",
-        "power-browser-artifact-action-v2",
-      );
-      relationships.addEventListener("click", () => {
-        artifactExplorerState.selectedEntry = selected;
-        artifactExplorerState.activeTab = "relationships";
-        renderArtifactExplorer();
-      });
-      buttons.append(copyMutation, relationships);
-      heading.append(copy, buttons);
-      const mutation = document.createElement("pre");
-      mutation.className = "power-browser-artifact-code-v2";
-      mutation.textContent = String(
-        selected.record.mutation || "No mutation available.",
-      );
-      const json = document.createElement("pre");
-      json.className =
-        "power-browser-artifact-code-v2 power-browser-artifact-code-secondary-v2";
-      json.textContent = JSON.stringify(selected.record, null, 2);
-      details.append(heading, mutation, json);
-    };
-    const renderActions = () => {
-      artifactExplorerState.actionQuery = input.value;
-      const matches = searchArtifactEntries(
-        actions,
-        input.value,
-        150,
-      );
-      results.replaceChildren();
-      if (!matches.length) {
-        appendArtifactEmpty(results, "No matching actions.");
-      } else {
-        matches.forEach((entry) => {
-          const button = createArtifactEntryButton(entry, (selected) => {
-            artifactExplorerState.selectedAction = selected;
-            renderActions();
-            renderActionDetails();
-          });
-          button.classList.toggle(
-            "active",
-            artifactExplorerState.selectedAction?.id === entry.id,
+    renderArtifactEntryBrowser({
+      placeholder: "Search actions, IDs, API versions or mutations…",
+      queryKey: "actionQuery",
+      selectedKey: "selectedAction",
+      entries: artifactExplorerState.entries.filter(
+        (entry) => entry.collection === "actions",
+      ),
+      emptyMessage: "No matching actions.",
+      renderDetails(details, selected) {
+        if (selected?.collection !== "actions") {
+          appendArtifactEmpty(
+            details,
+            "Select an action to inspect its mutation and metadata.",
           );
-          results.appendChild(button);
+          return;
+        }
+        const copyMutation = el("button", {
+          type: "button",
+          className: "power-browser-artifact-action-v2",
+          textContent: "Copy mutation",
+          disabled: !selected.record.mutation,
+          onClick: () => {
+            GM_setClipboard(String(selected.record.mutation || ""));
+            announcePowerBrowser(`${selected.label} mutation copied.`);
+          },
         });
-      }
-    };
-    input.addEventListener("input", renderActions);
-    browser.append(input, results);
-    layout.append(browser, details);
-    artifactExplorerState.body.appendChild(layout);
-    renderActions();
-    renderActionDetails();
-    setTimeout(() => input.focus(), 0);
+        appendArtifactDetails(
+          details,
+          selected.label,
+          `ID: ${selected.id} · API: ${selected.record.apiVersion || "unknown"}`,
+          [copyMutation, createArtifactRelationshipsButton(selected)],
+          [
+            [
+              "power-browser-artifact-code-v2",
+              String(selected.record.mutation || "No mutation available."),
+            ],
+            [
+              "power-browser-artifact-code-v2 power-browser-artifact-code-secondary-v2",
+              JSON.stringify(selected.record, null, 2),
+            ],
+          ],
+        );
+      },
+    });
   }
 
   function getStoredArtifactSnapshots() {
@@ -18181,35 +21100,37 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     if (!diff) {
       return;
     }
-    const heading = document.createElement("h3");
-    heading.textContent = "Changes compared with current artifact";
-    container.appendChild(heading);
+    container.appendChild(
+      el("h3", { textContent: "Changes compared with current artifact" }),
+    );
     if (!diff.length) {
       appendArtifactEmpty(container, "No artifact changes detected.");
       return;
     }
     diff.forEach((collection) => {
-      const group = document.createElement("div");
-      group.className = "power-browser-artifact-diff-group-v2";
-      const title = document.createElement("strong");
-      title.textContent =
-        `${collection.collection}: +${collection.added.length} ` +
-        `−${collection.removed.length} ~${collection.changed.length}`;
-      const list = document.createElement("ul");
+      const title = el("strong", {
+        textContent:
+          `${collection.collection}: +${collection.added.length} ` +
+          `−${collection.removed.length} ~${collection.changed.length}`,
+      });
+      const list = el("ul");
       [
         ["+", collection.added],
         ["−", collection.removed],
         ["~", collection.changed],
       ].forEach(([symbol, items]) => {
         items.forEach((item) => {
-          const row = document.createElement("li");
-          row.dataset.change = symbol;
-          row.textContent = `${symbol} ${item.label} (${item.id})`;
-          list.appendChild(row);
+          list.appendChild(
+            el("li", {
+              dataset: { change: symbol },
+              textContent: `${symbol} ${item.label} (${item.id})`,
+            }),
+          );
         });
       });
-      group.append(title, list);
-      container.appendChild(group);
+      container.appendChild(
+        el("div", { className: "power-browser-artifact-diff-group-v2" }, [title, list]),
+      );
     });
   }
 
@@ -18220,25 +21141,25 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       currentSnapshot.applicationIdentifier =
         currentPowerBrowserContext?.identifier || "unknown";
     }
-    const header = document.createElement("div");
-    header.className = "power-browser-artifact-section-header-v2";
-    const copy = document.createElement("div");
-    copy.innerHTML =
-      "<strong>Local artifact snapshots</strong><span>Store compact fingerprints and compare them with the current artifact.</span>";
+    const copy = el("div", {
+      innerHTML:
+        "<strong>Local artifact snapshots</strong><span>Store compact fingerprints and compare them with the current artifact.</span>",
+    });
     const save = createArtifactExplorerButton(
       "Save current snapshot",
       "power-browser-artifact-primary-v2",
+      () => {
+        setStoredArtifactSnapshots([
+          currentSnapshot,
+          ...getStoredArtifactSnapshots(),
+        ]);
+        artifactExplorerState.snapshotDiff = null;
+        renderArtifactExplorer();
+      },
     );
-    save.addEventListener("click", () => {
-      setStoredArtifactSnapshots([
-        currentSnapshot,
-        ...getStoredArtifactSnapshots(),
-      ]);
-      artifactExplorerState.snapshotDiff = null;
-      renderArtifactExplorer();
-    });
-    header.append(copy, save);
-    artifactExplorerState.body.appendChild(header);
+    artifactExplorerState.body.appendChild(
+      el("div", { className: "power-browser-artifact-section-header-v2" }, [copy, save]),
+    );
 
     const snapshots = getStoredArtifactSnapshots().filter(
       (snapshot) =>
@@ -18252,62 +21173,56 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       );
       return;
     }
-    const layout = document.createElement("div");
-    layout.className = "power-browser-artifact-snapshot-layout-v2";
-    const list = document.createElement("div");
-    list.className = "power-browser-artifact-snapshot-list-v2";
+    const list = el("div", { className: "power-browser-artifact-snapshot-list-v2" });
     snapshots.forEach((snapshot) => {
-      const card = document.createElement("div");
-      card.className = "power-browser-artifact-snapshot-v2";
-      const details = document.createElement("div");
-      const timestamp = document.createElement("strong");
-      timestamp.textContent = new Date(
-        snapshot.capturedAt,
-      ).toLocaleString();
       const count = Object.values(snapshot.collections || {}).reduce(
         (total, items) => total + items.length,
         0,
       );
-      const meta = document.createElement("span");
-      meta.textContent = `${count} indexed entries`;
-      details.append(timestamp, meta);
-      const actions = document.createElement("div");
       const compare = createArtifactExplorerButton(
         "Compare",
         "power-browser-artifact-action-v2",
+        () => {
+          artifactExplorerState.snapshotDiff =
+            diffArtifactSnapshots(snapshot, currentSnapshot);
+          renderArtifactExplorer();
+        },
       );
-      compare.addEventListener("click", () => {
-        artifactExplorerState.snapshotDiff =
-          diffArtifactSnapshots(snapshot, currentSnapshot);
-        renderArtifactExplorer();
-      });
       const remove = createArtifactExplorerButton(
         "Delete",
         "power-browser-artifact-action-v2 danger",
+        () => {
+          setStoredArtifactSnapshots(
+            getStoredArtifactSnapshots().filter(
+              (candidate) =>
+                !(
+                  candidate.applicationIdentifier ===
+                    snapshot.applicationIdentifier &&
+                  candidate.capturedAt === snapshot.capturedAt
+                ),
+            ),
+          );
+          artifactExplorerState.snapshotDiff = null;
+          renderArtifactExplorer();
+        },
       );
-      remove.addEventListener("click", () => {
-        setStoredArtifactSnapshots(
-          getStoredArtifactSnapshots().filter(
-            (candidate) =>
-              !(
-                candidate.applicationIdentifier ===
-                  snapshot.applicationIdentifier &&
-                candidate.capturedAt === snapshot.capturedAt
-              ),
-          ),
-        );
-        artifactExplorerState.snapshotDiff = null;
-        renderArtifactExplorer();
-      });
-      actions.append(compare, remove);
-      card.append(details, actions);
-      list.appendChild(card);
+      list.appendChild(
+        el("div", { className: "power-browser-artifact-snapshot-v2" }, [
+          el("div", {}, [
+            el("strong", {
+              textContent: new Date(snapshot.capturedAt).toLocaleString(),
+            }),
+            el("span", { textContent: `${count} indexed entries` }),
+          ]),
+          el("div", {}, [compare, remove]),
+        ]),
+      );
     });
-    const diff = document.createElement("div");
-    diff.className = "power-browser-artifact-snapshot-diff-v2";
+    const diff = el("div", { className: "power-browser-artifact-snapshot-diff-v2" });
     renderArtifactSnapshotDiff(diff);
-    layout.append(list, diff);
-    artifactExplorerState.body.appendChild(layout);
+    artifactExplorerState.body.appendChild(
+      el("div", { className: "power-browser-artifact-snapshot-layout-v2" }, [list, diff]),
+    );
   }
 
   function renderArtifactExplorer() {
@@ -18332,48 +21247,51 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       );
       return;
     }
-    if (artifactExplorerState.activeTab === "search") {
-      renderArtifactSearch();
-    } else if (
-      artifactExplorerState.activeTab === "relationships"
-    ) {
-      renderArtifactRelationships();
-    } else if (artifactExplorerState.activeTab === "health") {
-      renderArtifactHealth();
-    } else if (artifactExplorerState.activeTab === "actions") {
-      renderArtifactActions();
-    } else {
-      renderArtifactSnapshots();
-    }
+    const renderTab =
+      {
+        search: renderArtifactSearch,
+        relationships: renderArtifactRelationships,
+        health: renderArtifactHealth,
+        actions: renderArtifactActions,
+      }[artifactExplorerState.activeTab] || renderArtifactSnapshots;
+    renderTab();
   }
 
-  function ensureArtifactExplorer(navigator) {
+  function ensureArtifactExplorer() {
     if (artifactExplorerState) {
       return artifactExplorerState;
     }
-    const overlay = document.createElement("div");
-    overlay.className = "power-browser-artifact-overlay-v2";
-    const dialog = document.createElement("section");
-    dialog.className = "power-browser-artifact-dialog-v2";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-label", "Power Browser Artifact Explorer");
-    dialog.setAttribute("aria-hidden", "true");
-    overlay.setAttribute("aria-hidden", "true");
-    const header = document.createElement("header");
-    header.className = "power-browser-artifact-header-v2";
-    const title = document.createElement("div");
-    title.innerHTML =
-      "<strong>Artifact Explorer</strong><span>Search, inspect, audit and compare runtime artifacts</span>";
-    const close = createArtifactExplorerButton(
-      "×",
-      "power-browser-artifact-close-v2",
-    );
-    close.setAttribute("aria-label", "Close Artifact Explorer");
-    header.append(title, close);
-    const tabs = document.createElement("div");
-    tabs.className = "power-browser-artifact-tabs-v2";
-    tabs.setAttribute("role", "tablist");
+    const overlay = el("div", {
+      className: "power-browser-artifact-overlay-v2",
+      "aria-hidden": "true",
+      onClick: closeArtifactExplorer,
+    });
+    const dialog = el("section", {
+      className: "power-browser-artifact-dialog-v2",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": "Power Browser Artifact Explorer",
+      "aria-hidden": "true",
+    });
+    const title = el("div", {
+      innerHTML:
+        "<strong>Artifact Explorer</strong><span>Search, inspect, audit and compare runtime artifacts</span>",
+    });
+    const close = el("button", {
+      type: "button",
+      className: "power-browser-artifact-close-v2",
+      textContent: "×",
+      "aria-label": "Close Artifact Explorer",
+      onClick: closeArtifactExplorer,
+    });
+    const header = el("header", { className: "power-browser-artifact-header-v2" }, [
+      title,
+      close,
+    ]);
+    const tabs = el("div", {
+      className: "power-browser-artifact-tabs-v2",
+      role: "tablist",
+    });
     [
       ["search", "Search"],
       ["relationships", "Relationships"],
@@ -18381,7 +21299,9 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       ["actions", "Actions"],
       ["snapshots", "Snapshots"],
     ].forEach(([id, label]) => {
-      const button = createArtifactExplorerButton(label);
+      const button = createArtifactExplorerButton(label, "", () =>
+        showArtifactExplorerTab(id),
+      );
       button.dataset.tab = id;
       button.setAttribute("role", "tab");
       button.addEventListener("keydown", (event) => {
@@ -18407,18 +21327,12 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         buttons[nextIndex].click();
         buttons[nextIndex].focus();
       });
-      button.addEventListener("click", () => {
-        artifactExplorerState.activeTab = id;
-        renderArtifactExplorer();
-      });
       tabs.appendChild(button);
     });
-    const body = document.createElement("div");
-    body.className = "power-browser-artifact-body-v2";
+    const body = el("div", { className: "power-browser-artifact-body-v2" });
     dialog.append(header, tabs, body);
     document.body.append(overlay, dialog);
     artifactExplorerState = {
-      navigator,
       overlay,
       dialog,
       tabs,
@@ -18430,24 +21344,13 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       selectedEntry: null,
       selectedAction: null,
       snapshotDiff: null,
-      lastFocusedElement: null,
     };
-    const theme = getPowerBrowserTheme();
-    dialog.classList.toggle(
-      "power-browser-dark-v2",
-      theme === "dark",
-    );
-    dialog.classList.toggle(
-      "power-browser-betty-theme-v2",
-      theme === "betty",
-    );
-    overlay.addEventListener("click", closeArtifactExplorer);
-    close.addEventListener("click", closeArtifactExplorer);
+    applyPowerBrowserThemeClasses(dialog);
     return artifactExplorerState;
   }
 
   function openArtifactExplorer(navigator, entry = null) {
-    const state = ensureArtifactExplorer(navigator);
+    const state = ensureArtifactExplorer();
     closeSettings();
     closeModelSearch();
     if (entry) {
@@ -18459,12 +21362,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         state.activeTab = "relationships";
       }
     }
-    state.overlay.classList.add("open");
-    state.dialog.classList.add("open");
     renderArtifactExplorer();
     openPowerBrowserModal({
       dialog: state.dialog,
       overlay: state.overlay,
+      toggleOpenClass: true,
       close: closeArtifactExplorer,
       initialFocus: () =>
         state.body.querySelector("input, button") ||
@@ -18474,12 +21376,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   function closeArtifactExplorer() {
-    if (!artifactExplorerState?.dialog.classList.contains("open")) {
-      return;
-    }
-    artifactExplorerState.overlay.classList.remove("open");
-    artifactExplorerState.dialog.classList.remove("open");
-    closePowerBrowserModal(artifactExplorerState.dialog);
+    closePowerBrowserModal(artifactExplorerState?.dialog);
   }
 
   function initializeArtifactExplorer(navigator) {
@@ -18508,40 +21405,34 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     "https://api.github.com/repos/ebosdnl/powerbrowser-navigator/releases/latest";
   const POWER_BROWSER_RELEASE_CACHE_TTL = 6 * 60 * 60 * 1000;
 
-  function requestLatestPowerBrowserRelease() {
-    return new Promise((resolve, reject) => {
-      if (typeof GM_xmlhttpRequest !== "function") {
-        reject(new Error("Release checks are unavailable."));
-        return;
-      }
-      GM_xmlhttpRequest({
+  async function requestLatestPowerBrowserRelease() {
+    if (typeof GM_xmlhttpRequest !== "function") {
+      throw new Error("Release checks are unavailable.");
+    }
+    const response = await sendUserscriptRequest(
+      {
         method: "GET",
         url: POWER_BROWSER_RELEASE_API,
         headers: {
           Accept: "application/vnd.github+json",
         },
         timeout: 10000,
-        onload: (response) => {
-          if (response.status < 200 || response.status >= 300) {
-            reject(
-              new Error(
-                `GitHub release check failed with status ${response.status}.`,
-              ),
-            );
-            return;
-          }
-          try {
-            resolve(JSON.parse(response.responseText));
-          } catch {
-            reject(new Error("GitHub returned invalid release data."));
-          }
-        },
-        onerror: () =>
-          reject(new Error("Unable to reach GitHub Releases.")),
-        ontimeout: () =>
-          reject(new Error("The GitHub release check timed out.")),
-      });
-    });
+      },
+      {
+        networkError: "Unable to reach GitHub Releases.",
+        timeoutError: "The GitHub release check timed out.",
+      },
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(
+        `GitHub release check failed with status ${response.status}.`,
+      );
+    }
+    try {
+      return JSON.parse(response.responseText);
+    } catch {
+      throw new Error("GitHub returned invalid release data.");
+    }
   }
 
   function normalizePowerBrowserRelease(release) {
@@ -18567,10 +21458,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     };
   }
 
-  function updatePowerBrowserReleaseIndicator(navigator) {
-    const button =
-      navigator.controls.get("settingsButton") ||
-      document.getElementById("settingsButton");
+  function updatePowerBrowserReleaseIndicator() {
+    const button = document.getElementById("settingsButton");
     if (!button) {
       return;
     }
@@ -18579,11 +21468,14 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       "power-browser-update-available-v2",
       available,
     );
-    button.title = available
-      ? `Power Browser ${powerBrowserUpdateState.version} is available`
-      : powerBrowserUpdateState?.development
-        ? `Development version ${powerBrowserUpdateState.currentVersion}; latest public release ${powerBrowserUpdateState.version}`
-        : "Power Browser settings";
+    setNavigatorTooltip(
+      button,
+      available
+        ? `Power Browser ${powerBrowserUpdateState.version} is available`
+        : powerBrowserUpdateState?.development
+          ? `Development version ${powerBrowserUpdateState.currentVersion}; latest public release ${powerBrowserUpdateState.version}`
+          : "Power Browser settings",
+    );
     if (available) {
       button.setAttribute(
         "aria-label",
@@ -18661,7 +21553,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           isVersionNewer(currentVersion, release.version),
         error: null,
       };
-      updatePowerBrowserReleaseIndicator(navigator);
+      updatePowerBrowserReleaseIndicator();
       if (powerBrowserUpdateState.available) {
         notifyPowerBrowserRelease(powerBrowserUpdateState);
       }
@@ -18673,10 +21565,10 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         currentVersion: String(
           globalThis.GM_info?.script?.version || "0.0.0",
         ),
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unable to check for updates.",
+        error: getPowerBrowserErrorMessage(
+          error,
+          "Unable to check for updates.",
+        ),
       };
       diagnosticTimeline.add({
         source: "release-update",
@@ -18689,29 +21581,88 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
     return powerBrowserUpdateState;
   }
-
-  async function initializeReleaseUpdateChecker(navigator) {
-    await checkPowerBrowserReleaseUpdate(navigator);
-  }
   const POWER_BROWSER_SEEN_VERSION_KEY =
     "powerBrowserLastSeenVersion";
   let powerBrowserEducationState = null;
 
-  function createPowerBrowserEducationFeature(icon, title, description) {
-    const feature = document.createElement("div");
-    feature.className = "power-browser-education-feature-v2";
-    const marker = document.createElement("span");
-    marker.className = "power-browser-education-icon-v2";
-    marker.textContent = icon;
-    marker.setAttribute("aria-hidden", "true");
-    const copy = document.createElement("div");
-    const heading = document.createElement("strong");
-    heading.textContent = title;
-    const text = document.createElement("span");
-    text.textContent = description;
-    copy.append(heading, text);
-    feature.append(marker, copy);
-    return feature;
+  const POWER_BROWSER_EDUCATION_TAG_TONES = Object.freeze({
+    New: "info",
+    Beta: "warn",
+    Improved: "success",
+  });
+
+  /**
+   * The welcome cards. The command palette description reads the
+   * configured shortcut, so the list is built when the dialog opens.
+   *
+   * @returns {Array<{icon: string, title: string, description: string}>}
+   */
+  function getPowerBrowserWelcomeFeatures() {
+    return [
+      {
+        icon: "keyboard",
+        title: "Command palette",
+        description: `Press ${getCommandPaletteShortcut()} to find destinations and common actions.`,
+      },
+      {
+        icon: "switch",
+        title: "Sandbox switching",
+        description:
+          "Move between applications in the same family; Power Browser will explain when sign-in is required.",
+      },
+      {
+        icon: "sliders",
+        title: "Global and application settings",
+        description:
+          "Keep global defaults and override only the settings that differ for one application.",
+      },
+      {
+        icon: "code",
+        title: "Artifact Explorer",
+        description:
+          "Search runtime entities, inspect relationships, audit structure, and compare local snapshots.",
+      },
+    ];
+  }
+
+  /**
+   * Creates one feature card: an icon tile, the title with an optional tag
+   * and the description, plus a link to the setting when the feature has one.
+   */
+  function createPowerBrowserEducationCard(feature, index, navigator) {
+    const titleId = `power-browser-education-feature-${index}-v2`;
+    return el("article", { className: "power-browser-education-feature-v2" }, [
+      el("span", {
+        className: "power-browser-education-icon-v2",
+        innerHTML: SvgIcons[feature.icon] || "",
+        "aria-hidden": "true",
+      }),
+      el("div", { className: "power-browser-education-feature-copy-v2" }, [
+        el("div", { className: "power-browser-education-feature-title-v2" }, [
+          el("h3", { id: titleId, textContent: feature.title }),
+          feature.tag &&
+            el("span", {
+              className: "power-browser-chip-v2",
+              dataset: {
+                tone: POWER_BROWSER_EDUCATION_TAG_TONES[feature.tag] || "neutral",
+              },
+              textContent: feature.tag,
+            }),
+        ]),
+        el("p", { textContent: feature.description }),
+        feature.settingKey &&
+          el("button", {
+            type: "button",
+            className: "power-browser-link-v2",
+            textContent: "View in settings",
+            "aria-describedby": titleId,
+            onClick: () => {
+              closePowerBrowserEducation();
+              openSettingsAtDefinition(navigator, feature.settingKey);
+            },
+          }),
+      ]),
+    ]);
   }
 
   function ensurePowerBrowserEducation(navigator) {
@@ -18719,43 +21670,43 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       powerBrowserEducationState.navigator = navigator;
       return powerBrowserEducationState;
     }
-    const overlay = document.createElement("div");
-    overlay.className = "power-browser-education-overlay-v2";
-    overlay.setAttribute("aria-hidden", "true");
-    const dialog = document.createElement("section");
-    dialog.className = "power-browser-education-dialog-v2";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-hidden", "true");
-    dialog.setAttribute(
-      "aria-labelledby",
-      "power-browser-education-title-v2",
+    const overlay = el("div", {
+      className: "power-browser-education-overlay-v2",
+      "aria-hidden": "true",
+      onClick: closePowerBrowserEducation,
+    });
+    const dialog = el("section", {
+      className: "power-browser-education-dialog-v2",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-hidden": "true",
+      "aria-labelledby": "power-browser-education-title-v2",
+      "aria-describedby": "power-browser-education-description-v2",
+    });
+    const eyebrow = el("span", { className: "power-browser-education-eyebrow-v2" });
+    const title = el("h2", { id: "power-browser-education-title-v2" });
+    const description = el("p", { id: "power-browser-education-description-v2" });
+    const close = el("button", {
+      type: "button",
+      className: "power-browser-education-close-v2",
+      innerHTML: SvgIcons.close,
+      "aria-label": "Close",
+      onClick: closePowerBrowserEducation,
+    });
+    const body = el("div", { className: "power-browser-education-body-v2" });
+    const footer = el("footer", { className: "power-browser-education-footer-v2" });
+    dialog.append(
+      el("header", { className: "power-browser-education-header-v2" }, [
+        el("div", { className: "power-browser-education-header-row-v2" }, [
+          eyebrow,
+          close,
+        ]),
+        title,
+        description,
+      ]),
+      body,
+      footer,
     );
-    dialog.setAttribute(
-      "aria-describedby",
-      "power-browser-education-description-v2",
-    );
-    const header = document.createElement("header");
-    header.className = "power-browser-education-header-v2";
-    const heading = document.createElement("div");
-    const eyebrow = document.createElement("span");
-    eyebrow.className = "power-browser-education-eyebrow-v2";
-    const title = document.createElement("h2");
-    title.id = "power-browser-education-title-v2";
-    const description = document.createElement("p");
-    description.id = "power-browser-education-description-v2";
-    heading.append(eyebrow, title, description);
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "power-browser-education-close-v2";
-    close.textContent = "×";
-    close.setAttribute("aria-label", "Close");
-    header.append(heading, close);
-    const body = document.createElement("div");
-    body.className = "power-browser-education-body-v2";
-    const footer = document.createElement("footer");
-    footer.className = "power-browser-education-footer-v2";
-    dialog.append(header, body, footer);
     document.body.append(overlay, dialog);
     powerBrowserEducationState = {
       navigator,
@@ -18768,93 +21719,67 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       footer,
       close,
     };
-    overlay.addEventListener("click", closePowerBrowserEducation);
-    close.addEventListener("click", closePowerBrowserEducation);
     return powerBrowserEducationState;
   }
 
   function renderPowerBrowserEducation(mode) {
     const state = powerBrowserEducationState;
-    state.body.replaceChildren();
-    state.footer.replaceChildren();
-    const primary = document.createElement("button");
-    primary.type = "button";
-    primary.className = "power-browser-education-primary-v2";
-    primary.textContent = "Got it";
-    primary.addEventListener("click", closePowerBrowserEducation);
-    const secondary = document.createElement("button");
-    secondary.type = "button";
-    secondary.className = "power-browser-education-secondary-v2";
+    const welcome = mode === "welcome";
+    const version = String(globalThis.GM_info?.script?.version || "");
+    const features = welcome
+      ? getPowerBrowserWelcomeFeatures()
+      : RELEASE_NOTES.features;
+    const changes = welcome ? [] : RELEASE_NOTES.alsoInRelease;
 
-    if (mode === "welcome") {
-      state.eyebrow.textContent = "Welcome";
-      state.title.textContent = "Meet Power Browser";
-      state.description.textContent =
-        "Your navigation and inspection workspace for Betty Blocks applications.";
-      [
-        [
-          "⌘",
-          "Command palette",
-          "Press Ctrl+Shift+U to find destinations and common actions.",
-        ],
-        [
-          "↔",
-          "Sandbox switching",
-          "Move between applications in the same family; Power Browser will explain when sign-in is required.",
-        ],
-        [
-          "◎",
-          "Global and application settings",
-          "Keep global defaults and override only the settings that differ for one application.",
-        ],
-        [
-          "{}",
-          "Artifact Explorer",
-          "Search runtime entities, inspect relationships, audit structure, and compare local snapshots.",
-        ],
-      ].forEach((feature) =>
-        state.body.appendChild(
-          createPowerBrowserEducationFeature(...feature),
-        ),
-      );
-      secondary.textContent = "Open settings";
-      secondary.addEventListener("click", () => {
-        closePowerBrowserEducation();
-        openSettings(state.navigator);
-      });
-    } else {
-      const version = String(
-        globalThis.GM_info?.script?.version || "",
-      );
-      state.eyebrow.textContent = version
+    state.eyebrow.textContent = welcome
+      ? "Welcome"
+      : version
         ? `Updated to ${version}`
         : "Updated";
-      state.title.textContent = "What’s new";
-      state.description.textContent = "";
-      [
-        [
-          "UP",
-          "Action-step updates (BETA)",
-          "Update outdated Next-gen action steps from the step drawer while preserving compatible options, variables and references.",
-        ],
-        [
-          "Aa",
-          "Always-visible function names",
-          "Enable the new Next-gen Actions setting to keep each step's underlying function name visible without hovering.",
-        ],
-      ].forEach((feature) =>
-        state.body.appendChild(
-          createPowerBrowserEducationFeature(...feature),
-        ),
+    state.title.textContent = welcome ? "Meet Power Browser" : "What’s new";
+    state.description.textContent = welcome
+      ? "Your navigation and inspection workspace for Betty Blocks applications."
+      : RELEASE_NOTES.summary;
+    state.body.replaceChildren(
+      ...features.map((feature, index) =>
+        createPowerBrowserEducationCard(feature, index, state.navigator),
+      ),
+    );
+    if (changes.length) {
+      state.body.appendChild(
+        el("section", { className: "power-browser-education-changes-v2" }, [
+          el("h3", { textContent: "Also in this release" }),
+          el(
+            "ul",
+            {},
+            changes.map((change) => el("li", { textContent: change })),
+          ),
+        ]),
       );
-      secondary.textContent = "Open info";
-      secondary.addEventListener("click", () => {
-        closePowerBrowserEducation();
-        settingsState.activeTab = "info";
-        openSettings(state.navigator);
-      });
     }
-    state.footer.append(secondary, primary);
+
+    const secondary = el("button", {
+      type: "button",
+      className: "power-browser-link-v2 power-browser-education-secondary-v2",
+      textContent: welcome ? "Open settings" : "Open info",
+      onClick: () => {
+        closePowerBrowserEducation();
+        if (!welcome) {
+          GM_setValue("powerBrowserSettingsActiveTab", "info");
+          if (settingsState) {
+            settingsState.activeTab = "info";
+          }
+        }
+        openSettings(state.navigator);
+      },
+    });
+    const primary = el("button", {
+      type: "button",
+      className: "power-browser-button-primary-v2 power-browser-education-primary-v2",
+      textContent: "Got it",
+      onClick: closePowerBrowserEducation,
+    });
+    state.footer.replaceChildren(secondary, primary);
   }
 
   function openPowerBrowserEducation(navigator, mode = "welcome") {
@@ -18864,20 +21789,11 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     closeArtifactExplorer();
     closeCommandPalette();
     renderPowerBrowserEducation(mode);
-    const theme = getPowerBrowserTheme();
-    state.dialog.classList.toggle(
-      "power-browser-dark-v2",
-      theme === "dark",
-    );
-    state.dialog.classList.toggle(
-      "power-browser-betty-theme-v2",
-      theme === "betty",
-    );
-    state.overlay.classList.add("open");
-    state.dialog.classList.add("open");
+    applyPowerBrowserThemeClasses(state.dialog);
     openPowerBrowserModal({
       dialog: state.dialog,
       overlay: state.overlay,
+      toggleOpenClass: true,
       close: closePowerBrowserEducation,
       initialFocus: () =>
         state.footer.querySelector(
@@ -18891,14 +21807,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   function closePowerBrowserEducation() {
-    if (
-      !powerBrowserEducationState?.dialog.classList.contains("open")
-    ) {
-      return;
-    }
-    powerBrowserEducationState.overlay.classList.remove("open");
-    powerBrowserEducationState.dialog.classList.remove("open");
-    closePowerBrowserModal(powerBrowserEducationState.dialog);
+    closePowerBrowserModal(powerBrowserEducationState?.dialog);
   }
 
   function initializePowerBrowserEducation(navigator) {
@@ -19028,7 +21937,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
           option.textContent.trim();
         commands.push({
           label: `Switch to ${label}`,
-          keywords: `sandbox application environment ${option.dataset.searchText || ""}`,
+          keywords: "sandbox application environment",
           action: () => option.click(),
         });
       });
@@ -19118,20 +22027,15 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       return;
     }
     commandPaletteState.filtered.forEach((command, index) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "power-browser-command-result-v2";
-      button.id = `power-browser-command-result-${index}-v2`;
-      button.setAttribute("role", "option");
-      button.classList.toggle(
-        "active",
-        index === commandPaletteState.activeIndex,
-      );
-      button.setAttribute(
-        "aria-selected",
-        String(index === commandPaletteState.activeIndex),
-      );
-      button.textContent = command.label;
+      const active = index === commandPaletteState.activeIndex;
+      const button = el("button", {
+        type: "button",
+        className: `power-browser-command-result-v2${active ? " active" : ""}`,
+        id: `power-browser-command-result-${index}-v2`,
+        role: "option",
+        "aria-selected": String(active),
+        textContent: command.label,
+      });
       button.addEventListener("mouseenter", () => {
         if (commandPaletteState.activeIndex === index) {
           return;
@@ -19155,7 +22059,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     command.action();
   }
 
-  function ensureCommandPalette(navigator) {
+  function ensureCommandPalette() {
     if (commandPaletteState) {
       return commandPaletteState;
     }
@@ -19185,7 +22089,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     dialog.append(input, results);
     document.body.append(overlay, dialog);
     commandPaletteState = {
-      navigator,
       overlay,
       dialog,
       input,
@@ -19193,7 +22096,6 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       commands: [],
       filtered: [],
       activeIndex: 0,
-      lastFocusedElement: null,
     };
     overlay.addEventListener("click", closeCommandPalette);
     input.addEventListener("input", () => {
@@ -19204,28 +22106,19 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   function openCommandPalette(navigator) {
-    const state = ensureCommandPalette(navigator);
+    const state = ensureCommandPalette();
     closeSettings();
     closeModelSearch();
     closeArtifactExplorer();
-    const theme = getPowerBrowserTheme();
-    state.dialog.classList.toggle(
-      "power-browser-dark-v2",
-      theme === "dark",
-    );
-    state.dialog.classList.toggle(
-      "power-browser-betty-theme-v2",
-      theme === "betty",
-    );
+    applyPowerBrowserThemeClasses(state.dialog);
     state.commands = buildPowerBrowserCommands(navigator);
     state.input.value = "";
     state.activeIndex = 0;
-    state.overlay.classList.add("open");
-    state.dialog.classList.add("open");
     renderCommandPaletteResults();
     openPowerBrowserModal({
       dialog: state.dialog,
       overlay: state.overlay,
+      toggleOpenClass: true,
       close: closeCommandPalette,
       initialFocus: state.input,
       announcement: "Command palette opened.",
@@ -19233,12 +22126,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   }
 
   function closeCommandPalette() {
-    if (!commandPaletteState?.dialog.classList.contains("open")) {
-      return;
-    }
-    commandPaletteState.overlay.classList.remove("open");
-    commandPaletteState.dialog.classList.remove("open");
-    closePowerBrowserModal(commandPaletteState.dialog);
+    closePowerBrowserModal(commandPaletteState?.dialog);
   }
 
   function handleCommandPaletteKeydown(event, navigator) {
@@ -19256,10 +22144,8 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     if (!isOpen) {
       return;
     }
-    if (event.key === "Escape") {
-      event.preventDefault();
-      closeCommandPalette();
-    } else if (event.key === "ArrowDown") {
+    // Escape is handled by the capture-phase listener of openPowerBrowserModal.
+    if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!commandPaletteState.filtered.length) {
         return;
@@ -19316,7 +22202,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
 
     const environmentPrefix = getEnvironmentPrefix();
-    const builderHost = `${identifier}.${environmentPrefix}bettyblocks.com`;
+    const builderOrigin = getBettyBuilderOrigin(identifier);
     const runtimeHost = `${identifier}.${environmentPrefix}betty.app`;
     const applicationId = getApplicationId(
       artifactData,
@@ -19337,17 +22223,17 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     updateNavigatorLink(
       navigator,
       "backOfficeButton",
-      `https://${builderHost}/`,
+      `${builderOrigin}/`,
     );
     updateNavigatorLink(
       navigator,
       "b5Models",
-      `https://${builderHost}/#models`,
+      `${builderOrigin}/#models`,
     );
     updateNavigatorLink(
       navigator,
       "monitoringButton",
-      `https://${builderHost}/monitoring`,
+      `${builderOrigin}/monitoring`,
     );
     updateNavigatorLink(
       navigator,
@@ -19375,7 +22261,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         updateNavigatorLink(
           navigator,
           controlId,
-          `https://${builderHost}${path}`,
+          `${builderOrigin}${path}`,
           true,
         ),
     );
@@ -19423,7 +22309,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         navigator,
         "buttonPagebuilder",
         pageBuilderId
-          ? `https://${builderHost}/app/page-builder/${pageBuilderId}`
+          ? `${builderOrigin}/app/page-builder/${pageBuilderId}`
           : null,
         true,
       );
@@ -19432,16 +22318,44 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       configureBearerButton(navigator, false);
     }
 
+    markCurrentNavigatorDestination(navigator, location.href);
     navigator.navigatorBar.setAttribute("aria-busy", "false");
   }
 
+  /**
+   * Marks the visible destination that the current page belongs to with
+   * aria-current, or no destination when none matches.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @param {string} currentHref
+   * @returns {void}
+   */
+  function markCurrentNavigatorDestination(navigator, currentHref) {
+    const candidates = [];
+    navigator.controls.forEach((control, id) => {
+      control.removeAttribute("aria-current");
+      if (
+        control.tagName === "A" &&
+        control.hasAttribute("href") &&
+        !control.classList.contains("power-browser-hidden-v2") &&
+        !control.classList.contains(NAV_DISABLED_CLASS)
+      ) {
+        candidates.push({ id, href: control.href });
+      }
+    });
+    const currentId = findCurrentNavigatorDestination(
+      candidates,
+      currentHref,
+    );
+    navigator.controls
+      .get(currentId)
+      ?.setAttribute("aria-current", "page");
+  }
+
   function sortApplicationFamily(applicationFamily) {
-    const applications = (Array.isArray(applicationFamily)
-      ? applicationFamily
-      : applicationFamily
-        ? [applicationFamily]
-        : []
-    ).filter((application) => application?.id && application?.identifier);
+    const applications = toApplicationFamilyList(applicationFamily).filter(
+      (application) => application?.id && application?.identifier,
+    );
     const applicationsById = new Map(
       applications.map((application) => [String(application.id), application]),
     );
@@ -19496,6 +22410,19 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       .forEach((application) => visit(application, 0));
 
     return ordered;
+  }
+
+  /**
+   * Decision D1: a branch is listed at the level of the application it was
+   * made from, after that application's nested sandboxes, with "Branch of"
+   * its parent on the right. Return false to nest branches one level below
+   * their parent like every other sandbox.
+   *
+   * @param {object} application An application-family member.
+   * @returns {boolean}
+   */
+  function isSandboxListedAtParentLevel(application) {
+    return Boolean(application.isBranch);
   }
 
   function switchApplication(
@@ -19631,51 +22558,85 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       "aria-label",
       `Sandbox switcher. Current sandbox: ${currentSandboxName}`,
     );
-    navigator.stateMenu.replaceChildren();
+    setNavigatorTooltip(
+      navigator.stateToggle,
+      `Switch sandbox. Current: ${currentSandboxName}`,
+    );
+    navigator.stateMenu.replaceChildren(
+      el("div", { className: "power-browser-state-menu-header-v2" }, [
+        el("strong", { textContent: "Switch sandbox" }),
+        el("span", { textContent: "Applications in this family" }),
+      ]),
+    );
 
-    orderedApplications.forEach(({ application, depth }) => {
-      const option = document.createElement("button");
-      const isCurrent = application.identifier === currentIdentifier;
-      const hasNoAccess =
-        application.permissions?.isBuilder === false &&
-        application.permissions?.isMember === false;
-      option.type = "button";
-      option.className = [
-        "power-browser-state-option-v2",
-        isCurrent ? "current" : "",
-        hasNoAccess ? "no-access" : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
-      option.style.setProperty("--power-browser-depth", depth);
-      option.disabled = isCurrent || hasNoAccess;
-      option.setAttribute("aria-disabled", String(isCurrent || hasNoAccess));
-
-      if (hasNoAccess) {
-        option.title = "You are not a builder or member of this application.";
-      }
-
-      const label = document.createElement("span");
-      label.textContent = application.name || application.identifier;
-      option.appendChild(label);
-
-      const state = document.createElement("small");
-      state.textContent =
-        hasNoAccess
-          ? "No access"
-          : depth === 0
-          ? "Production"
-          : application.parent?.name || application.parent?.identifier || "";
-      option.appendChild(state);
-
-      if (!isCurrent && !hasNoAccess) {
-        option.addEventListener("click", () =>
-          switchApplication(currentIdentifier, application, siteType),
+    layoutSandboxMenu(
+      orderedApplications,
+      isSandboxListedAtParentLevel,
+    ).forEach(
+      ({ application, depth, parent, liftedToParentLevel, connectorSpan }) => {
+        const isCurrent = application.identifier === currentIdentifier;
+        const hasNoAccess =
+          application.permissions?.isBuilder === false &&
+          application.permissions?.isMember === false;
+        const parentName =
+          application.parent?.name ||
+          application.parent?.identifier ||
+          parent?.name ||
+          parent?.identifier ||
+          "";
+        const option = el("button", { type: "button" }, [
+          el("span", {
+            textContent: application.name || application.identifier,
+          }),
+          isCurrent &&
+            el("span", {
+              className: "power-browser-state-current-v2",
+              role: "img",
+              "aria-label": "Current sandbox",
+              innerHTML: SvgIcons.check,
+            }),
+          el("small", {
+            textContent: hasNoAccess
+              ? "No access"
+              : liftedToParentLevel
+                ? `Branch of ${parentName}`
+                : depth === 0
+                  ? "Production"
+                  : parentName,
+          }),
+        ]);
+        option.className = [
+          "power-browser-state-option-v2",
+          depth === 0 && !liftedToParentLevel
+            ? "power-browser-state-option-root-v2"
+            : "",
+          connectorSpan ? "power-browser-state-option-nested-v2" : "",
+          isCurrent ? "current" : "",
+          hasNoAccess ? "no-access" : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        option.style.setProperty("--power-browser-depth", depth);
+        option.style.setProperty(
+          "--power-browser-tree-span",
+          connectorSpan,
         );
-      }
+        option.disabled = isCurrent || hasNoAccess;
+        option.setAttribute("aria-disabled", String(isCurrent || hasNoAccess));
 
-      navigator.stateMenu.appendChild(option);
-    });
+        if (hasNoAccess) {
+          option.title = "You are not a builder or member of this application.";
+        }
+
+        if (!isCurrent && !hasNoAccess) {
+          option.addEventListener("click", () =>
+            switchApplication(currentIdentifier, application, siteType),
+          );
+        }
+
+        navigator.stateMenu.appendChild(option);
+      },
+    );
 
     const familyIdentifiers = new Set(
       orderedApplications.map(({ application }) => application.identifier),
@@ -19735,20 +22696,16 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
 
     if (status === "ready") {
       navigator.stateSwitcher.removeAttribute("tabindex");
-      navigator.stateToggle.disabled = false;
-      navigator.stateToggle.setAttribute("aria-disabled", "false");
-      navigator.stateToggle.classList.remove(NAV_DISABLED_CLASS);
+      setNavigatorControlDisabled(navigator.stateToggle, false);
       return;
     }
 
     navigator.stateSwitcher.tabIndex = 0;
-    navigator.stateToggle.disabled = true;
-    navigator.stateToggle.setAttribute("aria-disabled", "true");
+    setNavigatorControlDisabled(navigator.stateToggle, true);
     navigator.stateToggle.setAttribute(
       "aria-label",
       `Sandbox switcher unavailable. ${message}`,
     );
-    navigator.stateToggle.classList.add(NAV_DISABLED_CLASS);
     navigator.stateSwitcher.classList.remove("open");
     navigator.stateToggle.setAttribute("aria-expanded", "false");
   }
@@ -19765,6 +22722,37 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   function updateCurrentPowerBrowserContext(patch) {
     currentPowerBrowserContext = applicationContext.update(patch);
     return currentPowerBrowserContext;
+  }
+
+  // Configures "navigator" links, "modelSearch" and "applicationSwitcher"
+  // from the current context, in the order given.
+  function configurePowerBrowserFromContext(navigator, parts) {
+    const { artifactData, siteType, identifier, applicationFamily } =
+      currentPowerBrowserContext;
+    const configure = {
+      navigator: () =>
+        configureNavigator(navigator, {
+          artifactData,
+          siteType,
+          identifier,
+          applicationFamily,
+        }),
+      modelSearch: () =>
+        configureModelSearch(
+          navigator,
+          artifactData,
+          identifier,
+          applicationFamily,
+        ),
+      applicationSwitcher: () =>
+        configureApplicationSwitcher(
+          navigator,
+          applicationFamily,
+          identifier,
+          siteType || SiteType.UNKNOWN,
+        ),
+    };
+    parts.forEach((part) => configure[part]());
   }
 
   async function retryApplicationSwitcherAuthentication() {
@@ -19790,18 +22778,20 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       artifactData,
       applicationFamily,
     });
-    configureApplicationSwitcher(
-      activePowerBrowserNavigator,
-      applicationFamily,
-      identifier,
-      currentPowerBrowserContext?.siteType || SiteType.UNKNOWN,
-    );
-    configureModelSearch(
-      activePowerBrowserNavigator,
-      artifactData,
-      identifier,
-      applicationFamily,
-    );
+    configurePowerBrowserFromContext(activePowerBrowserNavigator, [
+      "applicationSwitcher",
+      "modelSearch",
+    ]);
+  }
+
+  // Registers a feature whose start and route sync both run `apply`.
+  function registerFeature(name, apply, stop) {
+    featureRegistry.register({
+      name,
+      start: apply,
+      sync: apply,
+      ...(stop ? { stop } : {}),
+    });
   }
 
   featureRegistry.register({
@@ -19830,29 +22820,27 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       remaskBetty5Passwords();
     },
   });
-  featureRegistry.register({
-    name: "betty5-variable-search",
-    start: applyBetty5VariableSearch,
-    sync: applyBetty5VariableSearch,
-    stop: cleanupBetty5VariableSearch,
-  });
-  featureRegistry.register({
-    name: "ui-builder-mask",
-    start: applyUiBuilderMaskSetting,
-    sync: applyUiBuilderMaskSetting,
-  });
-  featureRegistry.register({
-    name: "nextgen-action-playground",
-    start: applyNextgenActionPlaygroundSetting,
-    sync: applyNextgenActionPlaygroundSetting,
-    stop() {
+  registerFeature(
+    "betty5-variable-search",
+    applyBetty5VariableSearch,
+    cleanupBetty5VariableSearch,
+  );
+  registerFeature(
+    "betty5-modern-backoffice",
+    applyBetty5ModernBackofficeSetting,
+  );
+  registerFeature("ui-builder-mask", applyUiBuilderMaskSetting);
+  registerFeature(
+    "nextgen-action-playground",
+    applyNextgenActionPlaygroundSetting,
+    () => {
       clearTimeout(nextgenActionPlaygroundTimer);
       clearTimeout(nextgenActionValidationTimer);
       nextgenActionPlaygroundObserver?.disconnect();
       nextgenActionPlaygroundObserver = null;
       cleanupActionPlaygroundEnhancements();
     },
-  });
+  );
   featureRegistry.register({
     name: "nextgen-log-downloader",
     start: initializeNextgenLogDownloader,
@@ -19864,36 +22852,31 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
       releaseNextgenLogGraphqlCapture();
     },
   });
-  featureRegistry.register({
-    name: "nextgen-action-type-icons",
-    start: applyNextgenActionTypeIconsSetting,
-    sync: applyNextgenActionTypeIconsSetting,
-    stop: cleanupNextgenActionTypeIcons,
-  });
-  featureRegistry.register({
-    name: "nextgen-always-show-action-name",
-    start: applyNextgenAlwaysShowActionNameSetting,
-    sync: applyNextgenAlwaysShowActionNameSetting,
-    stop: cleanupNextgenAlwaysShowActionName,
-  });
-  featureRegistry.register({
-    name: "nextgen-sub-action-auto-name",
-    start: applyNextgenSubActionAutoNameSetting,
-    sync: applyNextgenSubActionAutoNameSetting,
-    stop: cleanupNextgenSubActionAutoName,
-  });
-  featureRegistry.register({
-    name: "nextgen-duplicate-action-step",
-    start: applyNextgenDuplicateActionStepSetting,
-    sync: applyNextgenDuplicateActionStepSetting,
-    stop: cleanupNextgenDuplicateActionStep,
-  });
-  featureRegistry.register({
-    name: "nextgen-action-step-history",
-    start: applyNextgenActionStepHistorySetting,
-    sync: applyNextgenActionStepHistorySetting,
-    stop: cleanupNextgenActionStepHistory,
-  });
+  registerFeature(
+    "nextgen-action-type-icons",
+    applyNextgenActionTypeIconsSetting,
+    cleanupNextgenActionTypeIcons,
+  );
+  registerFeature(
+    "nextgen-always-show-action-name",
+    applyNextgenAlwaysShowActionNameSetting,
+    cleanupNextgenAlwaysShowActionName,
+  );
+  registerFeature(
+    "nextgen-sub-action-auto-name",
+    applyNextgenSubActionAutoNameSetting,
+    cleanupNextgenSubActionAutoName,
+  );
+  registerFeature(
+    "nextgen-duplicate-action-step",
+    applyNextgenDuplicateActionStepSetting,
+    cleanupNextgenDuplicateActionStep,
+  );
+  registerFeature(
+    "nextgen-action-step-history",
+    applyNextgenActionStepHistorySetting,
+    cleanupNextgenActionStepHistory,
+  );
 
   function synchronizePowerBrowserRoute(navigator) {
     if (!currentPowerBrowserContext) {
@@ -19901,38 +22884,27 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     }
 
     const artifactData = currentPowerBrowserContext.artifactData;
-    const applicationFamily =
-      currentPowerBrowserContext.applicationFamily;
     const identifier =
       resolveApplicationIdentifier(artifactData) ||
       currentPowerBrowserContext.identifier;
     const siteType = detectSiteType(artifactData);
     updateCurrentPowerBrowserContext({
-      artifactData,
-      applicationFamily,
       identifier,
       siteType,
     });
 
     applyFeatureFlagSettings(siteType);
     void featureRegistry.sync(currentPowerBrowserContext);
-    configureNavigator(navigator, {
-      artifactData,
-      siteType,
-      identifier,
-      applicationFamily,
-    });
-    configureApplicationSwitcher(
-      navigator,
-      applicationFamily,
-      identifier,
-      siteType,
-    );
-
-    if (settingsState?.activeTab === "info") {
-      renderSettingsTab(navigator);
-    }
+    configurePowerBrowserFromContext(navigator, [
+      "navigator",
+      "applicationSwitcher",
+    ]);
+    renderOpenSettingsInfoTab();
   }
+
+  // The back office measures its record lists while the page loads, so the
+  // restyle must be in place at document-start, before the first await.
+  applyBetty5ModernBackofficeSetting();
 
   if (!document.body) {
     await new Promise((resolve) => {
@@ -19958,7 +22930,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
   initializeHoldToHideMenu(navigator);
   initializeArtifactExplorer(navigator);
   initializeCommandPalette(navigator);
-  void initializeReleaseUpdateChecker(navigator);
+  void checkPowerBrowserReleaseUpdate(navigator);
   let artifactData = await fetchArtifact();
   const siteType = detectSiteType(artifactData);
   const applicationIdentifier = resolveApplicationIdentifier(artifactData);
@@ -19985,12 +22957,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     },
     { once: true },
   );
-  configureNavigator(navigator, {
-    artifactData,
-    siteType,
-    identifier: applicationIdentifier,
-  });
-  configureModelSearch(navigator, artifactData, applicationIdentifier);
+  configurePowerBrowserFromContext(navigator, ["navigator", "modelSearch"]);
 
   const applicationFamily = await fetchApplicationFamily(applicationIdentifier);
   artifactData = await ensureArtifactFreshAfterFamilyMerge(
@@ -20001,27 +22968,12 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
     artifactData,
     applicationFamily,
   });
-  if (settingsState?.activeTab === "info") {
-    renderSettingsTab(navigator);
-  }
-  configureModelSearch(
-    navigator,
-    artifactData,
-    applicationIdentifier,
-    applicationFamily,
-  );
-  configureNavigator(navigator, {
-    artifactData,
-    siteType,
-    identifier: applicationIdentifier,
-    applicationFamily,
-  });
-  configureApplicationSwitcher(
-    navigator,
-    applicationFamily,
-    applicationIdentifier,
-    siteType,
-  );
+  renderOpenSettingsInfoTab();
+  configurePowerBrowserFromContext(navigator, [
+    "modelSearch",
+    "navigator",
+    "applicationSwitcher",
+  ]);
   subscribePowerBrowserNavigation(() =>
     synchronizePowerBrowserRoute(navigator),
   );
@@ -20052,7 +23004,7 @@ GM_addStyle("\n    .power-browser-action-playground-dialog-v2 {\n      top: 72px
         "The navigation bar was removed from the page DOM.",
       );
     }
-    if (!navigator.controls.get("settingsButton") && !document.getElementById("settingsButton")) {
+    if (!document.getElementById("settingsButton")) {
       reportPowerBrowserHealthIssue(
         "settings",
         "The settings control could not be found.",

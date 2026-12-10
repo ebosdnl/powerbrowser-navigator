@@ -1,4 +1,11 @@
 
+    /* Font stacks for every Power Browser element, including the ones it adds
+       to Betty Blocks dialogs, so they are defined on the page root. */
+    :root {
+      --pb-font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --pb-font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+
     .power-browser-action-playground-dialog-v2 {
       top: 72px !important;
       width: min(900px, calc(100vw - 48px)) !important;
@@ -51,7 +58,7 @@
       background: #fef2f2;
       border: 1px solid #fecaca;
       border-radius: 6px;
-      font: 500 12px/1.4 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font: 500 12px/1.4 var(--pb-font-sans);
     }
 
     .power-browser-action-alert-v2.open {
@@ -62,7 +69,7 @@
       min-height: 260px;
       padding: 12px 2px 4px;
       color: #343844;
-      font: 13px/1.4 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font: 13px/1.4 var(--pb-font-sans);
     }
 
     .power-browser-action-logs-toolbar-v350,
@@ -193,67 +200,330 @@
       color: #e5e7eb;
       background: #1f2937;
       border-radius: 5px;
-      font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+      font: 11px/1.5 var(--pb-font-mono);
       white-space: pre-wrap;
       word-break: break-word;
     }
 
+    /* Navigator bar: a floating dock at the top centre of the page. The
+       container is only as wide as the dock; in auto-hide mode it slides up
+       by its own height, which leaves the handle below it at the top edge. */
     .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b {
       position: fixed;
-      margin: 0;
       top: 0;
       left: 50%;
-      transform: translateX(-50%);
-      text-align: center;
-      padding: 6px 2px 2px;
-      width: 30%;
-      min-width: 250px;
       z-index: 2147483647;
+      box-sizing: border-box;
+      width: max-content;
+      max-width: calc(100vw - 16px);
+      margin: 0;
+      padding: 8px 0 0;
+      color: var(--pb-nav-text);
       background: transparent !important;
       box-shadow: none !important;
-      font-family: Arial, sans-serif;
+      font: 500 13px/18px var(--pb-font-sans);
+      letter-spacing: normal;
+      text-align: left;
+      transform: translateX(-50%);
+    }
+
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b [hidden] {
+      display: none !important;
+    }
+
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b *,
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b *::before,
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b *::after {
+      box-sizing: border-box;
+    }
+
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {
+      position: relative;
+      display: flex !important;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      width: max-content;
+      max-width: 100%;
+      margin: 0;
+      padding: 5px;
+      color: var(--pb-nav-text-muted);
+      background: var(--pb-nav-bg);
+      border: 1px solid var(--pb-nav-border);
+      border-radius: 16px;
+      box-shadow: var(--pb-nav-shadow);
+      white-space: nowrap;
+    }
+
+    .power-browser-dock-group-v2 {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .power-browser-dock-group-divided-v2::before {
+      width: 1px;
+      height: 24px;
+      margin: 0 5px;
+      content: "";
+      background: var(--pb-nav-divider);
+    }
+
+    .power-browser-dock-group-wrapped-v2::before {
+      visibility: hidden;
+    }
+
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 .power-browser-nav-item-v2 {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-width: 44px;
+      height: 44px;
+      margin: 0;
+      padding: 0 12px;
+      color: var(--pb-nav-text-muted);
+      background: transparent;
+      border: 0;
+      border-radius: 11px;
+      box-shadow: none;
+      font: inherit;
+      text-decoration: none;
+      text-transform: none;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      .power-browser-nav-item-v2:hover {
+      color: var(--pb-nav-text);
+      background: var(--pb-nav-item-hover);
+      text-decoration: none;
+    }
+
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      .power-browser-nav-item-v2:focus-visible {
+      outline: 2px solid var(--pb-nav-text);
+      outline-offset: 1px;
+    }
+
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      .power-browser-nav-item-v2:is([aria-current="page"], [aria-expanded="true"]) {
+      color: var(--pb-nav-text);
+      background: var(--pb-nav-item-active);
+      font-weight: 600;
+    }
+
+    /* The current destination carries a short bar under its icon, so the
+       state never depends on the background colour alone. */
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      .power-browser-nav-item-v2[aria-current="page"]::after {
+      position: absolute;
+      bottom: 5px;
+      left: 14px;
+      width: 16px;
+      height: 3px;
+      content: "";
+      background: var(--pb-nav-accent);
+      border-radius: 2px;
+    }
+
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 .power-browser-nav-item-v2 svg {
+      flex: 0 0 auto;
+      width: 20px;
+      height: 20px;
+      margin: 0;
+    }
+
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      .power-browser-nav-item-v2
+      svg:not(.power-browser-stroke-icon-v2) {
+      fill: currentColor;
+    }
+
+    .power-browser-nav-label-v2 {
+      max-width: 200px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b:not(.power-browser-icon-only-v2)
+      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      .power-browser-nav-labelled-v2:not(.power-browser-state-toggle-v2) {
+      padding: 0 10px;
+    }
+
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b:not(.power-browser-icon-only-v2)
+      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      .power-browser-nav-labelled-v2[aria-current="page"]::after {
+      left: 12px;
+    }
+
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b:not(.power-browser-icon-only-v2)
+      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      #buttonRuntimeModelSearch {
+      padding: 0 12px;
+      background: var(--pb-nav-item-hover);
+    }
+
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b:not(.power-browser-icon-only-v2)
+      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      #buttonRuntimeModelSearch:hover {
+      background: var(--pb-nav-item-active);
+    }
+
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f {
+      color: var(--pb-nav-text-disabled) !important;
+      background: transparent !important;
+      cursor: not-allowed !important;
+      pointer-events: none;
+    }
+
+    /* The bearer button keeps pointer events while disabled so that its
+       tooltip can explain why the token is unavailable. */
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      #buttonCopyBearer.button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f {
+      pointer-events: auto;
+    }
+
+    .power-browser-hidden-v2,
+    .power-browser-settings-file-input-v2,
+    .power-browser-setting-hidden-v2 {
+      display: none !important;
+    }
+
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      .power-browser-bearer-copied-v2 {
+      color: var(--pb-nav-text) !important;
+      background: var(--pb-nav-success) !important;
+    }
+
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      .power-browser-bearer-error-v2 {
+      color: var(--pb-nav-text) !important;
+      background: var(--pb-nav-danger) !important;
+    }
+
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      #settingsButton.power-browser-update-available-v2::after {
+      position: absolute;
+      top: 9px;
+      right: 9px;
+      width: 8px;
+      height: 8px;
+      content: "";
+      background: var(--pb-nav-accent);
+      border-radius: 50%;
+      box-shadow: 0 0 0 2px var(--pb-nav-bg);
+    }
+
+    .power-browser-environment-badge-v2 {
+      margin: 0 2px;
+      padding: 3px 8px;
+      color: var(--pb-nav-text);
+      background: var(--pb-nav-item-active);
+      border-radius: 6px;
+      font: 700 11px/16px var(--pb-font-sans);
+      letter-spacing: 0.04em;
+    }
+
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b[data-environment="production"]
+      .power-browser-environment-badge-v2 {
+      background: var(--pb-nav-danger);
+    }
+
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b[data-environment="production"]
+      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {
+      box-shadow:
+        0 0 0 2px var(--pb-nav-danger),
+        var(--pb-nav-shadow);
+    }
+
+    /* Hotfix mode recolours the whole dock as a warning and adds a dashed
+       outline, so it reads as a warning without relying on colour. */
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b.power-browser-hotfix-active-v2 {
+      --pb-nav-bg: var(--pb-hotfix-bg);
+      --pb-nav-border: var(--pb-hotfix-outline);
+      --pb-nav-text: var(--pb-hotfix-text);
+      --pb-nav-text-muted: var(--pb-hotfix-text);
+      --pb-nav-text-disabled: var(--pb-hotfix-outline);
+      --pb-nav-item-hover: var(--pb-hotfix-hover);
+      --pb-nav-item-active: var(--pb-hotfix-active);
+      --pb-nav-divider: var(--pb-hotfix-active);
+      --pb-nav-accent: var(--pb-hotfix-text);
+    }
+
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b.power-browser-hotfix-active-v2
+      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {
+      outline: 2px dashed var(--pb-hotfix-outline);
+      outline-offset: 2px;
+    }
+
+    .power-browser-nav-tooltip-v2 {
+      position: absolute;
+      top: 0;
+      left: 0;
+      z-index: 4;
+      width: max-content;
+      max-width: min(320px, calc(100vw - 16px));
+      padding: 5px 9px;
+      color: var(--pb-tooltip-text);
+      background: var(--pb-tooltip-bg);
+      border: 1px solid var(--pb-tooltip-border);
+      border-radius: 8px;
+      box-shadow: var(--pb-tooltip-shadow);
+      font: 500 12px/16px var(--pb-font-sans);
+      white-space: normal;
     }
 
     .power-browser-navigation-handle-v2 {
       position: absolute;
-      top: 44px;
+      top: 100%;
       left: 50%;
       display: none;
-      box-sizing: border-box;
-      width: 48px;
-      height: 20px;
-      align-items: center;
+      align-items: flex-start;
       justify-content: center;
-      padding: 0 14px 3px;
-      color: #555a68;
-      background: rgba(255, 255, 255, 0.96);
-      border: 1px solid rgba(31, 35, 48, 0.16);
-      border-top: 0;
-      border-radius: 0 0 12px 12px;
-      box-shadow: 0 3px 7px rgba(0, 0, 0, 0.1);
+      width: 72px;
+      height: 44px;
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      border: 0;
       transform: translateX(-50%);
       cursor: pointer;
     }
 
-    .power-browser-navigation-handle-v2 svg {
-      width: 13px;
-      height: 13px;
-      fill: currentColor;
+    .power-browser-navigation-handle-tab-v2 {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 64px;
+      height: 22px;
+      color: var(--pb-nav-text-muted);
+      background: var(--pb-nav-bg);
+      border: 1px solid var(--pb-nav-border);
+      border-top: 0;
+      border-radius: 0 0 11px 11px;
+    }
+
+    .power-browser-navigation-handle-v2:hover
+      .power-browser-navigation-handle-tab-v2 {
+      color: var(--pb-nav-text);
+    }
+
+    .power-browser-navigation-handle-tab-v2 svg {
+      width: 16px;
+      height: 16px;
       transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .power-browser-navigation-handle-v2:focus-visible {
-      outline: 2px solid #e9004c;
-      outline-offset: 2px;
-    }
-
     .power-browser-navigation-auto-hide-v2 {
-      box-sizing: border-box;
-      width: 48px;
-      min-width: 48px;
-      height: 64px;
-      padding: 0;
-      transform: translate(-50%, -44px);
+      transform: translate(-50%, -100%);
       transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
       will-change: transform;
     }
@@ -262,92 +532,23 @@
       transform: translate(-50%, 0);
     }
 
-    .power-browser-navigation-auto-hide-v2
-      .power-browser-navigation-handle-v2 {
-      display: inline-flex;
+    /* The hidden dock sits just above the viewport; without this its shadow,
+       production ring and hotfix outline would show along the top edge. */
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b.power-browser-navigation-auto-hide-v2:not(.power-browser-navigation-open-v2)
+      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {
+      outline: none;
+      box-shadow: none;
     }
 
     .power-browser-navigation-auto-hide-v2
-      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {
-      top: 6px;
+      .power-browser-navigation-handle-v2 {
+      display: flex;
     }
 
     .power-browser-navigation-auto-hide-v2.power-browser-navigation-open-v2
-      .power-browser-navigation-handle-v2
+      .power-browser-navigation-handle-tab-v2
       svg {
       transform: rotate(180deg);
-    }
-
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translateX(-50%);
-      display: flex !important;
-      flex-direction: row;
-      align-items: stretch;
-      padding: 0;
-      opacity: 1;
-      white-space: nowrap;
-      background: white;
-      border-radius: 5px;
-      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-    }
-
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > a,
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > button,
-    .power-browser-state-toggle-v2 {
-      box-sizing: border-box;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      min-height: 38px;
-      padding: 10px 20px;
-      border: 0;
-      border-radius: 0;
-      color: black;
-      background: white;
-      font: 14px Arial, sans-serif;
-      text-decoration: none;
-      cursor: pointer;
-    }
-
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > a:hover,
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > button:hover,
-    .power-browser-state-toggle-v2:hover {
-      background: #f0f0f0;
-    }
-
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > :first-child {
-      border-radius: 5px 0 0 5px;
-    }
-
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > :last-child {
-      border-radius: 0 5px 5px 0;
-    }
-
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 svg {
-      width: 16px;
-      height: 16px;
-      flex: 0 0 16px;
-      margin-bottom: 2px;
-      vertical-align: middle;
-      fill: currentColor;
-    }
-
-    .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f {
-      color: #777 !important;
-      background-color: rgb(220, 220, 220) !important;
-      cursor: not-allowed !important;
-      pointer-events: none;
-    }
-
-    #buttonCopyBearer.button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f {
-      pointer-events: auto;
-    }
-
-    .power-browser-hidden-v2 {
-      display: none !important;
     }
 
     .power-browser-state-switcher-v2 {
@@ -355,32 +556,201 @@
       display: inline-flex;
     }
 
-    .power-browser-state-status-v2 {
-      position: absolute;
-      top: calc(100% + 8px);
-      right: 0;
-      display: none;
-      flex-direction: column;
-      gap: 7px;
-      width: min(320px, calc(100vw - 24px));
-      padding: 12px;
-      color: #343844;
-      background: #fff;
-      border: 1px solid #d9dbe2;
-      border-radius: 8px;
-      box-shadow: 0 12px 30px rgba(20, 24, 35, 0.2);
-      font: 12px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      text-align: left;
-      white-space: normal;
-      z-index: 3;
+    .power-browser-state-toggle-label-v2 {
+      max-width: 180px;
     }
 
+    .power-browser-state-toggle-chevron-v2 {
+      display: inline-flex;
+      margin-left: -2px;
+    }
+
+    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
+      .power-browser-state-toggle-chevron-v2
+      svg {
+      width: 16px;
+      height: 16px;
+      transition: transform 140ms ease;
+    }
+
+    .power-browser-state-toggle-v2[aria-expanded="true"]
+      .power-browser-state-toggle-chevron-v2
+      svg {
+      transform: rotate(180deg);
+    }
+
+    .power-browser-icon-only-v2:not(.power-browser-show-sandbox-name-v2)
+      .power-browser-state-toggle-chevron-v2 {
+      display: none;
+    }
+
+    .power-browser-state-menu-v2,
+    .power-browser-state-status-v2 {
+      position: absolute;
+      top: calc(100% + 14px);
+      left: 0;
+      z-index: 3;
+      display: none;
+      flex-direction: column;
+      max-width: calc(100vw - 16px);
+      color: var(--pb-text-control);
+      background: var(--pb-menu-bg);
+      border: 1px solid var(--pb-menu-border);
+      border-radius: 14px;
+      box-shadow: var(--pb-menu-shadow);
+      font: 400 13px/18px var(--pb-font-sans);
+      text-align: left;
+      white-space: normal;
+      cursor: default;
+    }
+
+    .power-browser-state-menu-v2 {
+      gap: 2px;
+      width: 360px;
+      max-height: calc(100vh - 96px);
+      padding: 8px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .power-browser-state-switcher-v2.open .power-browser-state-menu-v2 {
+      display: flex;
+    }
+
+    .power-browser-state-menu-header-v2 {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 8px 10px 10px;
+    }
+
+    .power-browser-state-menu-header-v2 strong {
+      color: var(--pb-text-control);
+      font-weight: 600;
+    }
+
+    .power-browser-state-menu-header-v2 span,
+    .power-browser-state-option-v2 small {
+      color: var(--pb-text-muted);
+      font: 500 12px/16px var(--pb-font-sans);
+    }
+
+    /* Rows are 44px high with a 2px gap, which the connector height below
+       relies on: each connector reaches up to the row it belongs under. */
+    .power-browser-state-option-v2 {
+      position: relative;
+      display: flex;
+      flex: 0 0 44px;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      height: 44px;
+      margin: 0;
+      padding: 0 10px 0
+        calc(
+          10px + var(--power-browser-depth, 0) * 20px +
+            min(var(--power-browser-depth, 0), 1) * 4px
+        );
+      color: var(--pb-text-control);
+      background: transparent;
+      border: 0;
+      border-radius: 9px;
+      font: 500 13px/18px var(--pb-font-sans);
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .power-browser-state-option-v2 > span:first-child {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .power-browser-state-option-v2 small {
+      flex: 0 1 auto;
+      max-width: 50%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .power-browser-state-option-nested-v2::before {
+      position: absolute;
+      bottom: 21px;
+      left: calc(var(--power-browser-depth) * 20px - 4px);
+      width: 10px;
+      height: calc(var(--power-browser-tree-span) * 46px - 16px);
+      content: "";
+      border-bottom: 1.5px solid var(--pb-menu-tree-line);
+      border-left: 1.5px solid var(--pb-menu-tree-line);
+      border-radius: 0 0 0 5px;
+      pointer-events: none;
+    }
+
+    .power-browser-state-option-v2:hover:not(:disabled),
+    .power-browser-state-option-v2:focus-visible {
+      background: var(--pb-menu-item-hover);
+    }
+
+    .power-browser-state-option-v2:focus-visible {
+      outline: 2px solid var(--pb-focus-ring);
+      outline-offset: -2px;
+    }
+
+    .power-browser-state-option-root-v2,
+    .power-browser-state-option-v2.current {
+      font-weight: 600;
+    }
+
+    .power-browser-state-option-v2.current {
+      background: var(--pb-menu-item-hover);
+      cursor: default;
+    }
+
+    .power-browser-state-current-v2 {
+      display: inline-flex;
+      color: var(--pb-text-accent);
+    }
+
+    .power-browser-state-current-v2 svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    .power-browser-state-option-v2.no-access,
+    .power-browser-state-option-v2.no-access small {
+      color: var(--pb-menu-disabled-text);
+      cursor: not-allowed;
+    }
+
+    .power-browser-state-group-v2 {
+      display: block;
+      margin: 6px 0 0;
+      padding: 10px 10px 4px;
+      color: var(--pb-text-muted);
+      border-top: 1px solid var(--pb-surface-divider);
+      font: 600 11px/14px var(--pb-font-sans);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .power-browser-state-status-v2 {
+      gap: 8px;
+      width: 320px;
+      padding: 14px;
+      color: var(--pb-text-muted);
+    }
+
+    /* Bridges the gap to the toggle so the popover stays open while the
+       pointer moves onto it. */
     .power-browser-state-status-v2::before {
       position: absolute;
-      right: 0;
       bottom: 100%;
+      left: 0;
       width: 100%;
-      height: 8px;
+      height: 14px;
       content: "";
     }
 
@@ -392,155 +762,180 @@
     }
 
     .power-browser-state-status-v2 strong {
-      color: #252936;
-      font-size: 13px;
+      color: var(--pb-text-control);
+      font-weight: 600;
     }
 
     .power-browser-state-status-actions-v2 {
       display: flex;
-      gap: 7px;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 4px;
     }
 
-    .power-browser-state-status-actions-v2 button {
-      padding: 6px 9px;
-      color: #343844;
-      background: #fff;
-      border: 1px solid #cfd2da;
-      border-radius: 5px;
-      font: 600 11px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      cursor: pointer;
-    }
-
-    .power-browser-state-status-actions-v2 button:hover {
-      color: #e9004c;
-      border-color: #e9004c;
-    }
-
-    .power-browser-state-status-actions-v2 button:disabled {
-      color: #8c909b;
-      background: #f0f1f3;
-      border-color: #dddfe4;
-      cursor: wait;
-    }
-
-    .power-browser-state-toggle-v2 {
-      max-width: 210px;
-    }
-
-    .power-browser-state-toggle-label-v2 {
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .power-browser-state-menu-v2 {
-      position: absolute;
-      top: calc(100% + 5px);
-      left: 0;
-      display: none;
-      min-width: 240px;
-      padding: 5px;
-      background: white;
-      border: 1px solid #ddd;
-      border-radius: 5px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
-      z-index: 1;
-    }
-
-    .power-browser-state-group-v2 {
-      padding: 8px 9px 4px;
-      color: #777d8c;
-      font-size: 10px;
-      font-weight: 700;
-      text-transform: uppercase;
-    }
-
-    .power-browser-environment-badge-v2 {
-      align-self: center;
-      margin: 0 7px;
-      padding: 3px 6px;
-      color: #fff;
-      background: #596070;
-      border-radius: 999px;
-      font: 700 9px/1 Arial, sans-serif;
-    }
-
-    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b[data-environment="production"]
-      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {
-      box-shadow: 0 0 0 2px #d14343, 0 4px 12px rgba(209, 67, 67, 0.25);
-    }
-
-    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b[data-environment="production"]
-      .power-browser-environment-badge-v2 {
-      background: #c83232;
-    }
-
-    .power-browser-state-switcher-v2.open .power-browser-state-menu-v2 {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .power-browser-state-option-v2 {
-      display: flex;
+    /* Shared button styles for the redesigned surfaces. */
+    .power-browser-button-v2,
+    .power-browser-button-primary-v2,
+    .power-browser-button-danger-v2 {
+      display: inline-flex;
       align-items: center;
-      width: 100%;
-      padding: 9px 12px;
-      padding-left: calc(12px + var(--power-browser-depth, 0) * 16px);
-      border: 0;
-      border-radius: 3px;
-      color: #222;
-      background: white;
-      font: 14px Arial, sans-serif;
-      text-align: left;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      margin: 0;
+      padding: 0 16px;
+      color: var(--pb-text);
+      background: var(--pb-surface);
+      border: 1px solid var(--pb-control-border);
+      border-radius: 11px;
+      font: 600 13px/18px var(--pb-font-sans);
+      text-align: center;
+      text-decoration: none;
+      white-space: nowrap;
       cursor: pointer;
     }
 
-    .power-browser-state-option-v2:hover {
-      background: #f0f0f0;
+    .power-browser-button-v2:hover:not(:disabled) {
+      background: var(--pb-surface-muted);
     }
 
-    .power-browser-state-option-v2.current {
-      color: #e9004c;
-      font-weight: 600;
-      cursor: default;
+    .power-browser-button-primary-v2 {
+      color: var(--pb-primary-text);
+      background: var(--pb-primary-bg);
+      border-color: var(--pb-primary-bg);
     }
 
-    .power-browser-state-option-v2.no-access {
-      color: #888;
-      background: #e7e7e7;
+    .power-browser-button-primary-v2:hover:not(:disabled) {
+      background: var(--pb-primary-hover-bg);
+      border-color: var(--pb-primary-hover-bg);
+    }
+
+    .power-browser-button-danger-v2 {
+      color: #fff;
+      background: var(--pb-danger-button-bg);
+      border-color: var(--pb-danger-button-bg);
+    }
+
+    .power-browser-button-danger-v2:hover:not(:disabled) {
+      background: var(--pb-danger-button-hover-bg);
+      border-color: var(--pb-danger-button-hover-bg);
+    }
+
+    :is(
+        .power-browser-button-v2,
+        .power-browser-button-primary-v2,
+        .power-browser-button-danger-v2
+      ):disabled {
       cursor: not-allowed;
-      opacity: 0.7;
+      opacity: 0.55;
     }
 
-    .power-browser-state-option-v2.no-access:hover {
-      background: #e7e7e7;
+    :is(
+        .power-browser-button-v2,
+        .power-browser-button-primary-v2,
+        .power-browser-button-danger-v2
+      ):focus-visible {
+      outline: 2px solid var(--pb-focus-ring);
+      outline-offset: 2px;
     }
 
-    .power-browser-state-option-v2 small {
-      margin-left: auto;
-      padding-left: 12px;
-      color: #777;
-      font-size: 11px;
+    .power-browser-link-v2 {
+      display: inline-flex;
+      align-items: center;
+      align-self: flex-start;
+      min-height: 28px;
+      margin: 0;
+      padding: 0;
+      color: var(--pb-text-accent);
+      background: none;
+      border: 0;
+      font: 600 13px/18px var(--pb-font-sans);
+      text-align: left;
+      text-decoration: none;
+      cursor: pointer;
     }
 
-    .power-browser-bearer-copied-v2 {
-      background: rgba(202, 240, 181, 0.95) !important;
+    .power-browser-link-v2:hover {
+      color: var(--pb-text-accent-hover);
+      text-decoration: underline;
     }
 
-    .power-browser-bearer-error-v2 {
-      background: rgba(255, 190, 190, 0.95) !important;
+    .power-browser-link-v2:focus-visible {
+      outline: 2px solid var(--pb-focus-ring);
+      outline-offset: 2px;
     }
 
-    .power-browser-model-search-overlay-v2 {
+    .power-browser-chip-v2 {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      color: var(--pb-chip-text);
+      background: var(--pb-chip-bg);
+      border-radius: 999px;
+      font: 700 11px/16px var(--pb-font-sans);
+      white-space: nowrap;
+    }
+
+    .power-browser-chip-v2[data-tone="info"] {
+      color: var(--pb-chip-info-text);
+      background: var(--pb-chip-info-bg);
+    }
+
+    .power-browser-chip-v2[data-tone="warn"] {
+      color: var(--pb-chip-warn-text);
+      background: var(--pb-chip-warn-bg);
+    }
+
+    .power-browser-chip-v2[data-tone="success"] {
+      color: var(--pb-chip-success-text);
+      background: var(--pb-chip-success-bg);
+    }
+
+    .power-browser-model-search-overlay-v2,
+    .power-browser-artifact-overlay-v2,
+    .power-browser-settings-overlay-v2,
+    .power-browser-command-overlay-v2,
+    .power-browser-education-overlay-v2 {
       position: fixed;
       inset: 0;
       display: none;
-      background: rgba(20, 24, 35, 0.45);
-      backdrop-filter: blur(2px);
+      background: rgba(19, 23, 34, 0.5);
+      backdrop-filter: blur(4px);
       z-index: 2147483646;
     }
 
-    .power-browser-model-search-overlay-v2.open {
+    .power-browser-model-search-overlay-v2.open,
+    .power-browser-artifact-overlay-v2.open,
+    .power-browser-settings-overlay-v2.open,
+    .power-browser-command-overlay-v2.open,
+    .power-browser-education-overlay-v2.open {
       display: block;
+    }
+
+    .power-browser-model-search-overlay-v2 {
+      background: rgba(20, 24, 35, 0.45);
+      backdrop-filter: blur(2px);
+    }
+
+    .power-browser-model-search-dialog-v2,
+    .power-browser-artifact-dialog-v2,
+    .power-browser-settings-dialog-v2,
+    .power-browser-command-dialog-v2,
+    .power-browser-education-dialog-v2 {
+      position: fixed;
+      left: 50%;
+      display: none;
+      overflow: hidden;
+      font-family: var(--pb-font-sans);
+      z-index: 2147483647;
+    }
+
+    .power-browser-model-search-dialog-v2.open,
+    .power-browser-command-dialog-v2.open,
+    .power-browser-education-dialog-v2.open {
+      display: flex;
+      flex-direction: column;
     }
 
     :root[data-power-browser-native-search-proxy="true"] #searchbox,
@@ -549,26 +944,15 @@
     }
 
     .power-browser-model-search-dialog-v2 {
-      position: fixed;
       top: clamp(55px, 10vh, 120px);
-      left: 50%;
-      display: none;
       width: min(720px, calc(100vw - 32px));
       max-height: min(720px, 80vh);
-      overflow: hidden;
       transform: translateX(-50%);
-      color: #262a3a;
-      background: #fff;
-      border: 1px solid rgba(233, 0, 76, 0.2);
+      color: var(--pb-text, #262a3a);
+      background: var(--pb-search-bg, #fff);
+      border: 1px solid var(--pb-dialog-border, rgba(233, 0, 76, 0.2));
       border-radius: 14px;
-      box-shadow: 0 28px 80px rgba(20, 24, 35, 0.28);
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      z-index: 2147483647;
-    }
-
-    .power-browser-model-search-dialog-v2.open {
-      display: flex;
-      flex-direction: column;
+      box-shadow: var(--pb-search-shadow, 0 28px 80px rgba(20, 24, 35, 0.28));
     }
 
     .power-browser-model-search-header-v2 {
@@ -576,7 +960,8 @@
       align-items: center;
       gap: 12px;
       padding: 16px 18px;
-      border-bottom: 1px solid #e6e7eb;
+      background: var(--pb-search-bg, transparent);
+      border-bottom: 1px solid var(--pb-search-border, #e6e7eb);
     }
 
     .power-browser-model-search-header-v2 svg {
@@ -591,9 +976,9 @@
       padding: 0;
       border: 0;
       outline: 0;
-      color: #262a3a;
+      color: var(--pb-text, #262a3a);
       background: transparent;
-      font: 500 17px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font: 500 17px var(--pb-font-sans);
     }
 
     .power-browser-model-search-shortcut-v2,
@@ -643,7 +1028,7 @@
 
     .power-browser-model-search-result-v2:hover,
     .power-browser-model-search-result-v2.active {
-      background: #fff0f5;
+      background: var(--pb-highlight-bg, #fff0f5);
     }
 
     .power-browser-model-search-chip-v2 {
@@ -695,7 +1080,7 @@
     .power-browser-model-search-title-v2 {
       display: block;
       overflow: hidden;
-      color: #262a3a;
+      color: var(--pb-text, #262a3a);
       font-size: 14px;
       font-weight: 650;
       text-overflow: ellipsis;
@@ -715,10 +1100,10 @@
     .power-browser-model-search-open-v2 {
       box-sizing: border-box;
       padding: 5px 8px;
-      border: 1px solid #d9dbe2;
+      border: 1px solid var(--pb-field-border, #d9dbe2);
       border-radius: 6px;
-      color: #4e5360;
-      background: #fff;
+      color: var(--pb-text-secondary, #4e5360);
+      background: var(--pb-surface, #fff);
       font-size: 11px;
       white-space: nowrap;
       cursor: pointer;
@@ -727,8 +1112,9 @@
 
     .power-browser-model-search-open-v2:hover,
     .power-browser-model-search-open-v2:focus-visible {
-      border-color: #e9004c;
-      color: #e9004c;
+      border-color: var(--pb-search-open-border, #e9004c);
+      color: var(--pb-text-accent, #e9004c);
+      background: var(--pb-surface-hover, #fff);
       outline: none;
     }
 
@@ -742,16 +1128,16 @@
       padding: 0;
       border: 1px solid transparent;
       border-radius: 8px;
-      color: #000;
+      color: var(--pb-backoffice-text, #000);
       background: transparent;
       cursor: pointer;
     }
 
     .power-browser-model-search-backoffice-v2:hover,
     .power-browser-model-search-backoffice-v2:focus-visible {
-      color: #e9004c;
-      background: #fff0f5;
-      border-color: #ffd0df;
+      color: var(--pb-backoffice-text, #e9004c);
+      background: var(--pb-surface-hover, #fff0f5);
+      border-color: var(--pb-border-hover, #ffd0df);
       outline: none;
     }
 
@@ -774,40 +1160,21 @@
       gap: 12px;
       padding: 9px 16px;
       color: #777d8c;
-      background: #f7f7f9;
-      border-top: 1px solid #e6e7eb;
+      background: var(--pb-search-bg, #f7f7f9);
+      border-top: 1px solid var(--pb-search-border, #e6e7eb);
       font-size: 11px;
     }
 
-    .power-browser-artifact-overlay-v2 {
-      position: fixed;
-      inset: 0;
-      display: none;
-      background: rgba(19, 23, 34, 0.5);
-      backdrop-filter: blur(4px);
-      z-index: 2147483646;
-    }
-
-    .power-browser-artifact-overlay-v2.open {
-      display: block;
-    }
-
     .power-browser-artifact-dialog-v2 {
-      position: fixed;
       top: 50%;
-      left: 50%;
-      display: none;
       width: min(1120px, calc(100vw - 32px));
       height: min(800px, calc(100vh - 32px));
-      overflow: hidden;
       transform: translate(-50%, -50%);
-      color: #282c3a;
-      background: #f7f7f9;
-      border: 1px solid rgba(233, 0, 76, 0.2);
+      color: var(--pb-text, #282c3a);
+      background: var(--pb-dialog-bg, #f7f7f9);
+      border: 1px solid var(--pb-dialog-border, rgba(233, 0, 76, 0.2));
       border-radius: 16px;
-      box-shadow: 0 32px 100px rgba(15, 18, 28, 0.34);
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      z-index: 2147483647;
+      box-shadow: var(--pb-dialog-shadow, 0 32px 100px rgba(15, 18, 28, 0.34));
     }
 
     .power-browser-artifact-dialog-v2.open {
@@ -822,7 +1189,7 @@
       gap: 16px;
       padding: 17px 20px;
       color: #fff;
-      background: #262a3a;
+      background: var(--pb-header-bg, #262a3a);
     }
 
     .power-browser-artifact-header-v2 strong,
@@ -855,8 +1222,8 @@
       display: flex;
       gap: 4px;
       padding: 8px 14px;
-      background: #fff;
-      border-bottom: 1px solid #e2e4e9;
+      background: var(--pb-surface, #fff);
+      border-bottom: 1px solid var(--pb-surface-border, #e2e4e9);
     }
 
     .power-browser-artifact-tabs-v2 button {
@@ -872,8 +1239,8 @@
 
     .power-browser-artifact-tabs-v2 button:hover,
     .power-browser-artifact-tabs-v2 button.active {
-      color: #8d1238;
-      background: #fff0f5;
+      color: var(--pb-text-highlight, #8d1238);
+      background: var(--pb-highlight-bg, #fff0f5);
     }
 
     .power-browser-artifact-body-v2 {
@@ -894,8 +1261,8 @@
     .power-browser-artifact-details-v2 {
       min-height: 0;
       overflow: hidden;
-      background: #fff;
-      border: 1px solid #e1e3e8;
+      background: var(--pb-surface, #fff);
+      border: 1px solid var(--pb-surface-border, #e1e3e8);
       border-radius: 10px;
     }
 
@@ -914,18 +1281,12 @@
       width: calc(100% - 20px);
       margin: 10px;
       padding: 9px 11px;
-      color: #303442;
-      background: #f8f8fa;
-      border: 1px solid #d8dae1;
+      color: var(--pb-text, #303442);
+      background: var(--pb-field-bg, #f8f8fa);
+      border: 1px solid var(--pb-field-border, #d8dae1);
       border-radius: 7px;
       outline: none;
       font-size: 11px;
-    }
-
-    .power-browser-artifact-search-v2:focus {
-      background: #fff;
-      border-color: #e9004c;
-      box-shadow: 0 0 0 3px rgba(233, 0, 76, 0.1);
     }
 
     .power-browser-artifact-results-v2 {
@@ -944,8 +1305,8 @@
       gap: 9px;
       width: 100%;
       padding: 9px 10px;
-      color: #303442;
-      background: transparent;
+      color: var(--pb-text, #303442);
+      background: var(--pb-surface, transparent);
       border: 0;
       border-radius: 7px;
       text-align: left;
@@ -1026,12 +1387,6 @@
       cursor: pointer;
     }
 
-    .power-browser-artifact-primary-v2 {
-      color: #fff;
-      background: #e9004c;
-      border-color: #e9004c;
-    }
-
     .power-browser-artifact-action-v2.danger {
       color: #a12840;
       border-color: #efbdc7;
@@ -1051,7 +1406,7 @@
       color: #e8e9ee;
       background: #20232e;
       border-radius: 8px;
-      font: 10px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+      font: 10px/1.5 var(--pb-font-mono);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
@@ -1059,8 +1414,8 @@
     .power-browser-artifact-code-secondary-v2 {
       max-height: 220px;
       margin-top: 10px;
-      color: #424755;
-      background: #f2f3f6;
+      color: var(--pb-text, #424755);
+      background: var(--pb-field-bg, #f2f3f6);
     }
 
     .power-browser-artifact-empty-v2 {
@@ -1080,8 +1435,8 @@
     .power-browser-artifact-relationship-list-v2
       .power-browser-artifact-entry-v2 {
       grid-template-columns: 150px auto minmax(0, 1fr);
-      background: #fff;
-      border: 1px solid #e1e3e8;
+      background: var(--pb-surface, #fff);
+      border: 1px solid var(--pb-surface-border, #e1e3e8);
     }
 
     .power-browser-artifact-relationship-direction-v2 {
@@ -1125,10 +1480,10 @@
       flex-direction: column;
       gap: 3px;
       padding: 10px 12px;
-      color: #343844;
-      background: #fff;
-      border: 1px solid #e0e2e7;
-      border-left: 3px solid #9ca1ad;
+      color: var(--pb-text, #343844);
+      background: var(--pb-surface, #fff);
+      border: 1px solid var(--pb-surface-border, #e0e2e7);
+      border-left: 3px solid var(--pb-surface-border, #9ca1ad);
       border-radius: 7px;
       text-align: left;
     }
@@ -1138,11 +1493,11 @@
     }
 
     .power-browser-artifact-health-item-v2[data-severity="error"] {
-      border-left-color: #c8324f;
+      border-left-color: var(--pb-surface-border, #c8324f);
     }
 
     .power-browser-artifact-health-item-v2[data-severity="warning"] {
-      border-left-color: #d19416;
+      border-left-color: var(--pb-surface-border, #d19416);
     }
 
     .power-browser-artifact-health-item-v2 span {
@@ -1174,8 +1529,8 @@
       justify-content: space-between;
       gap: 10px;
       padding: 11px;
-      background: #fff;
-      border: 1px solid #e0e2e7;
+      background: var(--pb-surface, #fff);
+      border: 1px solid var(--pb-surface-border, #e0e2e7);
       border-radius: 8px;
     }
 
@@ -1195,8 +1550,8 @@
     .power-browser-artifact-diff-group-v2 {
       margin-bottom: 8px;
       padding: 10px;
-      background: #fff;
-      border: 1px solid #e0e2e7;
+      background: var(--pb-surface, #fff);
+      border: 1px solid var(--pb-surface-border, #e0e2e7);
       border-radius: 8px;
     }
 
@@ -1214,7 +1569,7 @@
     .power-browser-artifact-diff-group-v2 li {
       padding: 2px 0;
       color: #505563;
-      font: 9px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+      font: 9px/1.4 var(--pb-font-mono);
       overflow-wrap: anywhere;
     }
 
@@ -1242,338 +1597,405 @@
       }
     }
 
+    .power-browser-artifact-search-v2:focus {
+      background: var(--pb-field-bg, #fff);
+      border-color: var(--pb-field-border, #e9004c);
+      box-shadow: 0 0 0 3px rgba(233, 0, 76, 0.1);
+    }
+
     .power-browser-settings-overlay-v2 {
-      position: fixed;
-      inset: 0;
-      display: none;
       background: rgba(19, 23, 34, 0.48);
-      backdrop-filter: blur(4px);
-      z-index: 2147483646;
     }
 
-    .power-browser-settings-overlay-v2.open {
-      display: block;
-    }
-
+    /* Settings dialog. Text sizes come from the --pb-settings-font-* tokens,
+       which the text-size setting changes; controls keep their 44px targets
+       at every size. */
     .power-browser-settings-dialog-v2 {
-      --power-browser-settings-flash-rgb: 233, 0, 76;
-      --pb-settings-font-micro: 9px;
-      --pb-settings-font-small: 11px;
+      --power-browser-settings-flash-rgb: var(--pb-flash-rgb, 209, 0, 69);
+      --pb-settings-font-micro: 11px;
+      --pb-settings-font-small: 12px;
       --pb-settings-font-body: 13px;
-      --pb-settings-font-input: 12px;
-      --pb-settings-font-title: 20px;
-      --pb-settings-font-large: 15px;
-      position: fixed;
+      --pb-settings-font-large: 14px;
+      --pb-settings-font-title: 24px;
       top: 50%;
-      left: 50%;
-      display: none;
-      grid-template-columns: 220px minmax(0, 1fr);
+      grid-template-columns: 248px minmax(0, 1fr);
       width: min(1000px, calc(100vw - 32px));
       height: min(740px, calc(100vh - 32px));
-      overflow: hidden;
+      color: var(--pb-text);
+      background: var(--pb-surface);
+      border-radius: 16px;
+      box-shadow: var(--pb-settings-shadow, 0 32px 100px rgba(15, 18, 28, 0.32));
+      font-size: var(--pb-settings-font-body);
+      line-height: 1.45;
       transform: translate(-50%, -50%);
-      color: #282c3a;
-      background: #fff;
-      border-radius: 18px;
-      box-shadow: 0 32px 100px rgba(15, 18, 28, 0.32);
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      z-index: 2147483647;
     }
 
     .power-browser-settings-dialog-v2.open {
       display: grid;
     }
 
+    .power-browser-settings-dialog-v2 [hidden] {
+      display: none !important;
+    }
+
     .power-browser-settings-sidebar-v2 {
       display: flex;
       flex-direction: column;
+      gap: 16px;
       min-width: 0;
       min-height: 0;
       overflow: hidden;
-      padding: 24px 14px 14px;
-      color: #fff;
-      background: linear-gradient(165deg, #262a3a 0%, #171a25 100%);
+      padding: 20px 14px;
+      color: var(--pb-sidebar-text);
+      background: var(--pb-sidebar-bg);
+      border-right: 1px solid var(--pb-sidebar-border);
+    }
+
+    .power-browser-settings-dialog-v2
+      .power-browser-settings-sidebar-v2
+      :is(button, input):focus-visible {
+      outline-color: var(--pb-sidebar-text-strong);
     }
 
     .power-browser-settings-brand-v2 {
-      padding: 0 10px 22px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      padding: 0 6px;
     }
 
-    .power-browser-settings-brand-v2 strong {
-      display: block;
-      font-size: 17px;
-      letter-spacing: -0.02em;
+    .power-browser-settings-brand-mark-v2 {
+      display: flex;
+      flex: 0 0 30px;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      color: var(--pb-sidebar-text-strong);
+      background: var(--pb-brand-mark-bg);
+      border-radius: 9px;
     }
 
-    .power-browser-settings-brand-v2 span {
-      display: block;
-      margin-top: 4px;
-      color: #aeb3c2;
-      font-size: 11px;
+    .power-browser-settings-brand-mark-v2 svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .power-browser-settings-brand-name-v2 {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .power-browser-settings-brand-name-v2 strong {
+      color: var(--pb-sidebar-text-strong);
+      font-size: var(--pb-settings-font-large);
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    .power-browser-settings-version-v2 {
+      color: var(--pb-sidebar-muted);
+      font-size: var(--pb-settings-font-small);
+      line-height: 1.35;
+    }
+
+    .power-browser-settings-search-v2 {
+      display: flex;
+      flex: 0 0 auto;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 0 12px;
+      color: var(--pb-sidebar-muted);
+      background: var(--pb-sidebar-field);
+      border-radius: 11px;
+    }
+
+    .power-browser-settings-search-v2:focus-within {
+      box-shadow: 0 0 0 2px var(--pb-sidebar-text-strong);
+    }
+
+    .power-browser-settings-search-icon-v2 {
+      display: inline-flex;
+    }
+
+    .power-browser-settings-search-icon-v2 svg {
+      width: 16px;
+      height: 16px;
+      fill: currentColor;
+    }
+
+    .power-browser-settings-search-v2 input {
+      flex: 1;
+      min-width: 0;
+      height: 40px;
+      margin: 0;
+      padding: 0;
+      color: var(--pb-sidebar-text-strong);
+      background: transparent;
+      border: 0;
+      font: inherit;
+      font-size: var(--pb-settings-font-body);
+    }
+
+    .power-browser-settings-dialog-v2
+      .power-browser-settings-search-v2
+      input:focus-visible {
+      outline: none;
+    }
+
+    .power-browser-settings-search-v2 input::placeholder {
+      color: var(--pb-sidebar-muted);
+      opacity: 1;
     }
 
     .power-browser-settings-tabs-v2 {
       display: flex;
-      height: 0;
       flex: 1 1 0;
       flex-direction: column;
-      gap: 4px;
+      gap: 2px;
       min-height: 0;
       overflow-y: auto;
       overscroll-behavior: contain;
       scrollbar-width: none;
-      touch-action: pan-y;
     }
 
     .power-browser-settings-tabs-v2::-webkit-scrollbar {
       display: none;
-      width: 0;
-      height: 0;
     }
 
-    .power-browser-settings-tabs-v2
-      > .power-browser-settings-tab-v2,
-    .power-browser-settings-tabs-v2
-      > .power-browser-settings-section-links-v2 {
-      flex: 0 0 auto;
-    }
-
-    .power-browser-settings-tab-v2 {
+    .power-browser-settings-tab-v2,
+    .power-browser-settings-feedback-v2 {
       display: flex;
+      flex: 0 0 auto;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      width: 100%;
-      padding: 10px 12px;
-      border: 0;
-      border-radius: 8px;
-      color: #c7cad4;
+      gap: 10px;
+      min-height: 44px;
+      margin: 0;
+      padding: 0 12px;
+      color: var(--pb-sidebar-text);
       background: transparent;
-      font: 500 13px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      border: 0;
+      border-radius: 11px;
+      font: 500 var(--pb-settings-font-body) / 1.3 var(--pb-font-sans);
       text-align: left;
       cursor: pointer;
     }
 
-    .power-browser-settings-tab-v2.has-sections::after {
-      content: "›";
-      font-size: 17px;
-      line-height: 1;
-      transform: rotate(0deg);
-      transition: transform 120ms ease;
+    .power-browser-settings-tab-v2 svg {
+      flex: 0 0 18px;
+      width: 18px;
+      height: 18px;
     }
 
-    .power-browser-settings-tab-v2.has-sections[aria-expanded="true"]::after {
-      transform: rotate(90deg);
-    }
-
-    .power-browser-settings-tab-v2:hover {
-      color: #fff;
-      background: rgba(255, 255, 255, 0.07);
+    .power-browser-settings-tab-v2:hover,
+    .power-browser-settings-feedback-v2:hover {
+      color: var(--pb-sidebar-text-strong);
+      background: var(--pb-sidebar-hover);
     }
 
     .power-browser-settings-tab-v2.active {
-      color: #fff;
-      background: #e9004c;
-      box-shadow: 0 6px 18px rgba(233, 0, 76, 0.28);
-    }
-
-    .power-browser-settings-section-links-v2 {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      padding: 2px 0 4px 13px;
-    }
-
-    .power-browser-settings-section-link-v2 {
-      padding: 6px 10px;
-      border: 0;
-      border-left: 1px solid rgba(255, 255, 255, 0.16);
-      color: #969cac;
-      background: transparent;
-      font: 500 11px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      text-align: left;
-      cursor: pointer;
-    }
-
-    .power-browser-settings-section-link-v2:hover,
-    .power-browser-settings-section-link-v2.active {
-      color: #fff;
-      border-left-color: #e9004c;
-    }
-
-    .power-browser-settings-version-v2 {
-      padding: 12px 10px 2px;
-      color: #777d8c;
-      font-size: 10px;
+      color: var(--pb-sidebar-text-strong);
+      background: var(--pb-sidebar-highlight);
+      font-weight: 600;
     }
 
     .power-browser-settings-feedback-v2 {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+      justify-content: center;
       gap: 8px;
-      width: 100%;
-      padding: 9px 10px;
-      color: #c7cad4;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 8px;
-      font: 600 11px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      text-align: left;
-      cursor: pointer;
+      color: var(--pb-sidebar-text-strong);
+      border: 1px solid var(--pb-sidebar-outline);
     }
 
     .power-browser-settings-feedback-v2 svg {
       width: 14px;
       height: 14px;
-      flex: 0 0 14px;
       fill: currentColor;
-    }
-
-    .power-browser-settings-feedback-v2:hover,
-    .power-browser-settings-feedback-v2:focus-visible {
-      color: #fff;
-      background: rgba(255, 255, 255, 0.1);
-      border-color: rgba(255, 255, 255, 0.35);
-    }
-
-    .power-browser-settings-feedback-v2:focus-visible {
-      outline: 2px solid #e9004c;
-      outline-offset: 2px;
     }
 
     .power-browser-settings-main-v2 {
       display: flex;
-      min-width: 0;
       flex-direction: column;
+      min-width: 0;
+      min-height: 0;
       overflow: hidden;
-      background: #f7f7f9;
+      background: var(--pb-settings-bg);
     }
 
+    /* The close button keeps the top-right corner while the title and the
+       scope control wrap in a narrow dialog. */
     .power-browser-settings-header-v2 {
+      position: relative;
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 20px;
-      padding: 22px 26px 18px;
-      background: #fff;
-      border-bottom: 1px solid #e8e9ed;
+      flex: 0 0 auto;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 12px 16px;
+      padding: 20px 76px 16px 28px;
+      background: var(--pb-surface);
+    }
+
+    .power-browser-settings-header-v2:has(
+        + .power-browser-settings-sections-v2[hidden]
+      ) {
+      border-bottom: 1px solid var(--pb-surface-border);
+    }
+
+    .power-browser-settings-heading-v2 {
+      display: flex;
+      flex: 1 1 240px;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
     }
 
     .power-browser-settings-heading-v2 h2 {
       margin: 0;
-      padding-left: 0;
-      color: #262a3a;
-      font-size: 20px;
-      letter-spacing: -0.02em;
+      padding: 0;
+      color: var(--pb-text);
+      font: 700 var(--pb-settings-font-title) / 1.25 var(--pb-font-sans);
     }
 
     .power-browser-settings-heading-v2 p {
-      margin: 5px 0 0;
-      color: #777d8c;
-      font-size: 12px;
+      margin: 0;
+      color: var(--pb-text-muted);
+      font-size: var(--pb-settings-font-body);
+      line-height: 1.5;
+    }
+
+    /* Segmented controls: the edit scope and the choice settings. */
+    .power-browser-settings-scope-v2,
+    .power-browser-settings-choice-picker-v2 {
+      display: inline-flex;
+      flex: 0 0 auto;
+      flex-wrap: wrap;
+      padding: 3px;
+      background: var(--pb-surface-muted);
+      border-radius: 11px;
+    }
+
+    .power-browser-settings-scope-v2 button,
+    .power-browser-settings-choice-option-v2 {
+      min-height: 38px;
+      margin: 0;
+      padding: 0 14px;
+      color: var(--pb-text-muted);
+      background: transparent;
+      border: 0;
+      border-radius: 9px;
+      font: 500 var(--pb-settings-font-body) / 1.3 var(--pb-font-sans);
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .power-browser-settings-scope-v2 button:hover:not(:disabled),
+    .power-browser-settings-choice-option-v2:hover {
+      color: var(--pb-text);
+    }
+
+    .power-browser-settings-scope-v2 button[aria-pressed="true"],
+    .power-browser-settings-choice-option-v2.active {
+      color: var(--pb-text);
+      background: var(--pb-segment-active-bg);
+      box-shadow: var(--pb-segment-shadow);
+      font-weight: 600;
+    }
+
+    .power-browser-settings-scope-v2 button:disabled {
+      cursor: not-allowed;
     }
 
     .power-browser-settings-close-v2 {
+      position: absolute;
+      top: 20px;
+      right: 20px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 34px;
-      height: 34px;
+      width: 44px;
+      height: 44px;
+      margin: 0;
+      padding: 0;
+      color: var(--pb-text-muted);
+      background: transparent;
       border: 0;
-      border-radius: 8px;
-      color: #646977;
-      background: #f1f2f5;
-      font-size: 21px;
+      border-radius: 11px;
       cursor: pointer;
     }
 
     .power-browser-settings-close-v2:hover {
-      color: #e9004c;
-      background: #fff0f5;
+      color: var(--pb-text);
+      background: var(--pb-surface-muted);
+    }
+
+    .power-browser-settings-close-v2 svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .power-browser-settings-sections-v2 {
+      display: flex;
+      flex: 0 0 auto;
+      flex-wrap: wrap;
+      column-gap: 18px;
+      padding: 0 28px;
+      background: var(--pb-surface);
+      border-bottom: 1px solid var(--pb-surface-border);
+    }
+
+    .power-browser-settings-section-link-v2 {
+      display: inline-flex;
+      align-items: center;
+      min-height: 40px;
+      margin: 0 0 -1px;
+      padding: 0 4px;
+      color: var(--pb-text-muted);
+      background: transparent;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      font: 500 var(--pb-settings-font-body) / 1.3 var(--pb-font-sans);
+      cursor: pointer;
+    }
+
+    .power-browser-settings-section-link-v2:hover {
+      color: var(--pb-text);
+    }
+
+    .power-browser-settings-section-link-v2[aria-current="true"] {
+      color: var(--pb-text);
+      border-bottom-color: var(--pb-accent);
+      font-weight: 600;
     }
 
     .power-browser-settings-alert-v2 {
       display: none;
+      flex: 0 0 auto;
       align-items: center;
       justify-content: space-between;
-      gap: 18px;
-      padding: 12px 26px;
-      color: #6e1836;
-      background: #ffe4ed;
-      border-bottom: 1px solid #ffc1d5;
-      font-size: 12px;
-      line-height: 1.4;
+      gap: 16px;
+      padding: 12px 28px;
+      color: var(--pb-alert-text);
+      background: var(--pb-alert-bg);
+      border-bottom: 1px solid var(--pb-alert-border);
+      font-size: var(--pb-settings-font-body);
     }
 
     .power-browser-settings-alert-v2.open {
       display: flex;
     }
 
-    .power-browser-settings-search-v2 {
-      padding: 12px 26px;
-      background: #fff;
-      border-bottom: 1px solid #e8e9ed;
-    }
-
-    .power-browser-settings-search-v2 input {
-      box-sizing: border-box;
-      width: 100%;
-      padding: 9px 12px;
-      color: #303442;
-      background: #f7f7f9;
-      border: 1px solid #d9dbe1;
-      border-radius: 8px;
-      font-size: 12px;
-      outline: none;
-    }
-
-    .power-browser-settings-search-v2 input:focus {
-      background: #fff;
-      border-color: #e9004c;
-      box-shadow: 0 0 0 3px rgba(233, 0, 76, 0.1);
-    }
-
-    .power-browser-settings-search-result-v2 {
-      width: 100%;
-      color: inherit;
-      text-align: left;
-      cursor: pointer;
-    }
-
-    .power-browser-settings-search-result-v2
-      .power-browser-settings-info-status-v2 {
-      color: #344bc1;
-      background: #edf1ff;
-      border-color: #ccd5ff;
-    }
-
     .power-browser-settings-alert-v2 strong {
       display: block;
       margin-bottom: 2px;
-      color: #4f1027;
-      font-size: 12px;
-    }
-
-    .power-browser-settings-reload-v2 {
-      flex: 0 0 auto;
-      padding: 8px 12px;
-      border: 0;
-      border-radius: 7px;
-      color: #fff;
-      background: #e9004c;
-      font-size: 11px;
-      font-weight: 650;
-      cursor: pointer;
-    }
-
-    .power-browser-settings-reload-v2:hover {
-      background: #c90042;
+      color: var(--pb-alert-title);
     }
 
     .power-browser-settings-content-v2 {
       flex: 1;
-      padding: 20px 26px 28px;
+      min-height: 0;
+      padding: 20px 28px 24px;
       overflow-y: auto;
       overscroll-behavior: contain;
     }
@@ -1581,16 +2003,15 @@
     .power-browser-settings-list-v2 {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
     }
 
     .power-browser-settings-section-v2 {
-      margin: 12px 4px 0 0;
-      padding-left: 0;
+      margin: 12px 0 -4px;
+      padding: 0 2px;
       scroll-margin-top: 12px;
-      color: #656b79;
-      font-size: 11px;
-      font-weight: 700;
+      color: var(--pb-text-muted);
+      font: 600 var(--pb-settings-font-micro) / 1.4 var(--pb-font-sans);
       letter-spacing: 0.06em;
       text-transform: uppercase;
     }
@@ -1599,1112 +2020,299 @@
       margin-top: 0;
     }
 
+    .power-browser-settings-group-v2,
     .power-browser-settings-card-v2 {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: center;
-      gap: 18px;
+      background: var(--pb-surface);
+      border: 1px solid var(--pb-surface-border);
+      border-radius: 14px;
+    }
+
+    .power-browser-settings-group-v2 {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .power-browser-settings-card-v2 {
       padding: 16px 18px;
-      background: #fff;
-      border: 1px solid #e4e5ea;
-      border-radius: 11px;
-      box-shadow: 0 2px 7px rgba(25, 29, 42, 0.03);
     }
 
-    .power-browser-settings-card-v2:hover {
-      border-color: #d4d6dd;
-    }
-
-    .power-browser-settings-card-list-v2 {
-      grid-template-columns: minmax(0, 1fr);
-      align-items: start;
-    }
-
-    .power-browser-settings-sortable-list-v2 {
-      display: grid;
-      gap: 6px;
-      min-width: 0;
-    }
-
-    .power-browser-settings-sortable-item-v2 {
-      display: grid;
-      grid-template-columns: auto auto minmax(0, 1fr) auto;
+    .power-browser-settings-row-v2,
+    .power-browser-settings-update-v2,
+    .power-browser-settings-profile-v2 {
+      display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
-      min-width: 0;
-      padding: 9px 10px;
-      color: #303442;
-      background: #f8f8fa;
-      border: 1px solid #e0e2e7;
-      border-radius: 8px;
-      cursor: grab;
-      touch-action: none;
-      user-select: none;
-      -webkit-user-drag: none;
+      gap: 12px 20px;
     }
 
-    .power-browser-settings-sortable-item-v2:focus-visible {
-      border-color: #e9004c;
-      outline: 3px solid rgba(233, 0, 76, 0.12);
+    .power-browser-settings-row-v2 {
+      margin: 0;
+      padding: 12px 18px;
+      color: inherit;
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid var(--pb-surface-divider);
+      font: inherit;
+      text-align: left;
     }
 
-    .power-browser-settings-sortable-item-v2.dragging {
-      opacity: 0.48;
+    .power-browser-settings-row-v2:first-child {
+      border-radius: 13px 13px 0 0;
     }
 
-    .power-browser-settings-sortable-list-v2.dragging,
-    .power-browser-settings-sortable-list-v2.dragging * {
-      cursor: grabbing !important;
+    .power-browser-settings-row-v2:last-child {
+      border-bottom: 0;
+      border-radius: 0 0 13px 13px;
     }
 
-    html.power-browser-settings-sorting-v2,
-    html.power-browser-settings-sorting-v2 * {
-      cursor: grabbing !important;
-      user-select: none !important;
-      -webkit-user-drag: none !important;
+    .power-browser-settings-row-v2:only-child {
+      border-radius: 13px;
     }
 
-    .power-browser-settings-drag-handle-v2 {
-      display: inline-flex;
-      width: 18px;
-      height: 18px;
-      color: #8a8f9d;
-      user-select: none;
+    .power-browser-settings-row-v2 > :last-child:not(:first-child),
+    .power-browser-settings-update-v2 > :last-child,
+    .power-browser-settings-profile-v2 > :last-child {
+      margin-left: auto;
     }
 
-    .power-browser-settings-drag-handle-v2 svg {
-      width: 100%;
-      height: 100%;
+    .power-browser-settings-row-list-v2
+      > .power-browser-settings-sortable-list-v2 {
+      flex: 1 1 100%;
+      margin-left: 0;
     }
 
-    .power-browser-settings-priority-v2 {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 22px;
-      height: 22px;
-      color: #6a6f7d;
-      background: #fff;
-      border: 1px solid #d9dbe2;
-      border-radius: 50%;
-      font-size: 10px;
-      font-weight: 750;
+    .power-browser-settings-row-v2.setting-disabled {
+      opacity: 0.55;
     }
 
-    .power-browser-settings-sortable-item-v2 > strong {
-      overflow: hidden;
-      font-size: 12px;
-      font-weight: 650;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .power-browser-settings-card-v2.setting-flash {
+    .power-browser-settings-row-v2.setting-flash {
       animation: power-browser-settings-flash-v2 1.65s ease;
     }
 
     @keyframes power-browser-settings-flash-v2 {
       0%,
       100% {
-        box-shadow: 0 2px 7px rgba(25, 29, 42, 0.03);
-        transform: translateY(0);
+        background: transparent;
+        box-shadow: none;
       }
 
       18%,
       55% {
-        border-color: rgb(var(--power-browser-settings-flash-rgb));
-        box-shadow:
-          0 0 0 4px
-            rgba(var(--power-browser-settings-flash-rgb), 0.22),
-          0 8px 22px rgba(25, 29, 42, 0.12);
-        transform: translateY(-1px);
+        background: rgba(var(--power-browser-settings-flash-rgb), 0.06);
+        box-shadow: inset 0 0 0 2px rgb(var(--power-browser-settings-flash-rgb));
       }
     }
 
-    .power-browser-settings-card-v2.setting-disabled {
-      opacity: 0.55;
-    }
-
-    .power-browser-settings-info-card-v2 {
-      display: block;
-    }
-
-    .power-browser-settings-data-v2
-      .power-browser-settings-info-title-v2 {
-      margin-bottom: 0;
-    }
-
-    .power-browser-settings-data-v2
-      .power-browser-settings-actions-v2 {
-      margin-top: 14px;
-    }
-
-    .power-browser-settings-scope-v2 {
-      box-sizing: border-box;
-      appearance: none;
-      width: min(240px, 34vw);
-      min-width: 210px;
-      min-height: 38px;
-      margin-left: auto;
-      padding: 8px 38px 8px 11px;
-      color: #4e5360;
-      background-color: #fff;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%234e5360' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E");
-      background-position: right 16px center;
-      background-repeat: no-repeat;
-      background-size: 12px 8px;
-      border: 1px solid #d9dbe2;
-      border-radius: 8px;
-      outline: none;
-      font: 600 var(--pb-settings-font-input) Inter, -apple-system,
-        BlinkMacSystemFont, "Segoe UI", sans-serif;
-      cursor: pointer;
-      transition:
-        border-color 140ms ease,
-        box-shadow 140ms ease,
-        background-color 140ms ease;
-    }
-
-    .power-browser-settings-scope-v2:hover {
-      background-color: #fafafd;
-      border-color: #bfc3cc;
-    }
-
-    .power-browser-settings-scope-v2:focus-visible {
-      border-color: #e9004c;
-      box-shadow: 0 0 0 3px rgba(233, 0, 76, 0.12);
-    }
-
-    .power-browser-settings-override-badge-v2 {
-      padding: 3px 7px;
-      color: #62410c;
-      background: #fff2c7;
-      border: 1px solid #f1d780;
-      border-radius: 999px;
-      font-size: 9px;
-      font-weight: 750;
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
-    }
-
-    .power-browser-settings-override-badge-v2.inherited {
-      color: #536071;
-      background: #f0f2f5;
-      border-color: #d9dde4;
-    }
-
-    .power-browser-settings-use-global-v2 {
-      padding: 3px 7px;
-      color: #4655a5;
-      background: #f2f4ff;
-      border: 1px solid #d4dafb;
-      border-radius: 6px;
-      font-size: 9px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .power-browser-settings-use-global-v2:hover {
-      color: #e9004c;
-      background: #fff;
-      border-color: #ef9db9;
-    }
-
-    .power-browser-settings-profile-v2,
-    .power-browser-settings-update-v2 {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
-
-    .power-browser-settings-profile-name-v2 {
-      box-sizing: border-box;
-      width: min(360px, 100%);
-      padding: 7px 9px;
-      color: #303442;
-      background: #fff;
-      border: 1px solid #d9dbe2;
-      border-radius: 7px;
-      font: 600 12px Inter, sans-serif;
-    }
-
-    .power-browser-settings-profile-actions-v2 {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-    }
-
-    .power-browser-settings-profile-actions-v2 button {
-      padding: 7px 9px;
-      color: #4e5360;
-      background: #fff;
-      border: 1px solid #d9dbe2;
-      border-radius: 7px;
-      font-size: 10px;
-      font-weight: 650;
-      cursor: pointer;
-    }
-
-    .power-browser-settings-profile-actions-v2
-      .power-browser-settings-profile-clear-v2 {
-      color: #a12840;
-      border-color: #efbdc7;
-    }
-
-    #settingsButton {
-      position: relative;
-    }
-
-    #settingsButton.power-browser-update-available-v2::after {
-      position: absolute;
-      top: 5px;
-      right: 5px;
-      width: 8px;
-      height: 8px;
-      background: #e9004c;
-      border: 2px solid #fff;
-      border-radius: 50%;
-      content: "";
-    }
-
-    .power-browser-settings-file-input-v2 {
-      display: none !important;
-    }
-
-    .power-browser-command-overlay-v2 {
-      position: fixed;
-      inset: 0;
-      display: none;
-      background: rgba(19, 23, 34, 0.48);
-      backdrop-filter: blur(3px);
-      z-index: 2147483646;
-    }
-
-    .power-browser-command-overlay-v2.open {
-      display: block;
-    }
-
-    .power-browser-command-dialog-v2 {
-      position: fixed;
-      top: clamp(70px, 14vh, 150px);
-      left: 50%;
-      display: none;
-      width: min(640px, calc(100vw - 32px));
-      max-height: min(560px, 72vh);
-      overflow: hidden;
-      transform: translateX(-50%);
-      color: #282c3a;
-      background: #fff;
-      border: 1px solid rgba(233, 0, 76, 0.2);
-      border-radius: 13px;
-      box-shadow: 0 28px 80px rgba(20, 24, 35, 0.3);
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      z-index: 2147483647;
-    }
-
-    .power-browser-command-dialog-v2.open {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .power-browser-command-input-v2 {
-      box-sizing: border-box;
+    .power-browser-settings-search-result-v2 {
       width: 100%;
-      padding: 17px 18px;
-      color: #282c3a;
-      background: #fff;
-      border: 0;
-      border-bottom: 1px solid #e5e6eb;
-      outline: 0;
-      font-size: 16px;
-    }
-
-    .power-browser-command-results-v2 {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      padding: 7px;
-      overflow-y: auto;
-    }
-
-    .power-browser-command-result-v2 {
-      padding: 11px 12px;
-      color: #303442;
-      background: transparent;
-      border: 0;
-      border-radius: 8px;
-      font: 500 13px Inter, sans-serif;
-      text-align: left;
       cursor: pointer;
     }
 
-    .power-browser-command-result-v2:hover,
-    .power-browser-command-result-v2.active {
-      color: #78102f;
-      background: #fff0f5;
+    .power-browser-settings-search-result-v2:hover {
+      background: var(--pb-surface-muted);
     }
 
-    .power-browser-command-empty-v2 {
-      padding: 26px 18px;
-      color: #777d8c;
-      font-size: 12px;
-      text-align: center;
-    }
-
-    .power-browser-education-overlay-v2 {
-      position: fixed;
-      inset: 0;
-      display: none;
-      background: rgba(19, 23, 34, 0.5);
-      backdrop-filter: blur(4px);
-      z-index: 2147483646;
-    }
-
-    .power-browser-education-overlay-v2.open {
-      display: block;
-    }
-
-    .power-browser-education-dialog-v2 {
-      position: fixed;
-      top: 50%;
-      left: 50%;
-      display: none;
-      width: min(680px, calc(100vw - 32px));
-      max-height: min(760px, calc(100vh - 32px));
-      overflow: hidden;
-      transform: translate(-50%, -50%);
-      color: #2d3140;
-      background: #f7f7f9;
-      border: 1px solid rgba(233, 0, 76, 0.24);
-      border-radius: 16px;
-      box-shadow: 0 32px 100px rgba(15, 18, 28, 0.34);
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
-        sans-serif;
-      z-index: 2147483647;
-    }
-
-    .power-browser-education-dialog-v2.open {
+    .power-browser-settings-copy-v2 {
       display: flex;
-      flex-direction: column;
-    }
-
-    .power-browser-education-header-v2 {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 20px;
-      padding: 24px 26px 20px;
-      color: #fff;
-      background: #292d3d;
-    }
-
-    .power-browser-education-eyebrow-v2 {
-      display: block;
-      margin-bottom: 6px;
-      color: #ff8eb3;
-      font-size: 10px;
-      font-weight: 800;
-      letter-spacing: 0.09em;
-      text-transform: uppercase;
-    }
-
-    .power-browser-education-header-v2 h2 {
-      margin: 0;
-      padding: 0;
-      color: inherit;
-      font-size: 24px;
-      letter-spacing: -0.03em;
-    }
-
-    .power-browser-education-header-v2 p {
-      max-width: 520px;
-      margin: 7px 0 0;
-      color: #c4c8d3;
-      font-size: 12px;
-      line-height: 1.55;
-    }
-
-    .power-browser-education-close-v2 {
-      flex: 0 0 auto;
-      width: 34px;
-      height: 34px;
-      padding: 0;
-      color: #e0e2e8;
-      background: rgba(255, 255, 255, 0.08);
-      border: 0;
-      border-radius: 8px;
-      font-size: 22px;
-      line-height: 1;
-      cursor: pointer;
-    }
-
-    .power-browser-education-close-v2:hover {
-      color: #fff;
-      background: rgba(255, 255, 255, 0.16);
-    }
-
-    .power-browser-education-body-v2 {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
-      min-height: 0;
-      padding: 18px;
-      overflow-y: auto;
-    }
-
-    .power-browser-education-feature-v2 {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr);
-      align-items: start;
-      gap: 11px;
-      padding: 15px;
-      background: #fff;
-      border: 1px solid #e1e3e8;
-      border-radius: 11px;
-    }
-
-    .power-browser-education-icon-v2 {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 32px;
-      height: 32px;
-      color: #9c1742;
-      background: #ffe3ec;
-      border-radius: 9px;
-      font-size: 13px;
-      font-weight: 800;
-      line-height: 1;
-    }
-
-    .power-browser-education-feature-v2 > div > strong,
-    .power-browser-education-feature-v2 > div > span {
-      display: block;
-    }
-
-    .power-browser-education-feature-v2 strong {
-      color: #303442;
-      font-size: 12px;
-    }
-
-    .power-browser-education-feature-v2 div > span {
-      margin-top: 5px;
-      color: #737986;
-      font-size: 10px;
-      line-height: 1.5;
-    }
-
-    .power-browser-education-footer-v2 {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-      padding: 14px 18px;
-      background: #fff;
-      border-top: 1px solid #e1e3e8;
-    }
-
-    .power-browser-education-primary-v2,
-    .power-browser-education-secondary-v2 {
-      min-height: 38px;
-      padding: 9px 14px;
-      border: 1px solid #d4d6dd;
-      border-radius: 8px;
-      font: 700 11px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
-        sans-serif;
-      cursor: pointer;
-    }
-
-    .power-browser-education-secondary-v2 {
-      color: #444a58;
-      background: #fff;
-    }
-
-    .power-browser-education-secondary-v2:hover {
-      color: #e9004c;
-      background: #fff7fa;
-      border-color: #ef9db9;
-    }
-
-    .power-browser-education-primary-v2 {
-      color: #fff;
-      background: #e9004c;
-      border-color: #e9004c;
-    }
-
-    .power-browser-education-primary-v2:hover {
-      background: #c90042;
-      border-color: #c90042;
-    }
-
-    .power-browser-sr-only-v2 {
-      position: fixed !important;
-      width: 1px !important;
-      height: 1px !important;
-      padding: 0 !important;
-      overflow: hidden !important;
-      clip: rect(0, 0, 0, 0) !important;
-      white-space: nowrap !important;
-      border: 0 !important;
-    }
-
-    .power-browser-dark-v2.power-browser-command-dialog-v2,
-    .power-browser-dark-v2.power-browser-education-dialog-v2 {
-      color: #f4f5f7;
-      background: #1f2330;
-      border-color: #494f60;
-    }
-
-    .power-browser-dark-v2 .power-browser-command-input-v2,
-    .power-browser-dark-v2 .power-browser-command-result-v2 {
-      color: #f4f5f7;
-      background: #282d3b;
-      border-color: #404657;
-    }
-
-    .power-browser-dark-v2 .power-browser-command-result-v2:hover,
-    .power-browser-dark-v2 .power-browser-command-result-v2.active {
-      color: #fff;
-      background: #343949;
-    }
-
-    .power-browser-dark-v2 .power-browser-command-empty-v2,
-    .power-browser-dark-v2 .power-browser-education-feature-v2 div > span {
-      color: #aeb4c2;
-    }
-
-    .power-browser-dark-v2 .power-browser-education-feature-v2,
-    .power-browser-dark-v2 .power-browser-education-footer-v2 {
-      color: #f4f5f7;
-      background: #282d3b;
-      border-color: #404657;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-education-feature-v2
-      strong {
-      color: #f4f5f7;
-    }
-
-    .power-browser-dark-v2 .power-browser-education-icon-v2 {
-      color: #ff9cbd;
-      background: #4b2838;
-    }
-
-    .power-browser-dark-v2 .power-browser-education-secondary-v2 {
-      color: #d5d8e0;
-      background: #282d3b;
-      border-color: #565c6d;
-    }
-
-    .power-browser-betty-theme-v2.power-browser-command-dialog-v2,
-    .power-browser-betty-theme-v2.power-browser-education-dialog-v2 {
-      border-color: #7189ff;
-      box-shadow: 0 28px 90px rgba(57, 90, 252, 0.28);
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-education-header-v2 {
-      background: linear-gradient(
-        259deg,
-        rgb(233, 0, 76) 0%,
-        rgb(57, 90, 252) 52%,
-        rgb(17, 171, 209) 100%
-      );
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-education-eyebrow-v2,
-    .power-browser-betty-theme-v2
-      .power-browser-education-header-v2
-      p {
-      color: rgba(255, 255, 255, 0.86);
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-command-result-v2:hover,
-    .power-browser-betty-theme-v2
-      .power-browser-command-result-v2.active {
-      color: #233fc4;
-      background: linear-gradient(
-        90deg,
-        rgba(233, 0, 76, 0.08),
-        rgba(57, 90, 252, 0.12),
-        rgba(17, 171, 209, 0.1)
-      );
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-education-icon-v2 {
-      color: #314fcf;
-      background: #e8edff;
-    }
-
-    :is(
-        .power-browser-settings-dialog-v2,
-        .power-browser-model-search-dialog-v2,
-        .power-browser-artifact-dialog-v2,
-        .power-browser-command-dialog-v2,
-        .power-browser-education-dialog-v2
-      )
-      :is(button, a, input, select, textarea):focus-visible {
-      outline: 2px solid #e9004c;
-      outline-offset: 2px;
-    }
-
-    :is(
-        .power-browser-settings-dialog-v2,
-        .power-browser-model-search-dialog-v2,
-        .power-browser-artifact-dialog-v2,
-        .power-browser-command-dialog-v2,
-        .power-browser-education-dialog-v2
-      )
-      :is(button, a, input, select, textarea) {
-      transition:
-        color 140ms ease,
-        background-color 140ms ease,
-        border-color 140ms ease,
-        box-shadow 140ms ease;
-    }
-
-    :is(
-        .power-browser-settings-dialog-v2,
-        .power-browser-model-search-dialog-v2,
-        .power-browser-artifact-dialog-v2,
-        .power-browser-command-dialog-v2,
-        .power-browser-education-dialog-v2
-      )
-      :is(button, input, select, textarea):disabled {
-      opacity: 0.62;
-    }
-
-    :is(
-        .power-browser-dark-v2,
-        .power-browser-betty-theme-v2
-      )
-      :is(button, a, input, select, textarea):focus-visible {
-      outline-color: #ff5c91;
-    }
-
-    .power-browser-betty-theme-v2
-      :is(button, a, input, select, textarea):focus-visible {
-      outline-color: #395afc;
-    }
-
-    .power-browser-settings-info-title-v2 {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 14px;
-      color: #303442;
-      font-size: 13px;
-      font-weight: 700;
-    }
-
-    .power-browser-settings-info-status-v2 {
-      display: inline-flex;
-      align-items: center;
-      padding: 3px 7px;
-      color: #23603e;
-      background: #e8f7ef;
-      border: 1px solid #bde8cf;
-      border-radius: 999px;
-      font-size: 9px;
-      font-weight: 750;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-    }
-
-    .power-browser-settings-info-grid-v2 {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px 20px;
-      margin: 0;
-    }
-
-    .power-browser-settings-info-item-v2 {
-      min-width: 0;
-    }
-
-    .power-browser-settings-info-item-v2 dt {
-      margin: 0 0 3px;
-      color: #8a8f9d;
-      font-size: 9px;
-      font-weight: 700;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-    }
-
-    .power-browser-settings-info-item-v2 dd {
-      margin: 0;
-      overflow-wrap: anywhere;
-      color: #303442;
-      font: 11px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
-    }
-
-    .power-browser-settings-info-value-v2 {
-      display: flex;
-      align-items: flex-start;
-      gap: 6px;
-    }
-
-    .power-browser-settings-info-value-v2 dd {
-      min-width: 0;
-      flex: 1;
-    }
-
-    .power-browser-settings-copy-value-v2 {
-      flex: 0 0 auto;
-      padding: 2px 5px;
-      color: #656b79;
-      background: #f3f4f7;
-      border: 1px solid #dfe1e7;
-      border-radius: 5px;
-      font-size: 8px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .power-browser-settings-copy-value-v2:hover {
-      color: #e9004c;
-      background: #fff;
-      border-color: #ef9db9;
-    }
-
-    .power-browser-settings-diagnostics-v2 {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-    }
-
-    .power-browser-settings-timeline-v2 {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-
-    .power-browser-settings-timeline-v2 li {
-      display: flex;
+      flex: 1 1 260px;
       flex-direction: column;
       gap: 2px;
-      padding: 9px 11px;
-      color: #343844;
-      background: #fff;
-      border: 1px solid #e0e2e7;
-      border-left: 3px solid #9ca1ad;
-      border-radius: 7px;
-    }
-
-    .power-browser-settings-timeline-v2 li[data-status="success"],
-    .power-browser-settings-timeline-v2 li[data-status="ready"] {
-      border-left-color: #24945f;
-    }
-
-    .power-browser-settings-timeline-v2 li[data-status="error"],
-    .power-browser-settings-timeline-v2
-      li[data-status="manual-login-required"] {
-      border-left-color: #d14343;
-    }
-
-    .power-browser-settings-timeline-v2
-      li[data-status="loading"],
-    .power-browser-settings-timeline-v2
-      li[data-status="reauthenticating"] {
-      border-left-color: #395afc;
-    }
-
-    .power-browser-settings-timeline-v2 li span {
-      color: #777d8c;
-      font-size: 10px;
-    }
-
-    .power-browser-settings-timeline-v2 li strong {
-      font-size: 11px;
-      font-weight: 550;
-    }
-
-    .power-browser-settings-diagnostic-v2 {
-      padding: 13px 14px;
-      background: #fff;
-      border: 1px solid #e4e5ea;
-      border-left: 4px solid #8a8f9d;
-      border-radius: 9px;
-    }
-
-    .power-browser-settings-diagnostic-v2[data-status="loading"] {
-      border-left-color: #395afc;
-    }
-
-    .power-browser-settings-diagnostic-v2[data-status="success"] {
-      border-left-color: #22935c;
-    }
-
-    .power-browser-settings-diagnostic-v2[data-status="warning"] {
-      border-left-color: #d78b14;
-    }
-
-    .power-browser-settings-diagnostic-v2[data-status="error"] {
-      border-left-color: #d02d3d;
-    }
-
-    .power-browser-settings-diagnostic-v2 strong {
-      display: block;
-      margin-bottom: 4px;
-      color: #303442;
-      font-size: 11px;
-    }
-
-    .power-browser-settings-diagnostic-v2 span {
-      display: block;
-      color: #777d8c;
-      font-size: 10px;
-      line-height: 1.45;
-    }
-
-    .power-browser-settings-actions-v2 {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .power-browser-settings-action-v2 {
-      padding: 8px 11px;
-      color: #3f4554;
-      background: #fff;
-      border: 1px solid #d4d6dd;
-      border-radius: 7px;
-      font-size: 10px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .power-browser-settings-action-v2:hover {
-      color: #e9004c;
-      border-color: #ef9db9;
-    }
-
-    .power-browser-settings-action-v2:disabled {
-      color: #989dab;
-      background: #f1f2f5;
-      cursor: wait;
-    }
-
-    .power-browser-settings-operation-status-v2 {
-      color: #656b79;
-      font-size: 10px;
-    }
-
-    .power-browser-settings-operation-status-v2[data-status="success"] {
-      color: #167346;
-    }
-
-    .power-browser-settings-operation-status-v2[data-status="error"] {
-      color: #c52a3a;
-    }
-
-    .power-browser-settings-info-empty-v2 {
-      padding: 22px;
-      color: #777d8c;
-      background: #fff;
-      border: 1px dashed #d5d7de;
-      border-radius: 11px;
-      font-size: 12px;
-      line-height: 1.5;
-      text-align: center;
-    }
-
-    .power-browser-settings-danger-v2 {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 20px;
-      padding: 18px;
-      background: #fff7f7;
-      border: 1px solid #f3b8b8;
-      border-radius: 11px;
-    }
-
-    .power-browser-settings-danger-v2 strong {
-      display: block;
-      margin-bottom: 4px;
-      color: #8f1d1d;
-      font-size: 13px;
-    }
-
-    .power-browser-settings-danger-v2 span {
-      display: block;
-      color: #9b4a4a;
-      font-size: 11px;
-      line-height: 1.45;
-    }
-
-    .power-browser-settings-danger-button-v2 {
-      flex: 0 0 auto;
-      padding: 9px 12px;
-      color: #fff;
-      background: #c62828;
-      border: 1px solid #a91f1f;
-      border-radius: 7px;
-      font-size: 11px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .power-browser-settings-danger-button-v2:hover {
-      background: #a91f1f;
-    }
-
-    .power-browser-settings-copy-v2 strong {
-      display: block;
-      color: #303442;
-      font-size: 13px;
-      font-weight: 650;
+      min-width: 0;
     }
 
     .power-browser-settings-label-row-v2 {
       display: flex;
-      align-items: center;
       flex-wrap: wrap;
-      gap: 7px;
+      align-items: center;
+      gap: 4px 8px;
     }
 
-    .power-browser-settings-badge-v2 {
-      display: inline-flex;
-      align-items: center;
-      padding: 2px 6px;
-      color: #6d3bd1;
-      background: #f0eaff;
-      border: 1px solid #ded0ff;
-      border-radius: 999px;
-      font-size: 9px;
-      font-weight: 700;
-      letter-spacing: 0.03em;
-      line-height: 1.2;
-      text-transform: uppercase;
+    .power-browser-settings-copy-v2 strong {
+      color: var(--pb-text);
+      font-size: var(--pb-settings-font-large);
+      font-weight: 600;
+      line-height: 1.4;
     }
 
     .power-browser-settings-description-v2 {
       display: block;
-      margin-top: 4px;
-      color: #777d8c;
-      font-size: 11px;
+      color: var(--pb-text-muted);
+      font-size: var(--pb-settings-font-body);
       line-height: 1.45;
     }
 
-    .power-browser-settings-theme-picker-v2 {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(76px, 1fr));
-      gap: 8px;
-      width: min(310px, 100%);
+    .power-browser-settings-dialog-v2 .power-browser-chip-v2 {
+      font-size: var(--pb-settings-font-micro);
     }
 
-    .power-browser-settings-choice-picker-v2 {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(110px, 1fr));
-      gap: 6px;
-      width: min(300px, 100%);
+    .power-browser-settings-dialog-v2 .power-browser-link-v2 {
+      font-size: var(--pb-settings-font-small);
     }
 
-    .power-browser-settings-choice-option-v2 {
-      padding: 9px 12px;
-      color: #555a68;
-      background: #fff;
-      border: 1px solid #d9dbe1;
-      border-radius: 9px;
-      font: 650 10px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    .power-browser-chip-v2[data-tone="flag"] {
+      color: var(--pb-badge-text);
+      background: var(--pb-badge-bg);
+    }
+
+    .power-browser-chip-v2[data-tone="danger"] {
+      color: var(--pb-chip-danger-text);
+      background: var(--pb-chip-danger-bg);
+    }
+
+    .power-browser-settings-toggle-v2 {
+      position: relative;
+      display: inline-flex;
+      flex: 0 0 auto;
+      align-items: center;
+      height: 44px;
       cursor: pointer;
     }
 
-    .power-browser-settings-choice-option-v2:hover {
-      border-color: #aeb2bf;
+    .power-browser-settings-toggle-v2 input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      opacity: 0;
+      pointer-events: none;
     }
 
-    .power-browser-settings-choice-option-v2.active {
-      color: #262a3a;
-      border-color: #e9004c;
-      box-shadow: 0 0 0 2px rgba(233, 0, 76, 0.12);
+    .power-browser-settings-toggle-track-v2 {
+      position: relative;
+      display: block;
+      width: 44px;
+      height: 26px;
+      background: var(--pb-switch-off);
+      border-radius: 999px;
+      transition: background 0.18s ease;
     }
 
-    .power-browser-settings-theme-option-v2 {
+    .power-browser-settings-toggle-track-v2::after {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 20px;
+      height: 20px;
+      content: "";
+      background: var(--pb-switch-knob);
+      border-radius: 50%;
+      box-shadow: 0 1px 3px rgba(20, 24, 35, 0.3);
+      transition: transform 0.18s ease;
+    }
+
+    .power-browser-settings-toggle-v2
+      input:checked
+      + .power-browser-settings-toggle-track-v2 {
+      background: var(--pb-switch-on);
+    }
+
+    .power-browser-settings-toggle-v2
+      input:checked
+      + .power-browser-settings-toggle-track-v2::after {
+      transform: translateX(18px);
+    }
+
+    .power-browser-settings-toggle-v2
+      input:focus-visible
+      + .power-browser-settings-toggle-track-v2 {
+      outline: 2px solid var(--pb-focus-ring);
+      outline-offset: 2px;
+    }
+
+    .power-browser-settings-toggle-v2
+      input:disabled
+      + .power-browser-settings-toggle-track-v2 {
+      cursor: not-allowed;
+    }
+
+    .power-browser-settings-theme-picker-v2,
+    .power-browser-settings-size-picker-v2 {
       display: flex;
-      min-width: 0;
+      flex: 0 1 auto;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .power-browser-settings-size-picker-v2 {
+      gap: 6px;
+    }
+
+    .power-browser-settings-theme-option-v2,
+    .power-browser-settings-size-option-v2 {
+      display: flex;
       flex-direction: column;
-      gap: 7px;
-      padding: 7px;
-      color: #555a68;
-      background: #fff;
-      border: 1px solid #d9dbe1;
-      border-radius: 9px;
-      font: 650 10px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      gap: 6px;
+      width: 92px;
+      margin: 0;
+      padding: 6px 6px 8px;
+      color: var(--pb-text);
+      background: var(--pb-surface);
+      border: 1px solid var(--pb-control-border);
+      border-radius: 11px;
+      font: 500 var(--pb-settings-font-small) / 1.3 var(--pb-font-sans);
       text-align: left;
       cursor: pointer;
     }
 
-    .power-browser-settings-theme-option-v2:hover {
-      border-color: #aeb2bf;
-    }
-
-    .power-browser-settings-theme-option-v2.active {
-      color: #262a3a;
-      border-color: #e9004c;
-      box-shadow: 0 0 0 2px rgba(233, 0, 76, 0.12);
-    }
-
-    .power-browser-settings-size-picker-v2 {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(52px, 1fr));
-      gap: 6px;
-      width: min(430px, 100%);
-    }
-
     .power-browser-settings-size-option-v2 {
-      display: flex;
-      min-width: 0;
-      flex-direction: column;
-      gap: 6px;
-      padding: 6px;
-      color: #555a68;
-      background: #fff;
-      border: 1px solid #d9dbe1;
-      border-radius: 9px;
-      font: 650 10px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      width: 60px;
       text-align: center;
-      cursor: pointer;
     }
 
+    .power-browser-settings-theme-option-v2:hover,
     .power-browser-settings-size-option-v2:hover {
-      border-color: #aeb2bf;
+      border-color: var(--pb-text-muted);
     }
 
+    .power-browser-settings-theme-option-v2.active,
     .power-browser-settings-size-option-v2.active {
-      color: #262a3a;
-      border-color: #e9004c;
-      box-shadow: 0 0 0 2px rgba(233, 0, 76, 0.12);
+      padding: 5px 5px 7px;
+      border: 2px solid var(--pb-accent);
+      font-weight: 600;
+    }
+
+    /* The swatches depict each theme, so they keep their colours in every
+       theme. */
+    .power-browser-settings-theme-preview-v2 {
+      display: block;
+      height: 34px;
+      background: #f1f2f6;
+      border: 1px solid #d5d9e3;
+      border-radius: 7px;
+    }
+
+    .power-browser-settings-theme-option-v2[data-theme="dark"]
+      .power-browser-settings-theme-preview-v2 {
+      background: #1c1f2b;
+      border-color: #1c1f2b;
+    }
+
+    .power-browser-settings-theme-option-v2[data-theme="betty"]
+      .power-browser-settings-theme-preview-v2 {
+      background: #395afc;
+      border-color: #395afc;
     }
 
     .power-browser-settings-size-preview-v2 {
-      position: relative;
       display: grid;
-      height: 38px;
+      height: 30px;
       place-items: center;
       overflow: hidden;
-      color: #444957;
-      background: #f4f5f8;
-      border: 1px solid rgba(31, 35, 48, 0.12);
+      color: var(--pb-text);
+      background: var(--pb-surface-muted);
       border-radius: 6px;
     }
 
     .power-browser-settings-size-option-v2[data-size-kind="dialog"]
       .power-browser-settings-size-preview-v2::before {
+      box-sizing: border-box;
       width: 68%;
       height: 62%;
       content: "";
-      background: #fff;
-      border: 1px solid #b9bdc8;
+      background: var(--pb-surface);
+      border: 1px solid var(--pb-control-border);
       border-radius: 3px;
-      box-shadow: inset 7px 0 0 #333847;
+      box-shadow: inset 6px 0 0 var(--pb-sidebar-bg);
     }
 
     .power-browser-settings-size-option-v2[data-size-kind="dialog"][data-size="xs"]
@@ -2759,207 +2367,1002 @@
       font-size: 20px;
     }
 
-    .power-browser-settings-theme-preview-v2 {
-      position: relative;
-      display: block;
-      height: 34px;
-      overflow: hidden;
-      background: #f7f7f9;
-      border: 1px solid rgba(31, 35, 48, 0.12);
-      border-radius: 6px;
+    .power-browser-settings-shortcut-v2,
+    .power-browser-settings-profile-name-v2 {
+      box-sizing: border-box;
+      width: 180px;
+      height: 44px;
+      margin: 0;
+      padding: 0 12px;
+      color: var(--pb-text);
+      background: var(--pb-field-bg);
+      border: 1px solid var(--pb-field-border);
+      border-radius: 11px;
+      font: 500 var(--pb-settings-font-body) / 1 var(--pb-font-mono);
     }
 
-    .power-browser-settings-theme-preview-v2::before {
-      position: absolute;
-      top: 7px;
-      right: 7px;
-      left: 7px;
-      height: 7px;
-      content: "";
-      background: #fff;
-      border-radius: 4px;
-      box-shadow:
-        0 9px 0 #e4e5ea,
-        0 18px 0 #f0f1f4;
+    .power-browser-settings-number-v2 {
+      width: 96px;
+      font-family: var(--pb-font-sans);
     }
 
-    .power-browser-settings-theme-option-v2[data-theme="dark"]
-      .power-browser-settings-theme-preview-v2 {
-      background: #1f2330;
-      border-color: #494f60;
+    .power-browser-settings-profile-name-v2 {
+      width: min(360px, 100%);
+      font-family: var(--pb-font-sans);
+      font-weight: 600;
     }
 
-    .power-browser-settings-theme-option-v2[data-theme="dark"]
-      .power-browser-settings-theme-preview-v2::before {
-      background: #343949;
-      box-shadow:
-        0 9px 0 #282d3b,
-        0 18px 0 #404657;
+    .power-browser-settings-sortable-list-v2 {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
     }
 
-    .power-browser-settings-theme-option-v2[data-theme="betty"]
-      .power-browser-settings-theme-preview-v2 {
-      background:
-        linear-gradient(
-          259deg,
-          rgb(233, 0, 76) 0%,
-          rgb(57, 90, 252) 51.9162%,
-          rgb(17, 171, 209) 100%
-        );
-      border-color: transparent;
+    .power-browser-settings-sortable-item-v2 {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      min-height: 48px;
+      padding: 2px 8px 2px 10px;
+      color: var(--pb-text);
+      background: var(--pb-surface);
+      border: 1px solid var(--pb-surface-border);
+      border-radius: 11px;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-drag: none;
     }
 
-    .power-browser-settings-theme-option-v2[data-theme="betty"]
-      .power-browser-settings-theme-preview-v2::before {
-      background: rgba(255, 255, 255, 0.94);
-      box-shadow:
-        0 9px 0 rgba(255, 255, 255, 0.68),
-        0 18px 0 rgba(255, 255, 255, 0.4);
-    }
-
-    .power-browser-settings-toggle-v2 {
-      position: relative;
-      display: inline-flex;
-      width: 42px;
-      height: 24px;
-      flex: 0 0 42px;
-    }
-
-    .power-browser-settings-toggle-v2 input {
-      position: absolute;
-      opacity: 0;
-      pointer-events: none;
-    }
-
-    .power-browser-settings-toggle-track-v2 {
-      width: 100%;
-      border-radius: 999px;
-      background: #c8cbd3;
-      cursor: pointer;
-      transition: background 0.18s ease;
-    }
-
-    .power-browser-settings-toggle-track-v2::after {
-      position: absolute;
-      top: 3px;
-      left: 3px;
-      width: 18px;
-      height: 18px;
-      content: "";
-      background: #fff;
-      border-radius: 50%;
-      box-shadow: 0 2px 5px rgba(20, 24, 35, 0.22);
-      transition: transform 0.18s ease;
-    }
-
-    .power-browser-settings-toggle-v2 input:checked + .power-browser-settings-toggle-track-v2 {
-      background: #e9004c;
-    }
-
-    .power-browser-settings-toggle-v2 input:checked + .power-browser-settings-toggle-track-v2::after {
-      transform: translateX(18px);
-    }
-
-    .power-browser-settings-toggle-v2 input:focus-visible + .power-browser-settings-toggle-track-v2 {
-      outline: 3px solid rgba(233, 0, 76, 0.22);
+    .power-browser-settings-sortable-item-v2:focus-visible {
+      outline: 2px solid var(--pb-focus-ring);
       outline-offset: 2px;
     }
 
-    .power-browser-settings-toggle-v2
-      input:disabled
-      + .power-browser-settings-toggle-track-v2 {
-      cursor: not-allowed;
+    .power-browser-settings-sortable-item-v2.dragging {
+      opacity: 0.5;
     }
 
-    .power-browser-settings-shortcut-v2 {
-      width: 170px;
-      padding: 8px 10px;
-      border: 1px solid #d4d6dd;
-      border-radius: 7px;
-      color: #303442;
-      background: #fbfbfc;
-      font: 12px ui-monospace, SFMono-Regular, Consolas, monospace;
+    .power-browser-settings-sortable-list-v2.dragging,
+    .power-browser-settings-sortable-list-v2.dragging * {
+      cursor: grabbing !important;
     }
 
-    .power-browser-settings-shortcut-v2:focus {
-      border-color: #e9004c;
-      outline: 3px solid rgba(233, 0, 76, 0.12);
+    html.power-browser-settings-sorting-v2,
+    html.power-browser-settings-sorting-v2 * {
+      cursor: grabbing !important;
+      user-select: none !important;
+      -webkit-user-drag: none !important;
+    }
+
+    .power-browser-settings-drag-handle-v2 {
+      display: inline-flex;
+      width: 20px;
+      height: 20px;
+      color: var(--pb-text-muted);
+    }
+
+    .power-browser-settings-drag-handle-v2 svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    .power-browser-settings-priority-v2 {
+      display: inline-flex;
+      flex: 0 0 24px;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      color: var(--pb-text-muted);
+      background: var(--pb-surface-muted);
+      border-radius: 50%;
+      font-size: var(--pb-settings-font-micro);
+      font-weight: 700;
+    }
+
+    .power-browser-settings-sortable-item-v2 > strong {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      font-size: var(--pb-settings-font-body);
+      font-weight: 600;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .power-browser-settings-info-card-v2 {
+      display: block;
+    }
+
+    .power-browser-settings-info-title-v2 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+      color: var(--pb-text);
+      font-size: var(--pb-settings-font-large);
+      font-weight: 600;
+      line-height: 1.4;
+    }
+
+    .power-browser-settings-info-grid-v2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 12px 20px;
+      margin: 0;
+    }
+
+    .power-browser-settings-info-item-v2 {
+      min-width: 0;
+    }
+
+    .power-browser-settings-info-item-v2 dt {
+      margin: 0 0 3px;
+      color: var(--pb-text-muted);
+      font-size: var(--pb-settings-font-micro);
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .power-browser-settings-info-value-v2 {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .power-browser-settings-info-item-v2 dd {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+      overflow-wrap: anywhere;
+      color: var(--pb-text);
+      font: var(--pb-settings-font-small) / 1.45 var(--pb-font-mono);
+    }
+
+    .power-browser-settings-dialog-v2 .power-browser-settings-copy-value-v2 {
+      min-height: 28px;
+      padding: 0 10px;
+      border-radius: 8px;
+      font-size: var(--pb-settings-font-small);
+    }
+
+    .power-browser-settings-data-v2 .power-browser-settings-info-title-v2 {
+      margin-bottom: 2px;
+    }
+
+    .power-browser-settings-data-v2 .power-browser-settings-actions-v2 {
+      margin-top: 14px;
+    }
+
+    .power-browser-settings-diagnostics-v2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 12px;
+    }
+
+    .power-browser-settings-diagnostic-v2 {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 14px 16px 14px 14px;
+      color: var(--pb-text-muted);
+      background: var(--pb-surface);
+      border: 1px solid var(--pb-surface-border);
+      border-left: 4px solid var(--pb-status-idle);
+      border-radius: 12px;
+      font-size: var(--pb-settings-font-small);
+      line-height: 1.45;
+    }
+
+    .power-browser-settings-diagnostic-v2[data-status="loading"] {
+      border-left-color: var(--pb-status-loading);
+    }
+
+    .power-browser-settings-diagnostic-v2[data-status="success"] {
+      border-left-color: var(--pb-status-success);
+    }
+
+    .power-browser-settings-diagnostic-v2[data-status="warning"] {
+      border-left-color: var(--pb-status-warning);
+    }
+
+    .power-browser-settings-diagnostic-v2[data-status="error"] {
+      border-left-color: var(--pb-status-error);
+    }
+
+    .power-browser-settings-diagnostic-title-v2 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .power-browser-settings-diagnostic-title-v2 strong {
+      color: var(--pb-text);
+      font-size: var(--pb-settings-font-body);
+      font-weight: 600;
+    }
+
+    .power-browser-settings-actions-v2,
+    .power-browser-settings-profile-actions-v2 {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .power-browser-settings-operation-status-v2 {
+      color: var(--pb-text-muted);
+      font-size: var(--pb-settings-font-small);
+    }
+
+    .power-browser-settings-operation-status-v2[data-status="success"] {
+      color: var(--pb-chip-success-text);
+    }
+
+    .power-browser-settings-operation-status-v2[data-status="error"] {
+      color: var(--pb-chip-danger-text);
+    }
+
+    .power-browser-settings-profile-clear-v2 {
+      color: var(--pb-chip-danger-text);
+    }
+
+    .power-browser-settings-timeline-v2 {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .power-browser-settings-timeline-v2 li {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 10px 12px;
+      color: var(--pb-text);
+      background: var(--pb-surface);
+      border: 1px solid var(--pb-surface-border);
+      border-left: 3px solid var(--pb-status-idle);
+      border-radius: 10px;
+    }
+
+    .power-browser-settings-timeline-v2
+      li:is([data-status="success"], [data-status="ready"]) {
+      border-left-color: var(--pb-status-success);
+    }
+
+    .power-browser-settings-timeline-v2
+      li:is([data-status="error"], [data-status="manual-login-required"]) {
+      border-left-color: var(--pb-status-error);
+    }
+
+    .power-browser-settings-timeline-v2
+      li:is([data-status="loading"], [data-status="reauthenticating"]) {
+      border-left-color: var(--pb-status-loading);
+    }
+
+    .power-browser-settings-timeline-v2 li[data-status="warning"] {
+      border-left-color: var(--pb-status-warning);
+    }
+
+    .power-browser-settings-timeline-v2 li span {
+      color: var(--pb-text-muted);
+      font-size: var(--pb-settings-font-small);
+    }
+
+    .power-browser-settings-timeline-v2 li strong {
+      font-size: var(--pb-settings-font-body);
+      font-weight: 500;
+    }
+
+    .power-browser-settings-info-empty-v2 {
+      padding: 22px;
+      color: var(--pb-text-muted);
+      background: var(--pb-surface);
+      border: 1px dashed var(--pb-control-border);
+      border-radius: 14px;
+      text-align: center;
+    }
+
+    .power-browser-settings-danger-v2 {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 20px;
+      padding: 16px 18px;
+      background: var(--pb-danger-bg);
+      border: 1px solid var(--pb-danger-border);
+      border-radius: 14px;
+    }
+
+    .power-browser-settings-danger-v2 strong {
+      display: block;
+      margin-bottom: 2px;
+      color: var(--pb-danger-title);
+      font-size: var(--pb-settings-font-large);
+      font-weight: 600;
+    }
+
+    .power-browser-settings-danger-v2 span {
+      display: block;
+      color: var(--pb-danger-text);
     }
 
     .power-browser-settings-footer-v2 {
       display: flex;
+      flex: 0 0 auto;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 26px;
-      color: #777d8c;
-      background: #fff;
-      border-top: 1px solid #e8e9ed;
-      font-size: 11px;
+      gap: 12px;
+      padding: 10px 28px;
+      color: var(--pb-text-muted);
+      background: var(--pb-surface);
+      border-top: 1px solid var(--pb-surface-border);
+      font-size: var(--pb-settings-font-small);
     }
 
-    .power-browser-settings-reset-v2 {
-      padding: 7px 10px;
-      border: 1px solid #d9dbe1;
-      border-radius: 7px;
-      color: #555a68;
-      background: #fff;
-      font-size: 11px;
+    .power-browser-settings-dialog-v2
+      :is(
+        .power-browser-button-v2,
+        .power-browser-button-primary-v2,
+        .power-browser-button-danger-v2
+      ) {
+      font-size: var(--pb-settings-font-body);
+    }
+
+    .power-browser-settings-dialog-v2[data-dialog-size="xs"] {
+      grid-template-columns: 200px minmax(0, 1fr);
+      width: min(780px, calc(100vw - 32px));
+      height: min(580px, calc(100vh - 32px));
+    }
+
+    .power-browser-settings-dialog-v2[data-dialog-size="sm"] {
+      grid-template-columns: 224px minmax(0, 1fr);
+      width: min(900px, calc(100vw - 32px));
+      height: min(660px, calc(100vh - 32px));
+    }
+
+    .power-browser-settings-dialog-v2[data-dialog-size="md"] {
+      grid-template-columns: 248px minmax(0, 1fr);
+      width: min(1000px, calc(100vw - 32px));
+      height: min(740px, calc(100vh - 32px));
+    }
+
+    .power-browser-settings-dialog-v2[data-dialog-size="lg"] {
+      grid-template-columns: 256px minmax(0, 1fr);
+      width: min(1100px, calc(100vw - 24px));
+      height: min(790px, calc(100vh - 24px));
+    }
+
+    .power-browser-settings-dialog-v2[data-dialog-size="xl"] {
+      grid-template-columns: 264px minmax(0, 1fr);
+      width: min(1200px, calc(100vw - 20px));
+      height: min(860px, calc(100vh - 20px));
+    }
+
+    .power-browser-settings-dialog-v2[data-text-size="xs"] {
+      --pb-settings-font-micro: 9.5px;
+      --pb-settings-font-small: 10.5px;
+      --pb-settings-font-body: 11.5px;
+      --pb-settings-font-large: 12.5px;
+      --pb-settings-font-title: 20px;
+    }
+
+    .power-browser-settings-dialog-v2[data-text-size="sm"] {
+      --pb-settings-font-micro: 10px;
+      --pb-settings-font-small: 11px;
+      --pb-settings-font-body: 12px;
+      --pb-settings-font-large: 13px;
+      --pb-settings-font-title: 22px;
+    }
+
+    .power-browser-settings-dialog-v2[data-text-size="lg"] {
+      --pb-settings-font-micro: 12px;
+      --pb-settings-font-small: 13.5px;
+      --pb-settings-font-body: 15px;
+      --pb-settings-font-large: 16px;
+      --pb-settings-font-title: 27px;
+    }
+
+    .power-browser-settings-dialog-v2[data-text-size="xl"] {
+      --pb-settings-font-micro: 13px;
+      --pb-settings-font-small: 15px;
+      --pb-settings-font-body: 17px;
+      --pb-settings-font-large: 18px;
+      --pb-settings-font-title: 30px;
+    }
+
+    .power-browser-command-overlay-v2 {
+      background: rgba(19, 23, 34, 0.48);
+      backdrop-filter: blur(3px);
+    }
+
+    .power-browser-command-dialog-v2 {
+      top: clamp(70px, 14vh, 150px);
+      width: min(640px, calc(100vw - 32px));
+      max-height: min(560px, 72vh);
+      transform: translateX(-50%);
+      color: var(--pb-text, #282c3a);
+      background: var(--pb-dialog-bg, #fff);
+      border: 1px solid var(--pb-dialog-border, rgba(233, 0, 76, 0.2));
+      border-radius: 13px;
+      box-shadow: var(--pb-dialog-shadow, 0 28px 80px rgba(20, 24, 35, 0.3));
+    }
+
+    .power-browser-command-input-v2 {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 17px 18px;
+      color: var(--pb-text, #282c3a);
+      background: var(--pb-surface, #fff);
+      border: 0;
+      border-bottom: 1px solid var(--pb-surface-border, #e5e6eb);
+      outline: 0;
+      font-size: 16px;
+    }
+
+    .power-browser-command-results-v2 {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 7px;
+      overflow-y: auto;
+    }
+
+    .power-browser-command-result-v2 {
+      padding: 11px 12px;
+      color: var(--pb-text, #303442);
+      background: var(--pb-surface, transparent);
+      border: 0;
+      border-radius: 8px;
+      font: 500 13px Inter, sans-serif;
+      text-align: left;
       cursor: pointer;
     }
 
-    .power-browser-settings-reset-v2:hover {
-      color: #e9004c;
-      border-color: #f0a0ba;
-      background: #fff5f8;
+    .power-browser-command-result-v2:hover,
+    .power-browser-command-result-v2.active {
+      color: var(--pb-text-highlight, #78102f);
+      background: var(--pb-highlight-bg, #fff0f5);
     }
 
-    .power-browser-icon-only-v2 #dropdownMenu > a span,
-    .power-browser-icon-only-v2 #dropdownMenu > button span,
-    .power-browser-icon-only-v2 .power-browser-state-toggle-label-v2 {
+    .power-browser-command-empty-v2 {
+      padding: 26px 18px;
+      color: var(--pb-text-muted, #777d8c);
+      font-size: 12px;
+      text-align: center;
+    }
+
+    .power-browser-education-dialog-v2 {
+      top: 50%;
+      width: min(560px, calc(100vw - 32px));
+      max-height: min(760px, calc(100vh - 32px));
+      color: var(--pb-text);
+      background: var(--pb-dialog-bg);
+      border-radius: 16px;
+      box-shadow:
+        0 0 0 1px var(--pb-surface-border),
+        var(--pb-dialog-shadow, 0 32px 100px rgba(15, 18, 28, 0.34));
+      transform: translate(-50%, -50%);
+    }
+
+    .power-browser-education-header-v2 {
+      display: flex;
+      flex: 0 0 auto;
+      flex-direction: column;
+      gap: 10px;
+      padding: 20px 20px 24px 28px;
+      color: var(--pb-header-title);
+      background: var(--pb-header-bg);
+    }
+
+    .power-browser-education-header-row-v2 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .power-browser-education-eyebrow-v2 {
+      padding: 4px 10px;
+      color: var(--pb-header-title);
+      background: var(--pb-header-chip-bg);
+      border-radius: 999px;
+      font: 600 12px/16px var(--pb-font-sans);
+    }
+
+    .power-browser-education-header-v2 h2 {
+      margin: 0;
+      padding: 0;
+      color: var(--pb-header-title);
+      font: 700 28px/34px var(--pb-font-sans);
+    }
+
+    .power-browser-education-header-v2 p {
+      margin: 0 8px 0 0;
+      color: var(--pb-header-text);
+      font: 400 14px/21px var(--pb-font-sans);
+    }
+
+    .power-browser-education-header-v2 p:empty {
       display: none;
     }
 
-    .power-browser-icon-only-v2.power-browser-show-sandbox-name-v2
-      .power-browser-state-toggle-label-v2 {
-      display: inline;
+    .power-browser-education-close-v2 {
+      display: inline-flex;
+      flex: 0 0 auto;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      margin: 0;
+      padding: 0;
+      color: var(--pb-header-text);
+      background: transparent;
+      border: 0;
+      border-radius: 11px;
+      cursor: pointer;
     }
 
-    .power-browser-setting-hidden-v2 {
-      display: none !important;
+    .power-browser-education-close-v2:hover {
+      color: var(--pb-header-title);
+      background: var(--pb-header-hover);
     }
 
-    .power-browser-dark-v2 .dropdown-1aaab757-b16d-413a-9499-a72197bb1732,
-    .power-browser-dark-v2 .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > a,
-    .power-browser-dark-v2 .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > button,
-    .power-browser-dark-v2 .power-browser-state-toggle-v2 {
-      color: #f4f5f7;
-      background: #262a3a;
+    .power-browser-education-dialog-v2
+      .power-browser-education-close-v2:focus-visible {
+      outline-color: var(--pb-header-title);
     }
 
-    .power-browser-dark-v2 .power-browser-navigation-handle-v2 {
-      color: #f4f5f7;
-      background: rgba(38, 42, 58, 0.97);
-      border-color: #444a5b;
+    .power-browser-education-close-v2 svg {
+      width: 20px;
+      height: 20px;
     }
 
-    .power-browser-dark-v2 .power-browser-settings-choice-option-v2 {
-      color: #d5d8e0;
-      background: #282d3b;
-      border-color: #565c6d;
+    .power-browser-education-body-v2 {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+      padding: 24px 28px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
     }
 
-    .power-browser-dark-v2 .power-browser-settings-choice-option-v2:hover {
-      border-color: #737b91;
+    .power-browser-education-feature-v2 {
+      display: flex;
+      gap: 14px;
+      padding: 16px;
+      background: var(--pb-surface);
+      border: 1px solid var(--pb-surface-border);
+      border-radius: 14px;
     }
 
-    .power-browser-dark-v2 .power-browser-settings-choice-option-v2.active {
+    .power-browser-education-icon-v2 {
+      display: flex;
+      flex: 0 0 40px;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      color: var(--pb-edu-icon-text);
+      background: var(--pb-edu-icon-bg);
+      border-radius: 10px;
+    }
+
+    .power-browser-education-icon-v2 svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .power-browser-education-icon-v2 svg:not(.power-browser-stroke-icon-v2) {
+      fill: currentColor;
+    }
+
+    .power-browser-education-feature-copy-v2 {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .power-browser-education-feature-title-v2 {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .power-browser-education-feature-title-v2 h3 {
+      margin: 0;
+      padding: 0;
+      color: var(--pb-text);
+      font: 600 15px/22px var(--pb-font-sans);
+    }
+
+    .power-browser-education-feature-copy-v2 p {
+      margin: 0;
+      color: var(--pb-text-muted);
+      font: 400 13px/20px var(--pb-font-sans);
+    }
+
+    .power-browser-education-changes-v2 {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .power-browser-education-changes-v2 h3 {
+      margin: 0;
+      padding: 0;
+      color: var(--pb-text-muted);
+      font: 600 12px/16px var(--pb-font-sans);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .power-browser-education-changes-v2 ul {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin: 0;
+      padding: 0 0 0 18px;
+      color: var(--pb-text);
+      font: 400 13px/20px var(--pb-font-sans);
+    }
+
+    .power-browser-education-footer-v2 {
+      display: flex;
+      flex: 0 0 auto;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 28px 20px;
+      background: var(--pb-dialog-bg);
+      border-top: 1px solid var(--pb-surface-border);
+    }
+
+    .power-browser-education-footer-v2 .power-browser-education-secondary-v2 {
+      min-height: 44px;
+    }
+
+    .power-browser-education-footer-v2 .power-browser-education-primary-v2 {
+      padding: 0 22px;
+      font-size: 14px;
+    }
+
+    .power-browser-artifact-primary-v2 {
       color: #fff;
-      border-color: #ff5c91;
-      box-shadow: 0 0 0 2px rgba(255, 92, 145, 0.14);
+      background: #e9004c;
+      border-color: #e9004c;
+    }
+
+    /* Text for screen readers only. Unlike the live region it stays inside
+       its positioned parent, so it never widens a scrolling container.
+       Navigator labels use it as each control's name: the labels mode shows
+       them on destinations and Quick switcher+, and the sandbox name also
+       shows while "Show application name" is on. */
+    .power-browser-visually-hidden-v2,
+    .power-browser-icon-only-v2
+      .power-browser-nav-label-v2:not(.power-browser-state-toggle-label-v2),
+    .power-browser-icon-only-v2:not(.power-browser-show-sandbox-name-v2)
+      .power-browser-state-toggle-label-v2,
+    .power-browser-nav-item-v2:not(.power-browser-nav-labelled-v2)
+      > .power-browser-nav-label-v2 {
+      position: absolute !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      overflow: hidden !important;
+      clip-path: inset(50%) !important;
+      white-space: nowrap !important;
+      border: 0 !important;
+    }
+
+    .power-browser-sr-only-v2 {
+      position: fixed !important;
+      width: 1px !important;
+      height: 1px !important;
+      padding: 0 !important;
+      overflow: hidden !important;
+      clip: rect(0, 0, 0, 0) !important;
+      white-space: nowrap !important;
+      border: 0 !important;
+    }
+
+    /* Theme tokens. Older rules carry the light value as the var() fallback.
+       The redesigned surfaces (the navigator bar, the settings dialog and the
+       What's new dialog) declare their light values in the first block below.
+       The dark and Betty blocks override tokens on every themed surface; a
+       token a theme block leaves out keeps its light value. Text pairs are at
+       least 4.5:1 and icons and control boundaries at least 3:1 in every
+       theme; tree lines and group dividers are decorative. */
+    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b,
+    .power-browser-settings-dialog-v2,
+    .power-browser-education-dialog-v2 {
+      /* Graphite chrome: the navigator dock and its tooltips. */
+      --pb-nav-bg: #1c1f2b;
+      --pb-nav-border: transparent;
+      --pb-nav-shadow: 0 12px 32px rgba(20, 24, 35, 0.28);
+      --pb-nav-text: #fff;
+      --pb-nav-text-muted: #c9cdd9;
+      --pb-nav-text-disabled: #6b7080;
+      --pb-nav-item-hover: rgba(255, 255, 255, 0.08);
+      --pb-nav-item-active: rgba(255, 255, 255, 0.14);
+      --pb-nav-divider: rgba(255, 255, 255, 0.16);
+      --pb-nav-accent: #ff3d7f;
+      --pb-nav-danger: #c83232;
+      --pb-nav-success: #1f7a4d;
+      --pb-tooltip-bg: #1c1f2b;
+      --pb-tooltip-text: #fff;
+      --pb-tooltip-border: transparent;
+      --pb-tooltip-shadow: 0 6px 16px rgba(20, 24, 35, 0.24);
+      /* Hotfix mode recolours the dock the same way in every theme. */
+      --pb-hotfix-bg: #ff9c9c;
+      --pb-hotfix-text: #4a111b;
+      --pb-hotfix-hover: rgba(74, 17, 27, 0.12);
+      --pb-hotfix-active: rgba(74, 17, 27, 0.2);
+      --pb-hotfix-outline: #a3121f;
+      /* Graphite chrome: the settings sidebar and the What's new header. */
+      --pb-sidebar-bg: #1c1f2b;
+      --pb-sidebar-border: transparent;
+      --pb-sidebar-text: #c9cdd9;
+      --pb-sidebar-text-strong: #fff;
+      --pb-sidebar-muted: #a9aebd;
+      --pb-sidebar-hover: rgba(255, 255, 255, 0.08);
+      --pb-sidebar-highlight: rgba(255, 255, 255, 0.14);
+      --pb-sidebar-field: rgba(255, 255, 255, 0.08);
+      --pb-sidebar-outline: rgba(255, 255, 255, 0.22);
+      --pb-brand-mark-bg: #d10045;
+      --pb-header-bg: #1c1f2b;
+      --pb-header-title: #fff;
+      --pb-header-text: #c9cdd9;
+      --pb-header-chip-bg: rgba(255, 255, 255, 0.14);
+      --pb-header-hover: rgba(255, 255, 255, 0.08);
+      /* Light surfaces: menus, dialog bodies, cards and controls. */
+      --pb-text: #1c1f2b;
+      --pb-text-muted: #4a5061;
+      --pb-text-control: #1c1f2b;
+      --pb-text-accent: #a30036;
+      --pb-text-accent-hover: #7a0028;
+      --pb-dialog-bg: #fff;
+      --pb-settings-bg: #f7f8fb;
+      --pb-surface: #fff;
+      --pb-surface-muted: #f1f2f6;
+      --pb-surface-border: #e1e4ec;
+      --pb-surface-divider: #eceef3;
+      --pb-field-bg: #fff;
+      --pb-field-border: #8a90a2;
+      --pb-control-border: #c9cdd9;
+      --pb-menu-bg: #fff;
+      --pb-menu-border: #dfe2ea;
+      --pb-menu-shadow: 0 18px 40px rgba(20, 24, 35, 0.2);
+      --pb-menu-item-hover: #f1f2f6;
+      --pb-menu-disabled-text: #6b7180;
+      --pb-menu-tree-line: #b4bac8;
+      --pb-accent: #d10045;
+      --pb-focus-ring: #d10045;
+      --pb-primary-bg: #d10045;
+      --pb-primary-hover-bg: #b0003a;
+      --pb-primary-text: #fff;
+      --pb-switch-off: #8a90a2;
+      --pb-switch-on: #d10045;
+      --pb-switch-knob: #fff;
+      --pb-chip-bg: #f1f2f6;
+      --pb-chip-text: #4a5061;
+      --pb-chip-info-bg: #dbe6ff;
+      --pb-chip-info-text: #1d3fa8;
+      --pb-chip-warn-bg: #fde7c5;
+      --pb-chip-warn-text: #7a3d00;
+      --pb-chip-success-bg: #d6f2e1;
+      --pb-chip-success-text: #17603a;
+      --pb-chip-danger-bg: #fde2e2;
+      --pb-chip-danger-text: #9b1c1c;
+      --pb-badge-bg: #f0eaff;
+      --pb-badge-text: #6d3bd1;
+      --pb-segment-active-bg: #fff;
+      --pb-segment-shadow: 0 1px 3px rgba(20, 24, 35, 0.16);
+      --pb-alert-bg: #ffe4ed;
+      --pb-alert-border: #ffc1d5;
+      --pb-alert-text: #6e1836;
+      --pb-alert-title: #4f1027;
+      --pb-danger-bg: #fff7f7;
+      --pb-danger-border: #f3b8b8;
+      --pb-danger-title: #8f1d1d;
+      --pb-danger-text: #9b4a4a;
+      --pb-edu-icon-bg: #f1f2f6;
+      --pb-edu-icon-text: #1c1f2b;
+      --pb-danger-button-bg: #c62828;
+      --pb-danger-button-hover-bg: #a91f1f;
+      --pb-status-idle: #8a8f9d;
+      --pb-status-loading: #395afc;
+      --pb-status-success: #22935c;
+      --pb-status-warning: #d78b14;
+      --pb-status-error: #d02d3d;
     }
 
     .power-browser-dark-v2 {
       scrollbar-color: #5d6476 #202431;
+      --pb-text: #f4f5f7;
+      --pb-text-secondary: #d5d8e0;
+      --pb-text-muted: #aeb4c2;
+      --pb-text-accent: #ff9cbd;
+      --pb-text-accent-hover: #ffc1d5;
+      --pb-text-highlight: #fff;
+      --pb-text-control: #f4f5f7;
+      --pb-dialog-bg: #1f2330;
+      --pb-dialog-border: #494f60;
+      --pb-surface: #282d3b;
+      --pb-surface-muted: #343949;
+      --pb-surface-border: #404657;
+      --pb-surface-divider: #363b4b;
+      --pb-surface-hover: #343949;
+      --pb-highlight-bg: #343949;
+      --pb-field-bg: #202431;
+      --pb-field-border: #7a8196;
+      --pb-control-border: #565c6d;
+      --pb-border-hover: #737b91;
+      --pb-accent: #ff5c91;
+      --pb-focus-ring: #ff5c91;
+      --pb-switch-off: #7a8196;
+      --pb-switch-on: #e8457e;
+      --pb-nav-bg: #171a23;
+      --pb-nav-border: rgba(255, 255, 255, 0.14);
+      --pb-nav-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      --pb-tooltip-bg: #2c3140;
+      --pb-tooltip-border: rgba(255, 255, 255, 0.16);
+      --pb-tooltip-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+      --pb-menu-bg: #262a3a;
+      --pb-menu-border: #444a5b;
+      --pb-menu-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+      --pb-menu-item-hover: #343949;
+      --pb-menu-disabled-text: #858b9b;
+      --pb-menu-tree-line: #5a6173;
+      --pb-search-bg: #242836;
+      --pb-search-border: #444a5b;
+      --pb-search-open-border: #8d5268;
+      --pb-backoffice-text: #fff;
+      --pb-sidebar-bg: #171a23;
+      --pb-sidebar-border: rgba(255, 255, 255, 0.08);
+      --pb-header-bg: #171a23;
+      --pb-chip-bg: #343949;
+      --pb-chip-text: #c8ccd6;
+      --pb-chip-info-bg: #24345e;
+      --pb-chip-info-text: #b8cbff;
+      --pb-chip-warn-bg: #4a3416;
+      --pb-chip-warn-text: #ffd59a;
+      --pb-chip-success-bg: #183d2a;
+      --pb-chip-success-text: #9be0b9;
+      --pb-chip-danger-bg: #4a1f24;
+      --pb-chip-danger-text: #ffc0c7;
+      --pb-segment-active-bg: #3a4052;
+      --pb-segment-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+      --pb-edu-icon-bg: #343949;
+      --pb-edu-icon-text: #f4f5f7;
+      --pb-settings-bg: #1f2330;
+      --pb-flash-rgb: 255, 92, 145;
+      --pb-badge-text: #d8c7ff;
+      --pb-badge-bg: #3b3155;
+      --pb-danger-bg: #421f25;
+      --pb-danger-border: #75404a;
+      --pb-danger-title: #ffccd3;
+      --pb-danger-text: #e7aab4;
+      --pb-alert-text: #ffc4d7;
+      --pb-alert-bg: #552134;
+      --pb-alert-border: #733047;
+      --pb-alert-title: #ffe4ed;
+    }
+
+    /* Betty Blocks theme: the graphite chrome becomes Betty blue. White text
+       on #395afc is 5.2:1, so hover and current states darken the blue
+       instead of lightening it. */
+    .power-browser-betty-theme-v2 {
+      --pb-text-highlight: #233fc4;
+      --pb-text-control: #29304a;
+      --pb-text-accent: #233fc4;
+      --pb-text-accent-hover: #1a2f99;
+      --pb-dialog-border: #7189ff;
+      --pb-dialog-shadow: 0 28px 90px rgba(57, 90, 252, 0.28);
+      --pb-highlight-bg: linear-gradient(
+        90deg,
+        rgba(233, 0, 76, 0.08),
+        rgba(57, 90, 252, 0.12),
+        rgba(17, 171, 209, 0.1)
+      );
+      --pb-surface-muted: #eef2ff;
+      --pb-surface-border: #dce2ff;
+      --pb-surface-divider: #e6ebff;
+      --pb-control-border: #bec9ff;
+      --pb-accent: #395afc;
+      --pb-focus-ring: #395afc;
+      --pb-primary-bg: #395afc;
+      --pb-primary-hover-bg: #2a45cf;
+      --pb-switch-on: #395afc;
+      --pb-nav-bg: #395afc;
+      --pb-nav-shadow: 0 12px 32px rgba(57, 90, 252, 0.3);
+      --pb-nav-text-muted: #fff;
+      --pb-nav-text-disabled: #9fb0fe;
+      --pb-nav-item-hover: #3350e8;
+      --pb-nav-item-active: #2a45cf;
+      --pb-nav-divider: rgba(255, 255, 255, 0.35);
+      --pb-nav-accent: #fff;
+      --pb-menu-bg: #fff;
+      --pb-menu-border: #cad3ff;
+      --pb-menu-shadow: 0 18px 40px rgba(57, 90, 252, 0.22);
+      --pb-menu-item-hover: #eef2ff;
+      --pb-menu-tree-line: #aebcff;
+      --pb-search-shadow: 0 26px 80px rgba(57, 90, 252, 0.25);
+      --pb-backoffice-text: #000;
+      --pb-chip-bg: #eef2ff;
+      --pb-edu-icon-text: #314fcf;
+      --pb-edu-icon-bg: #e8edff;
+      --pb-settings-bg: #f3f6ff;
+      --pb-settings-shadow: 0 32px 100px rgba(42, 61, 160, 0.32);
+      --pb-flash-rgb: 57, 90, 252;
+      --pb-sidebar-bg: #395afc;
+      --pb-sidebar-text: #fff;
+      --pb-sidebar-muted: #f2f4ff;
+      --pb-sidebar-hover: #3350e8;
+      --pb-sidebar-highlight: #2a45cf;
+      --pb-sidebar-field: #2f4de0;
+      --pb-sidebar-outline: rgba(255, 255, 255, 0.6);
+      --pb-brand-mark-bg: #e9004c;
+      --pb-header-bg: #395afc;
+      --pb-header-text: #fff;
+      --pb-header-chip-bg: #2a45cf;
+      --pb-header-hover: #3350e8;
+    }
+
+    .power-browser-navigation-handle-v2:focus-visible,
+    .power-browser-settings-feedback-v2:focus-visible,
+    :is(
+        .power-browser-settings-dialog-v2,
+        .power-browser-model-search-dialog-v2,
+        .power-browser-artifact-dialog-v2,
+        .power-browser-command-dialog-v2,
+        .power-browser-education-dialog-v2
+      )
+      :is(button, a, input, select, textarea):focus-visible {
+      outline: 2px solid var(--pb-focus-ring, #d10045);
+      outline-offset: 2px;
+    }
+
+    :is(
+        .power-browser-settings-dialog-v2,
+        .power-browser-model-search-dialog-v2,
+        .power-browser-artifact-dialog-v2,
+        .power-browser-command-dialog-v2,
+        .power-browser-education-dialog-v2
+      )
+      :is(button, a, input, select, textarea) {
+      transition:
+        color 140ms ease,
+        background-color 140ms ease,
+        border-color 140ms ease,
+        box-shadow 140ms ease;
+    }
+
+    :is(
+        .power-browser-settings-dialog-v2,
+        .power-browser-model-search-dialog-v2,
+        .power-browser-artifact-dialog-v2,
+        .power-browser-command-dialog-v2,
+        .power-browser-education-dialog-v2
+      )
+      :is(button, input, select, textarea):disabled {
+      opacity: 0.62;
     }
 
     .power-browser-dark-v2 ::-webkit-scrollbar {
@@ -2981,71 +3384,6 @@
       background: #737b91;
     }
 
-    .power-browser-dark-v2 .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > a:hover,
-    .power-browser-dark-v2 .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 > button:hover,
-    .power-browser-dark-v2 .power-browser-state-toggle-v2:hover {
-      background: #343949;
-    }
-
-    .power-browser-dark-v2 .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f,
-    .power-browser-dark-v2 .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f:hover {
-      color: #858b9b !important;
-      background: #343947 !important;
-    }
-
-    .power-browser-dark-v2 .power-browser-state-menu-v2,
-    .power-browser-dark-v2 .power-browser-state-option-v2 {
-      color: #f4f5f7;
-      background: #262a3a;
-      border-color: #444a5b;
-    }
-
-    .power-browser-dark-v2 .power-browser-state-option-v2:hover {
-      background: #343949;
-    }
-
-    .power-browser-dark-v2 .power-browser-state-option-v2.no-access,
-    .power-browser-dark-v2 .power-browser-state-option-v2.no-access:hover {
-      color: #858b9b;
-      background: #343947;
-    }
-
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2,
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2 > a,
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2 > button,
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2 > .power-browser-state-switcher-v2 > .power-browser-state-toggle-v2 {
-      color: #4a111b !important;
-      background: #ff9c9c !important;
-    }
-
-    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b.power-browser-hotfix-active-v2
-      .power-browser-navigation-handle-v2 {
-      color: #4a111b !important;
-      background: #ff9c9c !important;
-      border-color: #e47d83 !important;
-    }
-
-    .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b.power-browser-hotfix-active-v2
-      .power-browser-navigation-handle-v2:hover {
-      background: #ffd1d1 !important;
-    }
-
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2 > a:hover,
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2 > button:hover,
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2 > .power-browser-state-switcher-v2 > .power-browser-state-toggle-v2:hover {
-      background: #ffd1d1 !important;
-    }
-
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2
-      > .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f,
-    .dropdown-1aaab757-b16d-413a-9499-a72197bb1732.power-browser-hotfix-active-v2
-      > .power-browser-state-switcher-v2
-      > .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f {
-      color: #805c63 !important;
-      background: #e2bcbc !important;
-      cursor: not-allowed !important;
-    }
-
     .power-browser-shift-hidden-v2 {
       visibility: hidden !important;
       pointer-events: none !important;
@@ -3065,802 +3403,39 @@
       filter: blur(0);
     }
 
-    .power-browser-dark-v2.power-browser-model-search-dialog-v2 {
-      color: #f4f5f7;
-      background: #242836;
-      border-color: #494f60;
+    :is(
+        .power-browser-dark-v2,
+        .power-browser-betty-theme-v2
+      )
+      .power-browser-artifact-entry-v2:is(:hover, .active) {
+      color: var(--pb-text-highlight);
+      background: var(--pb-highlight-bg);
     }
 
-    .power-browser-dark-v2 .power-browser-model-search-header-v2,
-    .power-browser-dark-v2 .power-browser-model-search-footer-v2 {
-      background: #242836;
-      border-color: #444a5b;
-    }
-
-    .power-browser-dark-v2 .power-browser-model-search-input-v2,
-    .power-browser-dark-v2 .power-browser-model-search-title-v2 {
-      color: #f4f5f7;
-    }
-
-    .power-browser-dark-v2 .power-browser-model-search-open-v2 {
-      color: #d5d8e0;
-      background: #282d3b;
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2 .power-browser-model-search-open-v2:hover,
-    .power-browser-dark-v2
-      .power-browser-model-search-open-v2:focus-visible {
-      color: #ff9cbd;
-      background: #343949;
-      border-color: #8d5268;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-model-search-backoffice-v2 {
-      color: #fff;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-model-search-backoffice-v2:hover,
-    .power-browser-dark-v2
-      .power-browser-model-search-backoffice-v2:focus-visible {
-      color: #fff;
-      background: #343949;
-      border-color: #737b91;
-    }
-
-    .power-browser-dark-v2 .power-browser-model-search-result-v2:hover,
-    .power-browser-dark-v2 .power-browser-model-search-result-v2.active,
-    .power-browser-dark-v2 .power-browser-model-search-backoffice-v2:hover {
-      background: #343949;
-    }
-
-    .power-browser-dark-v2.power-browser-artifact-dialog-v2 {
-      color: #f4f5f7;
-      background: #1f2330;
-      border-color: #494f60;
-    }
-
-    .power-browser-dark-v2 .power-browser-artifact-tabs-v2,
-    .power-browser-dark-v2 .power-browser-artifact-browser-v2,
-    .power-browser-dark-v2 .power-browser-artifact-details-v2,
-    .power-browser-dark-v2 .power-browser-artifact-entry-v2,
-    .power-browser-dark-v2 .power-browser-artifact-health-item-v2,
-    .power-browser-dark-v2 .power-browser-artifact-snapshot-v2,
-    .power-browser-dark-v2 .power-browser-artifact-diff-group-v2 {
-      color: #f4f5f7;
-      background: #282d3b;
-      border-color: #404657;
-    }
-
-    .power-browser-dark-v2 .power-browser-artifact-search-v2,
-    .power-browser-dark-v2
-      .power-browser-artifact-code-secondary-v2 {
-      color: #f4f5f7;
-      background: #202431;
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2 .power-browser-artifact-entry-v2:hover,
-    .power-browser-dark-v2 .power-browser-artifact-entry-v2.active,
-    .power-browser-dark-v2
-      .power-browser-artifact-tabs-v2
-      button:hover,
-    .power-browser-dark-v2
-      .power-browser-artifact-tabs-v2
-      button.active {
-      color: #fff;
-      background: #343949;
-    }
-
-    .power-browser-dark-v2.power-browser-settings-dialog-v2 .power-browser-settings-main-v2,
-    .power-browser-dark-v2.power-browser-settings-dialog-v2 .power-browser-settings-content-v2 {
-      background: #1f2330;
-    }
-
-    .power-browser-dark-v2.power-browser-settings-dialog-v2 {
-      --power-browser-settings-flash-rgb: 255, 92, 145;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-header-v2,
-    .power-browser-dark-v2 .power-browser-settings-search-v2,
-    .power-browser-dark-v2 .power-browser-settings-footer-v2,
-    .power-browser-dark-v2 .power-browser-settings-card-v2 {
-      background: #282d3b;
-      border-color: #404657;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-sortable-item-v2 {
-      color: #f4f5f7;
-      background: #202431;
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-priority-v2 {
-      color: #d5d8e0;
-      background: #343949;
-      border-color: #565d70;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-search-v2 input {
-      color: #f4f5f7;
-      background: #202431;
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-scope-v2 {
-      color: #f4f5f7;
-      color-scheme: dark;
-      background-color: #202431;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23f4f5f7' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E");
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-scope-v2:hover {
-      background-color: #292e3c;
-      border-color: #737b91;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-scope-v2:focus-visible {
-      border-color: #ff5c91;
-      box-shadow: 0 0 0 3px rgba(255, 92, 145, 0.14);
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-heading-v2 h2,
-    .power-browser-dark-v2 .power-browser-settings-copy-v2 strong,
-    .power-browser-dark-v2 .power-browser-settings-info-title-v2,
-    .power-browser-dark-v2 .power-browser-settings-info-item-v2 dd {
-      color: #f4f5f7;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-info-empty-v2 {
-      color: #aeb4c2;
-      background: #282d3b;
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-diagnostic-v2,
-    .power-browser-dark-v2
-      .power-browser-settings-action-v2 {
-      color: #d5d8e0;
-      background: #282d3b;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-diagnostic-v2 {
-      border-top-color: #4a5061;
-      border-right-color: #4a5061;
-      border-bottom-color: #4a5061;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-action-v2 {
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-timeline-v2
-      li {
-      color: #d5d8e0;
-      background: #282d3b;
-      border-top-color: #4a5061;
-      border-right-color: #4a5061;
-      border-bottom-color: #4a5061;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-timeline-v2
-      li
-      span {
-      color: #aeb4c2;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-diagnostic-v2 strong {
-      color: #f4f5f7;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-copy-value-v2 {
-      color: #c8ccd6;
-      background: #343949;
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-danger-v2 {
-      background: #421f25;
-      border-color: #75404a;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-danger-v2 strong {
-      color: #ffccd3;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-danger-v2 span {
-      color: #e7aab4;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-close-v2 {
-      color: #c8ccd6;
-      background: #363b4b;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-close-v2:hover {
-      color: #ff8eb3;
-      background: #472938;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-reset-v2 {
-      color: #d5d8e0;
-      background: #282d3b;
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-reset-v2:hover {
-      color: #ff9cbd;
-      background: #3d2834;
-      border-color: #8d5268;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-update-v2
-      .power-browser-settings-profile-actions-v2
-      button {
-      color: #d5d8e0;
-      background: #282d3b;
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-update-v2
-      .power-browser-settings-profile-actions-v2
-      button:not(:disabled):hover,
-    .power-browser-dark-v2
-      .power-browser-settings-update-v2
-      .power-browser-settings-profile-actions-v2
-      button:not(:disabled):focus-visible {
-      color: #ff9cbd;
-      background: #3d2834;
-      border-color: #8d5268;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-update-v2
-      .power-browser-settings-profile-actions-v2
-      button:disabled {
-      color: #858b9b;
-      background: #343947;
-      border-color: #444a5b;
-      cursor: wait;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-section-v2 {
-      color: #aeb4c2;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-badge-v2 {
-      color: #d8c7ff;
-      background: #3b3155;
-      border-color: #574876;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-shortcut-v2 {
-      color: #f4f5f7;
-      background: #202431;
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-theme-option-v2 {
-      color: #c8ccd6;
-      background: #202431;
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-size-option-v2 {
-      color: #c8ccd6;
-      background: #202431;
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-size-preview-v2 {
-      color: #e5e8ef;
-      background: #292e3c;
-      border-color: #4a5061;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-size-option-v2[data-size-kind="dialog"]
-      .power-browser-settings-size-preview-v2::before {
-      background: #343949;
-      border-color: #737b91;
-      box-shadow: inset 7px 0 0 #171a24;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-theme-option-v2:hover {
-      border-color: #737b91;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-size-option-v2:hover {
-      border-color: #737b91;
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-theme-option-v2.active {
-      color: #fff;
-      border-color: #ff5c91;
-      box-shadow: 0 0 0 2px rgba(255, 92, 145, 0.14);
-    }
-
-    .power-browser-dark-v2
-      .power-browser-settings-size-option-v2.active {
-      color: #fff;
-      border-color: #ff5c91;
-      box-shadow: 0 0 0 2px rgba(255, 92, 145, 0.14);
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-alert-v2 {
-      color: #ffc4d7;
-      background: #552134;
-      border-color: #733047;
-    }
-
-    .power-browser-dark-v2 .power-browser-settings-alert-v2 strong {
-      color: #ffe4ed;
-    }
-
-    .power-browser-betty-theme-v2
-      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732 {
-      overflow: visible;
-      background:
-        linear-gradient(
-          259deg,
-          rgb(233, 0, 76) 0%,
-          rgb(57, 90, 252) 51.9162%,
-          rgb(17, 171, 209) 100%
-        )
-        transparent;
-      border-radius: 12px;
-      box-shadow: none;
-    }
-
-    .power-browser-betty-theme-v2 .power-browser-navigation-handle-v2 {
-      color: #fff;
-      background: linear-gradient(
-        259deg,
-        rgb(233, 0, 76) 0%,
-        rgb(57, 90, 252) 52%,
-        rgb(17, 171, 209) 100%
-      );
-      border-color: transparent;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-choice-option-v2.active {
-      border-color: #395afc;
-      box-shadow: 0 0 0 2px rgba(57, 90, 252, 0.14);
-    }
-
-    .power-browser-betty-theme-v2
-      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
-      > a,
-    .power-browser-betty-theme-v2
-      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
-      > button,
-    .power-browser-betty-theme-v2 .power-browser-state-toggle-v2 {
-      color: #fff;
-      background: transparent;
-    }
-
-    .power-browser-betty-theme-v2
-      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
-      > a:hover,
-    .power-browser-betty-theme-v2
-      .dropdown-1aaab757-b16d-413a-9499-a72197bb1732
-      > button:hover,
-    .power-browser-betty-theme-v2
-      .power-browser-state-toggle-v2:hover {
-      background: rgba(255, 255, 255, 0.16);
-    }
-
-    .power-browser-betty-theme-v2
-      .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f,
-    .power-browser-betty-theme-v2
-      .button-disabled-6b6a60d4-9e38-4279-84a5-5ef466dde62f:hover {
-      color: rgba(255, 255, 255, 0.56) !important;
-      background: rgba(25, 30, 72, 0.16) !important;
-    }
-
-    .power-browser-betty-theme-v2 .power-browser-state-menu-v2,
-    .power-browser-betty-theme-v2 .power-browser-state-option-v2 {
-      color: #29304a;
-      background: #fff;
-      border-color: #cad3ff;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-state-option-v2:hover {
-      color: #233fc4;
-      background: #eef2ff;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-state-option-v2.no-access,
-    .power-browser-betty-theme-v2
-      .power-browser-state-option-v2.no-access:hover {
-      color: #9499aa;
-      background: #f1f2f5;
-    }
-
-    .power-browser-betty-theme-v2.power-browser-model-search-dialog-v2 {
-      border-color: #7189ff;
-      box-shadow: 0 26px 80px rgba(57, 90, 252, 0.25);
-    }
-
-    .power-browser-betty-theme-v2.power-browser-artifact-dialog-v2 {
-      border-color: #7189ff;
-      box-shadow: 0 28px 90px rgba(57, 90, 252, 0.28);
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-artifact-header-v2 {
-      background:
-        linear-gradient(
-          259deg,
-          rgb(233, 0, 76) 0%,
-          rgb(57, 90, 252) 52%,
-          rgb(17, 171, 209) 100%
-        );
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-artifact-entry-v2:hover,
-    .power-browser-betty-theme-v2
-      .power-browser-artifact-entry-v2.active,
-    .power-browser-betty-theme-v2
-      .power-browser-artifact-tabs-v2
-      button:hover,
-    .power-browser-betty-theme-v2
-      .power-browser-artifact-tabs-v2
-      button.active {
-      color: #233fc4;
-      background: linear-gradient(
-        90deg,
-        rgba(233, 0, 76, 0.08),
-        rgba(57, 90, 252, 0.12),
-        rgba(17, 171, 209, 0.1)
-      );
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-model-search-result-v2:hover,
-    .power-browser-betty-theme-v2
-      .power-browser-model-search-result-v2.active,
     .power-browser-betty-theme-v2
       .power-browser-model-search-backoffice-v2:hover {
-      background: linear-gradient(
-        90deg,
-        rgba(233, 0, 76, 0.08),
-        rgba(57, 90, 252, 0.12),
-        rgba(17, 171, 209, 0.1)
-      );
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-model-search-backoffice-v2 {
-      color: #000;
-    }
-
-    .power-browser-betty-theme-v2.power-browser-settings-dialog-v2 {
-      --power-browser-settings-flash-rgb: 57, 90, 252;
-      border-color: rgba(57, 90, 252, 0.35);
-      box-shadow: 0 32px 100px rgba(42, 61, 160, 0.32);
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-sidebar-v2 {
-      color: #fff;
-      background:
-        linear-gradient(
-          259deg,
-          rgb(233, 0, 76) 0%,
-          rgb(57, 90, 252) 51.9162%,
-          rgb(17, 171, 209) 100%
-        )
-        transparent;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-tab-v2,
-    .power-browser-betty-theme-v2
-      .power-browser-settings-section-link-v2,
-    .power-browser-betty-theme-v2
-      .power-browser-settings-brand-v2
-      span,
-    .power-browser-betty-theme-v2
-      .power-browser-settings-version-v2,
-    .power-browser-betty-theme-v2
-      .power-browser-settings-feedback-v2 {
-      color: #fff;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-tab-v2:hover,
-    .power-browser-betty-theme-v2
-      .power-browser-settings-tab-v2.active {
-      color: #fff;
-      background: rgba(255, 255, 255, 0.18);
-      box-shadow: none;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-section-link-v2:hover,
-    .power-browser-betty-theme-v2
-      .power-browser-settings-section-link-v2.active {
-      color: #fff;
-      border-left-color: #fff;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-main-v2,
-    .power-browser-betty-theme-v2
-      .power-browser-settings-content-v2 {
-      background: #f3f6ff;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-header-v2,
-    .power-browser-betty-theme-v2
-      .power-browser-settings-search-v2,
-    .power-browser-betty-theme-v2
-      .power-browser-settings-footer-v2,
-    .power-browser-betty-theme-v2
-      .power-browser-settings-card-v2 {
-      background: #fff;
-      border-color: #dce2ff;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-sortable-item-v2 {
-      color: #29304a;
-      background: #f8f9ff;
-      border-color: #dce2ff;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-priority-v2 {
-      color: #395afc;
-      border-color: #bec9ff;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-scope-v2 {
-      color: #29304a;
-      background-color: #f8f9ff;
-      border-color: #bec9ff;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-scope-v2:hover {
-      background-color: #eef2ff;
-      border-color: #8ca0ff;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-scope-v2:focus-visible {
-      border-color: #395afc;
-      box-shadow: 0 0 0 3px rgba(57, 90, 252, 0.14);
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-close-v2 {
-      color: #395afc;
-      background: #edf1ff;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-close-v2:hover {
-      color: #e9004c;
-      background: #fff0f5;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-reset-v2 {
-      color: #395afc;
-      background: #fff;
-      border-color: #aebcff;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-reset-v2:hover {
-      color: #e9004c;
-      background: #fff4f8;
-      border-color: #ed8aad;
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-theme-option-v2.active {
-      border-color: #395afc;
-      box-shadow: 0 0 0 2px rgba(57, 90, 252, 0.14);
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-size-option-v2.active {
-      border-color: #395afc;
-      box-shadow: 0 0 0 2px rgba(57, 90, 252, 0.14);
-    }
-
-    .power-browser-betty-theme-v2
-      .power-browser-settings-version-v2 {
-      color: #fff;
-    }
-
-    .power-browser-settings-dialog-v2[data-dialog-size="xs"] {
-      grid-template-columns: 190px minmax(0, 1fr);
-      width: min(780px, calc(100vw - 32px));
-      height: min(580px, calc(100vh - 32px));
-    }
-
-    .power-browser-settings-dialog-v2[data-dialog-size="sm"] {
-      grid-template-columns: 205px minmax(0, 1fr);
-      width: min(900px, calc(100vw - 32px));
-      height: min(660px, calc(100vh - 32px));
-    }
-
-    .power-browser-settings-dialog-v2[data-dialog-size="md"] {
-      grid-template-columns: 220px minmax(0, 1fr);
-      width: min(1000px, calc(100vw - 32px));
-      height: min(740px, calc(100vh - 32px));
-    }
-
-    .power-browser-settings-dialog-v2[data-dialog-size="lg"] {
-      grid-template-columns: 235px minmax(0, 1fr);
-      width: min(1100px, calc(100vw - 24px));
-      height: min(790px, calc(100vh - 24px));
-    }
-
-    .power-browser-settings-dialog-v2[data-dialog-size="xl"] {
-      grid-template-columns: 250px minmax(0, 1fr);
-      width: min(1200px, calc(100vw - 20px));
-      height: min(860px, calc(100vh - 20px));
-    }
-
-    .power-browser-settings-dialog-v2[data-text-size="xs"] {
-      --pb-settings-font-micro: 7.5px;
-      --pb-settings-font-small: 9px;
-      --pb-settings-font-body: 11px;
-      --pb-settings-font-input: 10px;
-      --pb-settings-font-title: 17px;
-      --pb-settings-font-large: 12px;
-    }
-
-    .power-browser-settings-dialog-v2[data-text-size="sm"] {
-      --pb-settings-font-micro: 8px;
-      --pb-settings-font-small: 10px;
-      --pb-settings-font-body: 12px;
-      --pb-settings-font-input: 11px;
-      --pb-settings-font-title: 18px;
-      --pb-settings-font-large: 13.5px;
-    }
-
-    .power-browser-settings-dialog-v2[data-text-size="lg"] {
-      --pb-settings-font-micro: 10px;
-      --pb-settings-font-small: 12.5px;
-      --pb-settings-font-body: 15px;
-      --pb-settings-font-input: 14px;
-      --pb-settings-font-title: 23px;
-      --pb-settings-font-large: 17px;
-    }
-
-    .power-browser-settings-dialog-v2[data-text-size="xl"] {
-      --pb-settings-font-micro: 11px;
-      --pb-settings-font-small: 14px;
-      --pb-settings-font-body: 17px;
-      --pb-settings-font-input: 16px;
-      --pb-settings-font-title: 26px;
-      --pb-settings-font-large: 19px;
-    }
-
-    .power-browser-settings-dialog-v2 .power-browser-settings-tab-v2,
-    .power-browser-settings-dialog-v2 .power-browser-settings-footer-v2,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-diagnostic-v2 strong {
-      font-size: var(--pb-settings-font-body);
-    }
-
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-brand-v2 strong {
-      font-size: var(--pb-settings-font-large);
-    }
-
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-heading-v2 h2 {
-      font-size: var(--pb-settings-font-title);
-    }
-
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-copy-v2 strong,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-info-title-v2 {
-      font-size: var(--pb-settings-font-large);
-    }
-
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-section-link-v2,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-description-v2,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-info-item-v2 dd,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-diagnostic-v2 span,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-operation-status-v2,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-brand-v2 span,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-feedback-v2,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-version-v2,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-theme-option-v2,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-size-option-v2 {
-      font-size: var(--pb-settings-font-small);
-    }
-
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-heading-v2 p,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-search-v2 input,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-section-v2,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-shortcut-v2,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-action-v2,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-reset-v2,
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-danger-button-v2 {
-      font-size: var(--pb-settings-font-input);
-    }
-
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-info-item-v2 dt {
-      font-size: var(--pb-settings-font-micro);
-    }
-
-    .power-browser-settings-dialog-v2
-      .power-browser-settings-badge-v2 {
-      font-size: var(--pb-settings-font-micro);
+      background: var(--pb-highlight-bg);
     }
 
     @media (max-width: 720px) {
-      .power-browser-settings-dialog-v2,
+      .power-browser-settings-dialog-v2[data-dialog-size],
       .power-browser-settings-dialog-v2.open {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         grid-template-rows: auto minmax(0, 1fr);
       }
 
       .power-browser-settings-sidebar-v2 {
-        padding: 14px;
+        gap: 10px;
+        padding: 12px;
+        border-right: 0;
+        border-bottom: 1px solid var(--pb-sidebar-border);
       }
 
-      .power-browser-settings-brand-v2,
-      .power-browser-settings-version-v2 {
+      .power-browser-settings-brand-v2 {
         display: none;
       }
 
       .power-browser-settings-tabs-v2 {
-        height: auto;
         flex: none;
         flex-direction: row;
         overflow-x: auto;
@@ -3868,80 +3443,40 @@
         touch-action: pan-x;
       }
 
-      .power-browser-settings-feedback-v2 {
-        width: auto;
-        flex: 0 0 auto;
-        margin-top: 8px;
-        text-align: center;
-      }
-
       .power-browser-settings-tab-v2 {
-        width: auto;
         white-space: nowrap;
       }
 
-      .power-browser-settings-section-links-v2 {
-        flex: none;
-        flex-direction: row;
-        padding: 0;
+      .power-browser-settings-header-v2 {
+        padding: 16px 68px 12px 20px;
       }
 
-      .power-browser-settings-section-link-v2 {
-        border-left: 0;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.16);
-        white-space: nowrap;
+      .power-browser-settings-close-v2 {
+        top: 16px;
+        right: 12px;
       }
 
-      .power-browser-settings-card-v2 {
-        grid-template-columns: minmax(0, 1fr);
+      .power-browser-settings-sections-v2,
+      .power-browser-settings-alert-v2,
+      .power-browser-settings-footer-v2 {
+        padding-right: 20px;
+        padding-left: 20px;
       }
 
-      .power-browser-settings-shortcut-v2 {
-        width: 100%;
-        box-sizing: border-box;
-      }
-
-      .power-browser-settings-scope-v2 {
-        width: min(220px, 42vw);
-        min-width: 180px;
-      }
-
-      .power-browser-settings-info-grid-v2 {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .power-browser-settings-diagnostics-v2 {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .power-browser-settings-danger-v2 {
-        align-items: stretch;
-        flex-direction: column;
-      }
-
-      .power-browser-settings-theme-picker-v2 {
-        width: 100%;
-      }
-
-      .power-browser-settings-size-picker-v2 {
-        width: 100%;
-      }
-
-      .power-browser-settings-choice-picker-v2 {
-        width: 100%;
-      }
-
-      .power-browser-education-body-v2 {
-        grid-template-columns: minmax(0, 1fr);
+      .power-browser-settings-content-v2 {
+        padding: 16px 20px 20px;
       }
 
       .power-browser-education-header-v2 {
+        padding: 16px 16px 20px 20px;
+      }
+
+      .power-browser-education-body-v2 {
         padding: 20px;
       }
 
       .power-browser-education-footer-v2 {
-        align-items: stretch;
-        flex-direction: column-reverse;
+        padding: 12px 20px 16px;
       }
     }
 
@@ -3982,5 +3517,346 @@
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
+      }
+    }
+
+    /* Next-gen action-step history controls and dialogs */
+    .power-browser-action-history-minimap {
+      overflow: visible !important;
+    }
+
+    .power-browser-action-history-controls {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      z-index: 25;
+      display: flex;
+      gap: 2px;
+      padding: 3px;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+      background: #fff;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+    }
+
+    .power-browser-action-history-controls button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      cursor: pointer;
+      opacity: 0.8;
+    }
+
+    .power-browser-action-history-controls button:hover:not(:disabled),
+    .power-browser-action-history-controls button:focus-visible:not(:disabled) {
+      background: #f3f4f6;
+      opacity: 1;
+      outline: none;
+    }
+
+    .power-browser-action-history-controls button:disabled {
+      cursor: not-allowed;
+      opacity: 0.3;
+    }
+
+    .power-browser-action-history-controls svg {
+      width: 14px;
+      height: 14px;
+      fill: #374151;
+    }
+
+    .power-browser-action-history-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483004;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: rgba(15, 23, 42, 0.4);
+    }
+
+    .power-browser-action-history-overlay[aria-hidden="true"] {
+      display: none;
+    }
+
+    .power-browser-action-history-dialog {
+      display: flex;
+      flex-direction: column;
+      width: min(620px, calc(100vw - 48px));
+      max-height: min(720px, calc(100vh - 48px));
+      padding: 20px;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      background: #fff;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.24);
+      color: #111827;
+    }
+
+    .power-browser-action-history-dialog > header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .power-browser-action-history-dialog h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+    }
+
+    .power-browser-action-history-dialog > header button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: #4b5563;
+      font-size: 24px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .power-browser-action-history-dialog > header button:hover {
+      background: #f3f4f6;
+      color: #111827;
+    }
+
+    .power-browser-action-history-dialog > p {
+      margin: 8px 0 16px;
+      color: #6b7280;
+      font-size: 13px;
+    }
+
+    .power-browser-action-history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;
+      overflow: auto;
+    }
+
+    .power-browser-action-history-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 11px 12px;
+      border: 1px solid #e5e7eb;
+      border-radius: 7px;
+      background: #fff;
+    }
+
+    .power-browser-action-history-copy {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      gap: 3px;
+    }
+
+    .power-browser-action-history-copy strong {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .power-browser-action-history-copy span {
+      color: #6b7280;
+      font-size: 12px;
+    }
+
+    .power-browser-action-history-row > button {
+      flex: 0 0 auto;
+      padding: 6px 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 5px;
+      background: #fff;
+      color: #374151;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .power-browser-action-history-row > button:hover:not(:disabled) {
+      border-color: #9ca3af;
+      background: #f9fafb;
+    }
+
+    .power-browser-action-history-row > button:disabled {
+      cursor: not-allowed;
+      opacity: 0.4;
+    }
+
+    .power-browser-action-history-empty {
+      padding: 28px 12px;
+      text-align: center !important;
+      color: #6b7280 !important;
+    }
+
+    .power-browser-action-version-save {
+      display: flex;
+      gap: 8px;
+      margin: 0 0 16px;
+    }
+
+    .power-browser-action-version-save input {
+      min-width: 0;
+      flex: 1;
+      padding: 8px 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      color: #111827;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .power-browser-action-version-save input:focus {
+      border-color: #6366f1;
+      box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.15);
+    }
+
+    .power-browser-action-version-save button,
+    .power-browser-action-version-actions button {
+      padding: 7px 11px;
+      border: 1px solid #d1d5db;
+      border-radius: 5px;
+      background: #fff;
+      color: #374151;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .power-browser-action-version-save button {
+      border-color: #4f46e5;
+      background: #4f46e5;
+      color: #fff;
+    }
+
+    .power-browser-action-version-save button:hover:not(:disabled) {
+      background: #4338ca;
+    }
+
+    .power-browser-action-version-actions {
+      display: flex;
+      flex: 0 0 auto;
+      gap: 6px;
+    }
+
+    .power-browser-action-version-actions button:hover:not(:disabled) {
+      border-color: #9ca3af;
+      background: #f9fafb;
+    }
+
+    .power-browser-action-version-actions button:last-child {
+      color: #dc2626;
+    }
+
+    .power-browser-action-version-save button:disabled,
+    .power-browser-action-version-actions button:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    /* Next-gen paste buttons on canvas edges */
+    .power-browser-action-step-edge-paste {
+      display: none;
+      overflow: visible;
+      pointer-events: none;
+    }
+
+    html.power-browser-action-step-edge-paste-shortcut-active
+      .power-browser-action-step-edge-paste {
+      display: block;
+      pointer-events: all;
+    }
+
+    .react-flow__edge:not(.inactive) > .power-browser-action-step-edge-paste,
+    .react-flow__edge:has(circle.scale-100)
+      > .power-browser-action-step-edge-paste {
+      display: none;
+      pointer-events: none;
+    }
+
+    .power-browser-action-step-edge-paste > div {
+      display: flex;
+      width: 32px;
+      height: 32px;
+      align-items: center;
+      justify-content: center;
+      transform-origin: center;
+    }
+
+    .power-browser-action-step-edge-paste > div.is-new {
+      animation: power-browser-edge-paste-in 0.18s ease-out;
+    }
+
+    .power-browser-action-step-edge-paste button {
+      display: flex;
+      width: 26px;
+      height: 26px;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      border: 2px dashed #5597ed;
+      border-radius: 999px;
+      background: #fff;
+      box-shadow: 0 2px 7px rgba(15, 23, 42, 0.18);
+      cursor: pointer;
+      transition:
+        transform 0.15s,
+        background 0.15s,
+        border-color 0.15s;
+    }
+
+    .power-browser-action-step-edge-paste button:hover,
+    .power-browser-action-step-edge-paste button:focus-visible {
+      transform: scale(1.12);
+      background: #eff6ff;
+      border-color: #2563eb;
+      outline: none;
+    }
+
+    .power-browser-action-step-edge-paste button:disabled {
+      cursor: wait;
+      opacity: 0.55;
+    }
+
+    .power-browser-action-step-edge-paste button.is-loading {
+      background: #f3f4f6;
+      border-color: #9ca3af;
+    }
+
+    .power-browser-action-step-edge-paste svg {
+      width: 12px;
+      height: 12px;
+      fill: #2563eb;
+    }
+
+    .power-browser-action-step-edge-paste button.is-loading svg {
+      fill: #9ca3af;
+    }
+
+    @keyframes power-browser-edge-paste-in {
+      from {
+        opacity: 0;
+        transform: scale(0.65);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1);
       }
     }

@@ -1,3 +1,15 @@
+  /**
+   * Builds a 24px stroke icon. Stroke icons set their own fill and stroke,
+   * so the rules that fill the older solid icons skip them.
+   *
+   * @param {string} path
+   * @param {number} [strokeWidth]
+   * @returns {string}
+   */
+  function createStrokeIcon(path, strokeWidth = 1.8) {
+    return `<svg class="power-browser-stroke-icon-v2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+  }
+
   const SvgIcons = Object.freeze({
     organization:
       '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.43 10.58v-1.5H11.9v1.5h1.53zm0 2.93v-1.45H11.9v1.45h1.53zM8.77 4.66V3.21H7.23v1.45h1.54zm0 2.98V6.15H7.23v1.49h1.54zm0 2.94v-1.5H7.23v1.5h1.54zm0 2.93v-1.45H7.23v1.45h1.54zM4.1 7.64V6.15H2.57v1.49H4.1zm0 2.94v-1.5H2.57v1.5H4.1zm0 2.93v-1.45H2.57v1.45H4.1zm6.23-5.87H15V15H1V4.66h4.67V3.21L8 1l2.33 2.21v4.43z"/></svg>',
@@ -13,7 +25,7 @@
     monitor:
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h20v14H14v2h4v2H6v-2h4v-2H2V3zm2 2v10h16V5H4zm3 7V9h2v3H7zm4 0V7h2v5h-2zm4 0V8h2v4h-2z"/></svg>',
     playground:
-      '<svg type="playground" viewBox="0 0 29.999 30" version="1.1" xmlns="http://www.w3.org/2000/svg"><path d="M4.08 22.864l-1.1-.636L15.248.98l1.1.636z"/><path d="M2.727 20.53h24.538v1.272H2.727z"/><path d="M15.486 28.332L3.213 21.246l.636-1.1 12.273 7.086zm10.662-18.47L13.874 2.777l.636-1.1 12.273 7.086z"/><path d="M3.852 9.858l-.636-1.1L15.5 1.67l.636 1.1z"/><path d="M25.922 22.864l-12.27-21.25 1.1-.636 12.27 21.25zM3.7 7.914h1.272v14.172H3.7zm21.328 0H26.3v14.172h-1.272z"/><path d="M15.27 27.793l-.555-.962 10.675-6.163.555.962z"/><path d="M27.985 22.5a2.68 2.68 0 0 1-3.654.981 2.68 2.68 0 0 1-.981-3.654 2.68 2.68 0 0 1 3.654-.981c1.287.743 1.724 2.375.98 3.654M6.642 10.174a2.68 2.68 0 0 1-3.654.981A2.68 2.68 0 0 1 2.007 7.5a2.68 2.68 0 0 1 3.654-.981 2.68 2.68 0 0 1 .981 3.654M2.015 22.5a2.68 2.68 0 0 1 .981-3.654 2.68 2.68 0 0 1 3.654.981 2.68 2.68 0 0 1-.981 3.654c-1.287.735-2.92.3-3.654-.98m21.343-12.326a2.68 2.68 0 0 1 .981-3.654 2.68 2.68 0 0 1 3.654.981 2.68 2.68 0 0 1-.981 3.654 2.68 2.68 0 0 1-3.654-.981M15 30a2.674 2.674 0 1 1 2.674-2.673A2.68 2.68 0 0 1 15 30m0-24.652a2.67 2.67 0 0 1-2.674-2.674 2.67 2.67 0 1 1 5.347 0A2.67 2.67 0 0 1 15 5.347"/></svg>',
+      '<svg type="playground" viewBox="0 0 29.999 30" aria-hidden="true"><path d="M4.08 22.864l-1.1-.636L15.248.98l1.1.636z"/><path d="M2.727 20.53h24.538v1.272H2.727z"/><path d="M15.486 28.332L3.213 21.246l.636-1.1 12.273 7.086zm10.662-18.47L13.874 2.777l.636-1.1 12.273 7.086z"/><path d="M3.852 9.858l-.636-1.1L15.5 1.67l.636 1.1z"/><path d="M25.922 22.864l-12.27-21.25 1.1-.636 12.27 21.25zM3.7 7.914h1.272v14.172H3.7zm21.328 0H26.3v14.172h-1.272z"/><path d="M15.27 27.793l-.555-.962 10.675-6.163.555.962z"/><path d="M27.985 22.5a2.68 2.68 0 0 1-3.654.981 2.68 2.68 0 0 1-.981-3.654 2.68 2.68 0 0 1 3.654-.981c1.287.743 1.724 2.375.98 3.654M6.642 10.174a2.68 2.68 0 0 1-3.654.981A2.68 2.68 0 0 1 2.007 7.5a2.68 2.68 0 0 1 3.654-.981 2.68 2.68 0 0 1 .981 3.654M2.015 22.5a2.68 2.68 0 0 1 .981-3.654 2.68 2.68 0 0 1 3.654.981 2.68 2.68 0 0 1-.981 3.654c-1.287.735-2.92.3-3.654-.98m21.343-12.326a2.68 2.68 0 0 1 .981-3.654 2.68 2.68 0 0 1 3.654.981 2.68 2.68 0 0 1-.981 3.654 2.68 2.68 0 0 1-3.654-.981M15 30a2.674 2.674 0 1 1 2.674-2.673A2.68 2.68 0 0 1 15 30m0-24.652a2.67 2.67 0 0 1-2.674-2.674 2.67 2.67 0 1 1 5.347 0A2.67 2.67 0 0 1 15 5.347"/></svg>',
     copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v12h2V3h12V1zm4 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h12v14z"/></svg>',
     search:
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 1 0 4.9 14.32L20.59 22 22 20.59l-5.68-5.69A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg>',
@@ -26,7 +38,7 @@
     action:
       '<svg viewBox="0 0 14 14" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M5.69976 0.33991C5.82627 0.12906 6.05412 0.00005 6.3 0.00005L11.9 0.00005C12.16215 0.00005 12.40243 0.1466 12.52239 0.37975C12.64235 0.6129 12.62196 0.89355 12.46962 1.10692L9.41019 4.90005H11.2C11.48306 4.90005 11.73839 5.0706 11.84671 5.33217C11.95504 5.59374 11.89519 5.89482 11.69499 6.09502L3.99499 13.79499C3.75223 14.0378 3.36923 14.06869 3.09072 13.86787C2.81221 13.66715 2.72038 13.29405 2.87392 12.98701L5.16738 8.40004H2.10002C1.84783 8.40004 1.61514 8.26439 1.49088 8.04493C1.36663 7.82548 1.37002 7.55615 1.49978 7.3399L5.69976 0.33991Z"/></svg>',
     nextgenPage:
-      '<svg viewBox="0 0 14 14" aria-hidden="true" fill="none"><g transform="translate(-0.05 -0.05) scale(0.94)"><path id="path6" d="m 8.8671875,2.2148438 a 0.5,0.5 0 0 0 -0.5,0.5 v 2.3242187 c 0,0.4967234 0.4134448,0.9101562 0.9101563,0.9101562 h 2.3242192 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 H 9.3671875 V 2.7148438 a 0.5,0.5 0 0 0 -0.5,-0.5 z m -6.4960937,0 c -0.8366244,0 -1.52539067,0.6887335 -1.52539067,1.5253906 V 13.3125 c 0,0.836624 0.69068667,1.525391 1.52734377,1.525391 h 8.2031251 c 0.836624,0 1.525391,-0.688767 1.525391,-1.525391 V 5.2773437 c 0,-0.2411254 -0.09496,-0.4738681 -0.265625,-0.6445312 L 9.6835938,2.4804688 C 9.5131221,2.3099971 9.2803659,2.2148438 9.0390625,2.2148438 Z m 0,1 H 9.0039063 L 11.101563,5.3125 v 8 c 0,0.296126 -0.229266,0.525391 -0.525391,0.525391 H 2.3730469 c -0.296218,0 -0.5273438,-0.229265 -0.5273438,-0.525391 V 3.7402344 c 0,-0.296218 0.229265,-0.5253906 0.5253907,-0.5253906 z M 4.0820312,0.16210937 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.50000003 h 6.2871098 l 2.785156,2.7851562 v 8.3378904 a 0.5,0.5 0 0 0 0.5,0.5 0.5,0.5 0 0 0 0.5,-0.5 V 3.7402344 A 0.50005,0.50005 0 0 0 14.007813,3.3867188 L 10.929688,0.30859375 A 0.50005,0.50005 0 0 0 10.576172,0.16210937 Z m 0,5.47070313 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.5 h 2.0507813 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 z m 0,2.734375 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.5 H 4.765625 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 z m 0,2.7343755 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.5 h 4.7851563 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 z" baseline-shift="baseline" display="inline" overflow="visible" vector-effect="none" fill="#000000" stroke-linecap="round" stroke-linejoin="round" enable-background="accumulate" stop-color="#000000" stop-opacity="1" opacity="1"></path></g></svg>',
+      '<svg viewBox="0 0 14 14" aria-hidden="true" fill="none"><g transform="translate(-0.05 -0.05) scale(0.94)"><path id="path6" d="m 8.8671875,2.2148438 a 0.5,0.5 0 0 0 -0.5,0.5 v 2.3242187 c 0,0.4967234 0.4134448,0.9101562 0.9101563,0.9101562 h 2.3242192 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 H 9.3671875 V 2.7148438 a 0.5,0.5 0 0 0 -0.5,-0.5 z m -6.4960937,0 c -0.8366244,0 -1.52539067,0.6887335 -1.52539067,1.5253906 V 13.3125 c 0,0.836624 0.69068667,1.525391 1.52734377,1.525391 h 8.2031251 c 0.836624,0 1.525391,-0.688767 1.525391,-1.525391 V 5.2773437 c 0,-0.2411254 -0.09496,-0.4738681 -0.265625,-0.6445312 L 9.6835938,2.4804688 C 9.5131221,2.3099971 9.2803659,2.2148438 9.0390625,2.2148438 Z m 0,1 H 9.0039063 L 11.101563,5.3125 v 8 c 0,0.296126 -0.229266,0.525391 -0.525391,0.525391 H 2.3730469 c -0.296218,0 -0.5273438,-0.229265 -0.5273438,-0.525391 V 3.7402344 c 0,-0.296218 0.229265,-0.5253906 0.5253907,-0.5253906 z M 4.0820312,0.16210937 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.50000003 h 6.2871098 l 2.785156,2.7851562 v 8.3378904 a 0.5,0.5 0 0 0 0.5,0.5 0.5,0.5 0 0 0 0.5,-0.5 V 3.7402344 A 0.50005,0.50005 0 0 0 14.007813,3.3867188 L 10.929688,0.30859375 A 0.50005,0.50005 0 0 0 10.576172,0.16210937 Z m 0,5.47070313 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.5 h 2.0507813 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 z m 0,2.734375 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.5 H 4.765625 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 z m 0,2.7343755 a 0.5,0.5 0 0 0 -0.4999999,0.5 0.5,0.5 0 0 0 0.4999999,0.5 h 4.7851563 a 0.5,0.5 0 0 0 0.5,-0.5 0.5,0.5 0 0 0 -0.5,-0.5 z" baseline-shift="baseline" display="inline" overflow="visible" vector-effect="none" fill="currentColor" stroke-linecap="round" stroke-linejoin="round" enable-background="accumulate" stop-color="currentColor" stop-opacity="1" opacity="1"></path></g></svg>',
     nextgenModel:
       '<svg viewBox="0 0 14 14" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M0.70004 3.50005V2.10005C0.70004 0.94026 3.52063 0.00005 7.00001 0.00005C10.47935 0.00005 13.3 0.94026 13.3 2.10005V3.50005C13.3 4.65985 10.47935 5.60005 7.00001 5.60005C3.52063 5.60005 0.70004 4.65985 0.70004 3.50005ZM7.00001 6.82511C10.47935 6.82511 13.3 5.88492 13.3 4.72511V7.70011C13.3 8.8599 10.47935 9.80009 7.00001 9.80009C3.52063 9.80009 0.70004 8.8599 0.70004 7.70011V4.72511C0.70004 5.88492 3.52063 6.82511 7.00001 6.82511ZM13.3 8.92509C13.3 10.0849 10.47935 11.02509 7.00001 11.02509C3.52063 11.02509 0.70004 10.0849 0.70004 8.92509V11.90009C0.70004 13.0599 3.52063 14.00009 7.00001 14.00009C10.47935 14.00009 13.3 13.0599 13.3 11.90009V8.92509Z"/></svg>',
     logs:
@@ -39,45 +51,170 @@
       '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4.90002 1.39999C4.90002 1.01339 4.58661 0.69999 4.20002 0.69999C3.81342 0.69999 3.50002 1.01339 3.50002 1.39999V2.09999H0.70001C0.31341 2.09999 0.00001 2.41339 0.00001 2.79999C0.00001 3.18659 0.31341 3.49999 0.70001 3.49999H6.07336C5.94006 3.83708 5.75548 4.23253 5.52791 4.65294C5.15109 5.34909 4.66989 6.08878 4.13271 6.72956C4.11625 6.71353 4.09949 6.69702 4.08249 6.68001C3.77226 6.36979 3.38491 5.90453 3.07611 5.28694C2.90322 4.94115 2.48275 4.801 2.13696 4.97389C1.79118 5.14678 1.65102 5.56726 1.82391 5.91304C2.21511 6.69545 2.70277 7.28019 3.09254 7.66996C3.11847 7.6959 3.14401 7.721 3.16908 7.74528C2.46015 8.43978 1.87771 8.90286 1.17865 9.13588C0.81189 9.2582 0.61368 9.65457 0.73594 10.02137C0.85819 10.38809 1.25461 10.58636 1.62138 10.46404C2.64963 10.1213 3.45065 9.44003 4.23138 8.66511C4.2923 8.71525 4.35753 8.76768 4.4265 8.82131C4.84103 9.14366 5.44064 9.55141 6.07865 9.76404C6.44542 9.88636 6.84183 9.68809 6.96409 9.32137C7.08634 8.95458 6.88813 8.55817 6.52137 8.43591C6.10938 8.29858 5.659 8.00629 5.28602 7.7162C5.25428 7.6915 5.22346 7.66712 5.19364 7.64317C5.81116 6.90903 6.3471 6.08054 6.75911 5.3194C7.0193 4.83872 7.23544 4.37502 7.39414 3.96666C7.45561 3.8085 7.5113 3.65154 7.55799 3.49999H8.40002C8.78658 3.49999 9.1 3.18659 9.1 2.79999C9.1 2.41339 8.78658 2.09999 8.40002 2.09999H4.90002V1.39999Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M8.40002 5.59999C8.01342 5.59999 7.70002 5.91339 7.70002 6.29999V12.6C7.70002 12.98657 8.01342 13.3 8.40002 13.3H11.69998C12.9598 13.3 14 12.29183 14 11.025C14 10.18316 13.54071 9.4556 12.86285 9.06211C13.07644 8.7176 13.19999 8.31166 13.19999 7.87499C13.19999 6.60819 12.15987 5.59999 10.90005 5.59999H8.40002ZM11.79999 7.87499C11.79999 8.34788 11.40746 8.74999 10.90005 8.74999H9.1V6.99999H10.90005C11.40746 6.99999 11.79999 7.4021 11.79999 7.87499ZM11.69998 10.15H9.1V11.9H11.69998C12.20747 11.9 12.6 11.49785 12.6 11.025C12.6 10.55206 12.20747 10.15 11.69998 10.15Z"/></svg>',
     theme:
       '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M12.63124 0.00011C12.99629 0.00011 13.31566 0.1212 13.58936 0.36339C13.86315 0.60558 14 0.90896 14 1.27355C14 1.60167 13.88266 1.99489 13.64807 2.45323C11.91698 5.72927 10.70466 7.68761 10.01114 8.32823C9.50539 8.80215 8.93708 9.03919 8.30617 9.03919C7.64918 9.03919 7.08475 8.7983 6.61287 8.31652C6.141 7.83474 5.90505 7.26313 5.90505 6.60167C5.90505 5.935 6.14491 5.38292 6.62461 4.94542L11.61449 0.42198C11.92214 0.14073 12.26111 0.00011 12.63124 0.00011ZM5.52182 8.07824C5.72517 8.47407 6.00282 8.81265 6.35478 9.09388C6.70673 9.3751 7.09909 9.57302 7.53186 9.68765L7.53968 10.24231C7.56054 11.35164 7.22292 12.25534 6.52684 12.95324C5.83075 13.65114 4.92219 14.00009 3.80116 14.00009C3.15982 14.00009 2.59148 13.87899 2.09613 13.63679C1.60079 13.39467 1.20321 13.06261 0.9034 12.64077C0.60359 12.21885 0.37808 11.74233 0.22687 11.21102C0.07566 10.67981 0.00005 10.10686 0.00005 9.49226C0.03655 9.51834 0.14344 9.59647 0.32072 9.72668C0.498 9.85688 0.65964 9.97272 0.80564 10.07431C0.95163 10.1759 1.10545 10.27093 1.26709 10.35947C1.42873 10.44802 1.54865 10.4923 1.62686 10.4923C1.84064 10.4923 1.98403 10.39596 2.05703 10.2032C2.18738 9.8595 2.33728 9.56655 2.50674 9.32435C2.6762 9.08215 2.8574 8.88422 3.05032 8.73057C3.24324 8.57693 3.47267 8.45323 3.73859 8.35948C4.00451 8.26573 4.27304 8.19933 4.54416 8.16027C4.8153 8.1212 5.14119 8.09386 5.52182 8.07824Z"/></svg>',
+    check: createStrokeIcon("M5 12l4 4 10-10", 2.4),
+    chevronDown: createStrokeIcon("M6 9l6 6 6-6", 2),
+    close: createStrokeIcon("M6 6l12 12M18 6L6 18", 2),
+    arrowUp: createStrokeIcon("M12 19V6M6 12l6-6 6 6"),
+    eye: createStrokeIcon(
+      "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z",
+    ),
+    keyboard: createStrokeIcon(
+      "M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8",
+    ),
+    sliders: createStrokeIcon("M4 7h8M16 7h4M4 17h4M12 17h8M14 5v4M10 15v4"),
+    info: createStrokeIcon("M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v6M12 7.5h.01"),
+    cube: createStrokeIcon("M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"),
+    bolt: createStrokeIcon("M13 3L5 14h6l-1 7 8-11h-6z"),
+    layout: createStrokeIcon("M3 4h18v16H3zM3 9h18M9 9v11"),
+    window: createStrokeIcon("M3 5h18v14H3zM3 9h18M6.5 7h.01"),
+    cog: createStrokeIcon(
+      "M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1",
+    ),
+    external:
+      '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2h5v5h-1.5V4.56L7.53 9.53 6.47 8.47l4.97-4.97H9V2Z"/><path d="M3.5 3H7v1.5H3.5v8h8V9H13v3.5A1.5 1.5 0 0 1 11.5 14h-8A1.5 1.5 0 0 1 2 12.5v-8A1.5 1.5 0 0 1 3.5 3Z"/></svg>',
   });
 
-  const themeAwareNextgenPageIcon = SvgIcons.nextgenPage.replaceAll(
-    "#000000",
-    "currentColor",
-  );
+  /**
+   * Navigator bar groups in display order. The bar draws a divider between
+   * neighbouring groups that have a visible item.
+   */
+  const NavigatorGroups = Object.freeze(["context", "destinations", "tools"]);
 
+  /**
+   * Navigator bar items in display order within their group. The sandbox
+   * switcher and environment badge follow the context items, and the
+   * settings button follows the tools. In the labels mode, destinations and
+   * items with `showLabel` show their label; every other item stays an icon.
+   */
   const NavigatorItems = Object.freeze([
-    { id: "organizationButton", label: "Organization", icon: SvgIcons.organization },
-    { id: "homePageButton", label: "Home page", icon: SvgIcons.home },
-    { id: "buttonRuntime", label: "Runtime", icon: SvgIcons.runtime, dynamic: true },
-    { id: "buttonPagebuilder", label: "Page Builder", icon: SvgIcons.page, dynamic: true },
-    { id: "buttonProcoderMode", label: "Pro-coder-mode", icon: SvgIcons.code, dynamic: true },
-    { id: "backOfficeButton", label: "Backoffice", icon: SvgIcons.backoffice },
-    { id: "b5Models", label: "B5 models", icon: SvgIcons.model },
-    { id: "monitoringButton", label: "Monitoring", icon: SvgIcons.monitor },
-    { id: "playgroundButton", label: "Playground", icon: SvgIcons.playground },
-    { id: "buttonCopyBearer", label: "Bearer", icon: SvgIcons.copy, dynamic: true, button: true },
-    { id: "nextgenActionsButton", label: "Actions", icon: SvgIcons.action, dynamic: true },
-    { id: "nextgenPagesButton", label: "Pages", icon: themeAwareNextgenPageIcon, dynamic: true },
-    { id: "nextgenModelsButton", label: "Models", icon: SvgIcons.nextgenModel, dynamic: true },
-    { id: "nextgenLogsButton", label: "Logs", icon: SvgIcons.logs, dynamic: true },
-    { id: "nextgenConfigurationsButton", label: "Configurations", icon: SvgIcons.configurations, dynamic: true },
-    { id: "nextgenRolesButton", label: "Roles and permissions", icon: SvgIcons.roles, dynamic: true },
-    { id: "nextgenTranslationsButton", label: "Translations", icon: SvgIcons.translate, dynamic: true },
-    { id: "nextgenThemeBuilderButton", label: "Theme builder", icon: SvgIcons.theme, dynamic: true },
-    { id: "buttonRuntimeModelSearch", label: "Quick switcher+", icon: SvgIcons.search, dynamic: true, button: true },
+    { id: "organizationButton", label: "Organization", icon: SvgIcons.organization, group: "context" },
+    { id: "homePageButton", label: "Home page", icon: SvgIcons.home, group: "context" },
+    { id: "buttonRuntime", label: "Runtime", icon: SvgIcons.runtime, group: "destinations", dynamic: true },
+    { id: "buttonPagebuilder", label: "Page Builder", icon: SvgIcons.page, group: "destinations", dynamic: true },
+    { id: "buttonProcoderMode", label: "Pro-coder-mode", icon: SvgIcons.code, group: "destinations", dynamic: true },
+    { id: "backOfficeButton", label: "Backoffice", icon: SvgIcons.backoffice, group: "destinations" },
+    { id: "b5Models", label: "B5 models", icon: SvgIcons.model, group: "destinations" },
+    { id: "monitoringButton", label: "Monitoring", icon: SvgIcons.monitor, group: "destinations" },
+    { id: "playgroundButton", label: "Playground", icon: SvgIcons.playground, group: "destinations" },
+    { id: "nextgenActionsButton", label: "Actions", icon: SvgIcons.action, group: "destinations", dynamic: true },
+    { id: "nextgenPagesButton", label: "Pages", icon: SvgIcons.nextgenPage, group: "destinations", dynamic: true },
+    { id: "nextgenModelsButton", label: "Models", icon: SvgIcons.nextgenModel, group: "destinations", dynamic: true },
+    { id: "nextgenLogsButton", label: "Logs", icon: SvgIcons.logs, group: "destinations", dynamic: true },
+    { id: "nextgenConfigurationsButton", label: "Configurations", icon: SvgIcons.configurations, group: "destinations", dynamic: true },
+    { id: "nextgenRolesButton", label: "Roles and permissions", icon: SvgIcons.roles, group: "destinations", dynamic: true },
+    { id: "nextgenTranslationsButton", label: "Translations", icon: SvgIcons.translate, group: "destinations", dynamic: true },
+    { id: "nextgenThemeBuilderButton", label: "Theme builder", icon: SvgIcons.theme, group: "destinations", dynamic: true },
+    { id: "buttonRuntimeModelSearch", label: "Quick switcher+", icon: SvgIcons.search, group: "tools", dynamic: true, button: true, showLabel: true },
+    { id: "buttonCopyBearer", label: "Bearer", icon: SvgIcons.copy, group: "tools", dynamic: true, button: true },
   ]);
 
   const SettingsTabs = Object.freeze([
-    { id: "info", label: "Info" },
-    { id: "general", label: "General" },
-    { id: "betty5", label: "Betty 5" },
-    { id: "nextgen", label: "Next-gen" },
-    { id: "uiBuilder", label: "UI builder" },
-    { id: "runtime", label: "Runtime" },
-    { id: "shortcuts", label: "Shortcuts" },
-    { id: "settings", label: "Settings" },
+    {
+      id: "info",
+      label: "Info",
+      icon: SvgIcons.info,
+      description:
+        "Application, sandbox and runtime artifact details for the current page.",
+    },
+    {
+      id: "general",
+      label: "General",
+      icon: SvgIcons.sliders,
+      description:
+        "Choose which navigation tools are visible and how Quick switcher+ behaves.",
+    },
+    {
+      id: "betty5",
+      label: "Betty 5",
+      icon: SvgIcons.cube,
+      description: "Legacy Betty 5 behavior and editor preferences.",
+    },
+    {
+      id: "nextgen",
+      label: "Next-gen",
+      icon: SvgIcons.bolt,
+      description:
+        "Action, Page Builder and log tooling for Next-gen applications.",
+    },
+    {
+      id: "uiBuilder",
+      label: "UI builder",
+      icon: SvgIcons.layout,
+      description: "Tools for the Betty 5 UI Builder preview.",
+    },
+    {
+      id: "runtime",
+      label: "Runtime",
+      icon: SvgIcons.window,
+      description: "Runtime navigation, authentication and search behavior.",
+    },
+    {
+      id: "shortcuts",
+      label: "Shortcuts",
+      icon: SvgIcons.keyboard,
+      description: "Capture the keyboard combinations that fit your workflow.",
+    },
+    {
+      id: "settings",
+      label: "Settings",
+      icon: SvgIcons.cog,
+      description:
+        "Power Browser appearance, settings behavior and reset controls.",
+    },
   ]);
+
+  /**
+   * A navigation-visibility toggle. Its stored "…Hidden" value is the
+   * inverse of the "Show …" switch in the dialog.
+   */
+  function createShowShortcutToggle({ defaultValue = false, ...definition }) {
+    return {
+      ...definition,
+      type: "toggle",
+      defaultValue,
+      invertedValue: true,
+    };
+  }
+
+  function createFeatureFlagToggle({
+    key,
+    tab,
+    section,
+    label,
+    flag,
+    defaultValue = false,
+    siteType = SiteType.NEXTGEN,
+  }) {
+    return {
+      key,
+      tab,
+      section,
+      badge: "Feature flag",
+      label,
+      description: flag,
+      type: "toggle",
+      defaultValue,
+      flag,
+      siteTypes: [siteType],
+    };
+  }
+
+  function createNextgenNavigationToggle(
+    key,
+    label,
+    defaultValue = false,
+    destination = `${label} overview`,
+  ) {
+    return {
+      key,
+      tab: "nextgen",
+      section: "Navigation",
+      label: `Show ${label} shortcut`,
+      description: `Add the Next-gen ${destination} to the Power Browser navigation bar.`,
+      type: "toggle",
+      defaultValue,
+    };
+  }
 
   const SettingsDefinitions = Object.freeze([
     {
@@ -113,16 +250,6 @@
       defaultValue: "default",
     },
     {
-      key: "settingsSectionsExpandedByDefault",
-      tab: "settings",
-      section: "Appearance",
-      label: "Expand settings sections",
-      description:
-        "Always show section shortcuts below every settings tab.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
       key: "settingsDialogSize",
       tab: "settings",
       section: "Appearance",
@@ -144,26 +271,20 @@
       sizeKind: "text",
       defaultValue: "md",
     },
-    {
+    createShowShortcutToggle({
       key: "buttonOrganizationHidden",
       tab: "general",
       section: "Navigation visibility",
       label: "Show Organization shortcut",
       description: "Show the My Betty Blocks application shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createShowShortcutToggle({
       key: "sandboxSwitcherHidden",
       tab: "general",
       section: "Navigation visibility",
       label: "Show sandbox switcher",
       description: "Show the application-family sandbox selector.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
+    }),
     {
       key: "sandboxSwitcherShowApplicationName",
       tab: "general",
@@ -175,26 +296,20 @@
       defaultValue: true,
       enabledWhenIconOnly: true,
     },
-    {
+    createShowShortcutToggle({
       key: "buttonHomePageHidden",
       tab: "general",
       section: "Navigation visibility",
       label: "Show Home page shortcut",
       description: "Show the runtime home page shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createShowShortcutToggle({
       key: "buttonPlaygroundHidden",
       tab: "general",
       section: "Navigation visibility",
       label: "Show Playground shortcut",
       description: "Show the GraphQL playground shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
+    }),
     {
       key: "environmentSafetyBadge",
       tab: "general",
@@ -204,36 +319,28 @@
       type: "toggle",
       defaultValue: false,
     },
-    {
+    createShowShortcutToggle({
       key: "buttonBackOfficeHidden",
       tab: "betty5",
       section: "Navigation visibility",
       label: "Show Backoffice shortcut",
       description: "Show the Betty 5 back-office shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createShowShortcutToggle({
       key: "buttonB5Models",
       tab: "betty5",
       section: "Navigation visibility",
       label: "Show B5 models shortcut",
       description: "Show the legacy model overview shortcut.",
-      type: "toggle",
       defaultValue: true,
-      invertedValue: true,
-    },
-    {
+    }),
+    createShowShortcutToggle({
       key: "buttonB5Monitoring",
       tab: "betty5",
       section: "Navigation visibility",
       label: "Show Monitoring shortcut",
       description: "Show the application monitoring shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
+    }),
     {
       key: "extraHotfix",
       tab: "betty5",
@@ -281,17 +388,22 @@
       defaultValue: true,
     },
     {
+      key: "extraB5ModernBackoffice",
+      tab: "betty5",
+      section: "Editor preferences",
+      label: "Modern back office style",
+      description:
+        "Show the classic Betty 5 back office in a cleaner, modern style in the colours of the selected theme, instead of its original look.",
+      type: "toggle",
+      defaultValue: true,
+    },
+    createFeatureFlagToggle({
       key: "featureFlagWorkflows",
       tab: "nextgen",
       section: "Actions",
-      badge: "Feature flag",
       label: "Workflows",
-      description: "workflows",
-      type: "toggle",
-      defaultValue: false,
       flag: "workflows",
-      siteTypes: [SiteType.NEXTGEN],
-    },
+    }),
     {
       key: "nextgenEditableActionPlayground",
       tab: "nextgen",
@@ -384,146 +496,62 @@
       min: 1,
       max: 50,
     },
-    {
-      key: "nextgenNavigationActions",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Actions shortcut",
-      description: "Add the Next-gen Actions overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
-      key: "nextgenNavigationPages",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Pages shortcut",
-      description: "Add the Next-gen Pages overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
-      key: "nextgenNavigationModels",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Models shortcut",
-      description: "Add the Next-gen Models overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
-      key: "nextgenNavigationLogs",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Logs shortcut",
-      description: "Add the Next-gen Logs overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: true,
-    },
-    {
-      key: "nextgenNavigationConfigurations",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Configurations shortcut",
-      description: "Add the Next-gen Configurations overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
-      key: "nextgenNavigationRoles",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Roles and permissions shortcut",
-      description: "Add the Next-gen Roles and permissions overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
-      key: "nextgenNavigationTranslations",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Translations shortcut",
-      description: "Add the Next-gen Translations overview to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
-      key: "nextgenNavigationThemeBuilder",
-      tab: "nextgen",
-      section: "Navigation",
-      label: "Show Theme builder shortcut",
-      description: "Add the Next-gen Theme builder to the Power Browser navigation bar.",
-      type: "toggle",
-      defaultValue: false,
-    },
-    {
+    createNextgenNavigationToggle("nextgenNavigationActions", "Actions"),
+    createNextgenNavigationToggle("nextgenNavigationPages", "Pages"),
+    createNextgenNavigationToggle("nextgenNavigationModels", "Models"),
+    createNextgenNavigationToggle("nextgenNavigationLogs", "Logs", true),
+    createNextgenNavigationToggle("nextgenNavigationConfigurations", "Configurations"),
+    createNextgenNavigationToggle("nextgenNavigationRoles", "Roles and permissions"),
+    createNextgenNavigationToggle("nextgenNavigationTranslations", "Translations"),
+    createNextgenNavigationToggle(
+      "nextgenNavigationThemeBuilder",
+      "Theme builder",
+      false,
+      "Theme builder",
+    ),
+    createShowShortcutToggle({
       key: "buttonRuntimeHidden",
       tab: "nextgen",
       section: "Page builder",
       label: "Show Runtime shortcut",
       description: "Show the current Page Builder page’s runtime shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createShowShortcutToggle({
       key: "buttonProcoderModeHidden",
       tab: "nextgen",
       section: "Page builder",
       label: "Show Pro-coder-mode shortcut",
       description: "Show the Page Builder to Pro-coder-mode shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createFeatureFlagToggle({
       key: "featureFlagTreeV1",
       tab: "nextgen",
       section: "Page builder",
-      badge: "Feature flag",
       label: "Tree V1",
-      description: "treeV1",
-      type: "toggle",
-      defaultValue: false,
       flag: "treeV1",
-      siteTypes: [SiteType.NEXTGEN],
-    },
-    {
+    }),
+    createFeatureFlagToggle({
       key: "featureFlagPageScore",
       tab: "nextgen",
       section: "Page builder",
-      badge: "Feature flag",
       label: "Page Score",
-      description: "pageScore",
-      type: "toggle",
-      defaultValue: true,
       flag: "pageScore",
-      siteTypes: [SiteType.NEXTGEN],
-    },
-    {
+      defaultValue: true,
+    }),
+    createFeatureFlagToggle({
       key: "featureFlagV1FilterOption",
       tab: "nextgen",
       section: "Page builder",
-      badge: "Feature flag",
       label: "Filter Option V1",
-      description: "V1_FILTER_OPTION",
-      type: "toggle",
-      defaultValue: false,
       flag: "V1_FILTER_OPTION",
-      siteTypes: [SiteType.NEXTGEN],
-    },
-    {
+    }),
+    createFeatureFlagToggle({
       key: "featureFlagDisplayLogicV1",
       tab: "nextgen",
       section: "Page builder",
-      badge: "Feature flag",
       label: "Display Logic V1",
-      description: "DISPLAY_LOGIC_V1",
-      type: "toggle",
-      defaultValue: false,
       flag: "DISPLAY_LOGIC_V1",
-      siteTypes: [SiteType.NEXTGEN],
-    },
+    }),
     {
       key: "nextgenLogDumpDownloader",
       tab: "nextgen",
@@ -542,48 +570,36 @@
       type: "toggle",
       defaultValue: true,
     },
-    {
+    createShowShortcutToggle({
       key: "buttonPagebuilderHidden",
       tab: "runtime",
       section: "Navigation",
       label: "Show Page Builder shortcut",
       description: "Show the runtime-to-Page-Builder shortcut.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createShowShortcutToggle({
       key: "buttonCopyBearerHidden",
       tab: "runtime",
       section: "Navigation",
       label: "Show Bearer shortcut",
       description: "Show the runtime bearer-token copy button.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
-    {
+    }),
+    createFeatureFlagToggle({
       key: "featureFlagInteractionDebug",
       tab: "runtime",
       section: "Debugging",
-      badge: "Feature flag",
       label: "Interactions debug",
-      description: "INTERACTIONS_DEBUG",
-      type: "toggle",
-      defaultValue: true,
       flag: "INTERACTIONS_DEBUG",
-      siteTypes: [SiteType.RUNTIME],
-    },
-    {
+      defaultValue: true,
+      siteType: SiteType.RUNTIME,
+    }),
+    createShowShortcutToggle({
       key: "buttonRuntimeModelSearchHidden",
       tab: "general",
       section: "Quick switcher+",
       label: "Show Quick switcher+",
       description: "Show the unified navigation and entity switcher button.",
-      type: "toggle",
-      defaultValue: false,
-      invertedValue: true,
-    },
+    }),
     {
       key: "runtimeSearchResultTypes",
       tab: "general",

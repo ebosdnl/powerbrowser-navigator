@@ -96,6 +96,17 @@
     return true;
   }
 
+  const POWER_BROWSER_THEMES = Object.freeze(["light", "dark", "betty"]);
+
+  /**
+   * Returns the theme, or the light theme for a value that is not one.
+   *
+   * @returns {"light"|"dark"|"betty"}
+   */
+  function normalizePowerBrowserTheme(theme) {
+    return POWER_BROWSER_THEMES.includes(theme) ? theme : "light";
+  }
+
   /**
    * Returns the selected theme and migrates the former dark-mode toggle.
    *
@@ -103,7 +114,7 @@
    */
   function getPowerBrowserTheme(editable = false) {
     const storedTheme = GM_getValue("themeMode", null);
-    if (!["light", "dark", "betty"].includes(storedTheme)) {
+    if (!POWER_BROWSER_THEMES.includes(storedTheme)) {
       const legacyDarkMode = GM_getValue("themeDarkMode", null);
       if (legacyDarkMode !== null) {
         GM_setValue(
@@ -114,12 +125,11 @@
       }
     }
 
-    const selectedTheme = editable
-      ? getEditableSettingValue("themeMode")
-      : getSettingValue("themeMode");
-    return ["light", "dark", "betty"].includes(selectedTheme)
-      ? selectedTheme
-      : "light";
+    return normalizePowerBrowserTheme(
+      editable
+        ? getEditableSettingValue("themeMode")
+        : getSettingValue("themeMode"),
+    );
   }
 
   const SETTINGS_SIZE_VALUES = Object.freeze([
@@ -172,7 +182,17 @@
       "aria-label",
       "Reveal navigation bar",
     );
-    navigator.autoHideHandle.title = "Reveal navigation bar";
+  }
+
+  function applyPowerBrowserThemeClasses(
+    element,
+    theme = getPowerBrowserTheme(),
+  ) {
+    element.classList.toggle("power-browser-dark-v2", theme === "dark");
+    element.classList.toggle(
+      "power-browser-betty-theme-v2",
+      theme === "betty",
+    );
   }
 
   function applyAppearanceSettings(navigator) {
@@ -197,16 +217,9 @@
       settingsState?.dialog,
     ].filter(Boolean);
 
-    themedSurfaces.forEach((surface) => {
-      surface.classList.toggle(
-        "power-browser-dark-v2",
-        theme === "dark",
-      );
-      surface.classList.toggle(
-        "power-browser-betty-theme-v2",
-        theme === "betty",
-      );
-    });
+    themedSurfaces.forEach((surface) =>
+      applyPowerBrowserThemeClasses(surface, theme),
+    );
     navigator.navigatorBar.classList.toggle(
       "power-browser-icon-only-v2",
       iconOnly,

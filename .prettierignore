@@ -1,3 +1,6 @@
+# Local Claude Code plans and worktrees, which hold their own copies of the
+# sources.
+.claude/
 dist/
 *.har
 src/styles/power-browser.css

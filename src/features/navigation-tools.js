@@ -9,14 +9,12 @@
 
     if (!href) {
       control.removeAttribute("href");
-      control.classList.add(NAV_DISABLED_CLASS);
-      control.setAttribute("aria-disabled", "true");
+      setNavigatorControlDisabled(control, true);
       return;
     }
 
     control.href = href;
-    control.classList.remove(NAV_DISABLED_CLASS);
-    control.setAttribute("aria-disabled", "false");
+    setNavigatorControlDisabled(control, false);
   }
 
   function getEnvironmentPrefix() {
@@ -26,8 +24,8 @@
     return environment ? `${environment}.` : "";
   }
 
-  function normalizeEndpoints(endpoints) {
-    return normalizePowerBrowserEndpoints(endpoints);
+  function getBettyBuilderOrigin(identifier) {
+    return `https://${identifier}.${getEnvironmentPrefix()}bettyblocks.com`;
   }
 
   function getCurrentEndpoint(artifactData) {
@@ -59,11 +57,7 @@
   }
 
   function getApplicationId(artifactData, applicationFamily, identifier) {
-    const applications = Array.isArray(applicationFamily)
-      ? applicationFamily
-      : applicationFamily
-        ? [applicationFamily]
-        : [];
+    const applications = toApplicationFamilyList(applicationFamily);
     const currentApplication = applications.find(
       (application) => application.identifier === identifier,
     );
@@ -85,16 +79,18 @@
   function updateBearerButtonState(button) {
     const tokenAvailable = Boolean(getBearerToken());
 
-    button.disabled = !tokenAvailable;
-    button.classList.toggle(NAV_DISABLED_CLASS, !tokenAvailable);
-    button.setAttribute("aria-disabled", String(!tokenAvailable));
-    button.title = tokenAvailable
-      ? "Copy the runtime bearer token"
-      : "Bearer token unavailable. Are you logged in? Betty Auth is not supported.";
+    setNavigatorControlDisabled(button, !tokenAvailable);
+    setNavigatorTooltip(
+      button,
+      tokenAvailable
+        ? "Copy the runtime bearer token"
+        : "Bearer token unavailable. Are you logged in? Betty Auth is not supported.",
+    );
   }
 
   function showBearerFeedback(button, succeeded) {
     const label = button.querySelector("span");
+    const message = succeeded ? "Copied" : "Copy failed";
 
     clearTimeout(bearerFeedbackTimeout);
     button.classList.remove(
@@ -108,8 +104,12 @@
     );
 
     if (label) {
-      label.textContent = succeeded ? "Copied" : "Copy failed";
+      label.textContent = message;
     }
+    setNavigatorTooltip(button, message);
+    announcePowerBrowser(
+      succeeded ? "Bearer token copied." : "The bearer token could not be copied.",
+    );
 
     bearerFeedbackTimeout = setTimeout(() => {
       button.classList.remove(
@@ -120,6 +120,7 @@
       if (label) {
         label.textContent = "Bearer";
       }
+      updateBearerButtonState(button);
     }, 1200);
   }
 
@@ -272,6 +273,15 @@
     "powerBrowserQuickSwitcherVisits";
   const QUICK_SWITCHER_VISIT_LIMIT = 100;
   const QUICK_SWITCHER_FREQUENT_RESULT_LIMIT = 10;
+  const QUICK_SWITCHER_TYPE_LABELS = Object.freeze({
+    navigation: "Navigation",
+    page: "Page",
+    action: "Action",
+    view: "View",
+    relation: "Relation",
+    property: "Property",
+    model: "Model",
+  });
   const QUICK_SWITCHER_VIEW_CACHE_VERSION = 2;
   const QUICK_SWITCHER_DEVELOPMENT_CACHE_TTL = 5 * 60 * 1000;
   let quickSwitcherViewBridgeInstalled = false;
@@ -295,16 +305,6 @@
           meta: element ? "Current navigation" : "Navigation",
           order,
           searchText: ["navigation", "nav", item.title, item.testId, href]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase(),
-          searchTextWithoutKind: [
-            "navigation",
-            "nav",
-            item.title,
-            item.testId,
-            href,
-          ]
             .filter(Boolean)
             .join(" ")
             .toLowerCase(),
@@ -333,23 +333,9 @@
             .filter(Boolean)
             .join(" ")
             .toLowerCase(),
-          searchTextWithoutKind: [
-            "action",
-            action.id,
-            action.name,
-            action.description,
-            folderName,
-          ]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase(),
         };
       })
-      .sort((left, right) =>
-        left.title.localeCompare(right.title, undefined, {
-          sensitivity: "base",
-        }),
-      );
+      .sort(compareQuickSwitcherTitles);
   }
 
   async function fetchQuickSwitcherActions(identifier) {
@@ -561,29 +547,15 @@
 
   async function getBetty5CachedReferences(identifier, applicationFamily) {
     const directReferences = getDirectBetty5CachedReferences();
-    if (directReferences) {
-      storeQuickSwitcherViews(
-        identifier,
-        directReferences,
-        applicationFamily,
-      );
+    const references =
+      directReferences || (await requestBetty5CachedReferencesFromPage());
+    if (references) {
+      storeQuickSwitcherViews(identifier, references, applicationFamily);
       return {
-        references: directReferences,
-        source: "Betty.Cache.references",
-        needsRefresh: false,
-      };
-    }
-
-    const bridgedReferences = await requestBetty5CachedReferencesFromPage();
-    if (bridgedReferences) {
-      storeQuickSwitcherViews(
-        identifier,
-        bridgedReferences,
-        applicationFamily,
-      );
-      return {
-        references: bridgedReferences,
-        source: "Betty page-context bridge",
+        references,
+        source: directReferences
+          ? "Betty.Cache.references"
+          : "Betty page-context bridge",
         needsRefresh: false,
       };
     }
@@ -729,46 +701,38 @@
     state.nativeSearchOpenedByQuickSwitcher = false;
   }
 
-  function requestBetty5ReferencesWithUserscript(url, headers) {
+  async function requestBetty5ReferencesWithUserscript(url, headers) {
     if (typeof globalThis.GM_xmlhttpRequest !== "function") {
       throw new Error("No authenticated request method is available.");
     }
 
-    return new Promise((resolve, reject) => {
-      globalThis.GM_xmlhttpRequest({
+    const response = await sendUserscriptRequest(
+      {
         method: "GET",
         url,
         headers,
         timeout: 10000,
         anonymous: false,
-        onload: (response) => {
-          if (response.status < 200 || response.status >= 300) {
-            reject(
-              new Error(`Betty 5 returned status ${response.status}.`),
-            );
-            return;
-          }
-          try {
-            resolve(JSON.parse(response.responseText));
-          } catch (_error) {
-            reject(new Error("Betty 5 returned invalid reference data."));
-          }
-        },
-        onerror: () =>
-          reject(new Error("The Betty 5 reference request failed.")),
-        ontimeout: () =>
-          reject(new Error("The Betty 5 reference request timed out.")),
-      });
-    });
+      },
+      {
+        networkError: "The Betty 5 reference request failed.",
+        timeoutError: "The Betty 5 reference request timed out.",
+      },
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`Betty 5 returned status ${response.status}.`);
+    }
+    try {
+      return JSON.parse(response.responseText);
+    } catch (_error) {
+      throw new Error("Betty 5 returned invalid reference data.");
+    }
   }
 
   async function requestBetty5References(identifier) {
-    const editorOrigin = `https://${identifier}.${getEnvironmentPrefix()}bettyblocks.com`;
+    const editorOrigin = getBettyBuilderOrigin(identifier);
     const url = `${editorOrigin}/api/v2/bootstrap/references`;
-    const csrfToken =
-      pageWindow.Betty?.CSRF ||
-      getCsrfToken() ||
-      getNextgenLogCsrfToken();
+    const csrfToken = pageWindow.Betty?.CSRF || getNextgenCsrfToken();
     const headers = {
       Accept: "application/json",
       "application-identifier": identifier,
@@ -807,19 +771,14 @@
   }
 
   function normalizeBetty5References(payload) {
-    if (Array.isArray(payload)) {
-      return payload;
-    }
-    if (Array.isArray(payload?.references)) {
-      return payload.references;
-    }
-    if (Array.isArray(payload?.data?.references)) {
-      return payload.data.references;
-    }
-    if (Array.isArray(payload?.data)) {
-      return payload.data;
-    }
-    return [];
+    return (
+      [
+        payload,
+        payload?.references,
+        payload?.data?.references,
+        payload?.data,
+      ].find(Array.isArray) || []
+    );
   }
 
   function buildBetty5ViewSearchEntries(references, artifactData) {
@@ -872,23 +831,9 @@
             .filter(Boolean)
             .join(" ")
             .toLowerCase(),
-          searchTextWithoutKind: [
-            id,
-            title,
-            section,
-            modelId,
-            modelName,
-          ]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase(),
         };
       })
-      .sort((left, right) =>
-        left.title.localeCompare(right.title, undefined, {
-          sensitivity: "base",
-        }),
-      );
+      .sort(compareQuickSwitcherTitles);
   }
 
   async function fetchQuickSwitcherViews(
@@ -994,17 +939,6 @@
           .filter(Boolean)
           .join(" ")
           .toLowerCase(),
-        searchTextWithoutKind: [
-          "page",
-          page.id,
-          page.endpointId,
-          page.name,
-          page.title,
-          page.description,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase(),
       });
     });
 
@@ -1021,10 +955,6 @@
         title,
         meta: String(model.id),
         searchText: [model.id, model.name, model.label]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase(),
-        searchTextWithoutKind: [model.id, model.name, model.label]
           .filter(Boolean)
           .join(" ")
           .toLowerCase(),
@@ -1066,23 +996,23 @@
           .filter(Boolean)
           .join(" ")
           .toLowerCase(),
-        searchTextWithoutKind: [
-          property.id,
-          property.name,
-          property.label,
-          modelId,
-          modelName,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase(),
       });
     });
 
-    return entries.sort((left, right) =>
-      left.title.localeCompare(right.title, undefined, {
-        sensitivity: "base",
-      }),
+    return entries.sort(compareQuickSwitcherTitles);
+  }
+
+  function compareQuickSwitcherTitles(left, right) {
+    return left.title.localeCompare(right.title, undefined, {
+      sensitivity: "base",
+    });
+  }
+
+  function getEnabledQuickSwitcherTypes(resultPreferences) {
+    return new Set(
+      resultPreferences
+        .filter((preference) => preference.enabled)
+        .map((preference) => preference.id),
     );
   }
 
@@ -1091,14 +1021,12 @@
     const resultPreferences = normalizeQuickSwitcherResultPreferences(
       getSettingValue("runtimeSearchResultTypes"),
     );
-    const enabledTypes = new Set(
-      resultPreferences
-        .filter((preference) => preference.enabled)
-        .map((preference) => preference.id),
-    );
+    const enabledTypes = getEnabledQuickSwitcherTypes(resultPreferences);
     const typePriorities = new Map(
       resultPreferences.map((preference, index) => [preference.id, index]),
     );
+    const getTypePriority = (entry) =>
+      typePriorities.get(entry.type) ?? Number.MAX_SAFE_INTEGER;
     const availableEntries = entries.filter((entry) =>
       enabledTypes.has(entry.type),
     );
@@ -1116,11 +1044,8 @@
           (left, right) =>
             right.visit.count - left.visit.count ||
             right.visit.lastVisited - left.visit.lastVisited ||
-            (typePriorities.get(left.entry.type) ?? Number.MAX_SAFE_INTEGER) -
-              (typePriorities.get(right.entry.type) ?? Number.MAX_SAFE_INTEGER) ||
-            left.entry.title.localeCompare(right.entry.title, undefined, {
-              sensitivity: "base",
-          }),
+            getTypePriority(left.entry) - getTypePriority(right.entry) ||
+            compareQuickSwitcherTitles(left.entry, right.entry),
         )
         .slice(0, Math.min(limit, QUICK_SWITCHER_FREQUENT_RESULT_LIMIT))
         .map(({ entry, visit }) => ({
@@ -1154,22 +1079,16 @@
       })
       .sort(
         (left, right) =>
-          (typePriorities.get(left.entry.type) ?? Number.MAX_SAFE_INTEGER) -
-            (typePriorities.get(right.entry.type) ?? Number.MAX_SAFE_INTEGER) ||
+          getTypePriority(left.entry) - getTypePriority(right.entry) ||
           left.score - right.score ||
-          left.entry.title.localeCompare(right.entry.title, undefined, {
-            sensitivity: "base",
-          }),
+          compareQuickSwitcherTitles(left.entry, right.entry),
       )
       .slice(0, limit)
       .map(({ entry }) => entry);
   }
 
   function getModelSearchShortcut() {
-    const shortcut = GM_getValue(
-      "extraModelSearchShortcut",
-      "Ctrl+Shift+K",
-    );
+    const shortcut = getSettingValue("extraModelSearchShortcut");
     return typeof shortcut === "string" ? shortcut.trim() : "";
   }
 
@@ -1215,52 +1134,48 @@
       return modelSearchState;
     }
 
-    const overlay = document.createElement("div");
-    overlay.className = "power-browser-model-search-overlay-v2";
-
-    const dialog = document.createElement("section");
-    dialog.className = "power-browser-model-search-dialog-v2";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-label", "Quick switcher+");
-    dialog.setAttribute("aria-hidden", "true");
-    overlay.setAttribute("aria-hidden", "true");
-
-    const header = document.createElement("div");
-    header.className = "power-browser-model-search-header-v2";
-    header.innerHTML = SvgIcons.search;
-
-    const input = document.createElement("input");
-    input.type = "search";
-    input.className = "power-browser-model-search-input-v2";
-    input.placeholder =
-      "Search navigation, pages, actions, views, models, properties or IDs…";
-    input.autocomplete = "off";
-    input.spellcheck = false;
-
-    const shortcut = document.createElement("span");
-    shortcut.className = "power-browser-model-search-shortcut-v2";
-    shortcut.textContent = getModelSearchShortcut();
-
-    const results = document.createElement("div");
-    results.className = "power-browser-model-search-results-v2";
-    results.setAttribute("role", "listbox");
-
-    const footer = document.createElement("div");
-    footer.className = "power-browser-model-search-footer-v2";
-    footer.innerHTML =
-      "<span>↑↓ Navigate · Enter Open · Esc Close</span><span class=\"power-browser-model-search-count-v2\">0 results</span>";
+    const overlay = el("div", {
+      className: "power-browser-model-search-overlay-v2",
+      "aria-hidden": "true",
+    });
+    const dialog = el("section", {
+      className: "power-browser-model-search-dialog-v2",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": "Quick switcher+",
+      "aria-hidden": "true",
+    });
+    const input = el("input", {
+      type: "search",
+      className: "power-browser-model-search-input-v2",
+      placeholder:
+        "Search navigation, pages, actions, views, models, properties or IDs…",
+      autocomplete: "off",
+      spellcheck: false,
+    });
+    const shortcut = el("span", {
+      className: "power-browser-model-search-shortcut-v2",
+      textContent: getModelSearchShortcut(),
+    });
+    const results = el("div", {
+      className: "power-browser-model-search-results-v2",
+      role: "listbox",
+    });
+    const footer = el("div", {
+      className: "power-browser-model-search-footer-v2",
+      innerHTML:
+        "<span>↑↓ Navigate · Enter Open · Esc Close</span><span class=\"power-browser-model-search-count-v2\">0 results</span>",
+    });
     const count = footer.querySelector(
       ".power-browser-model-search-count-v2",
     );
-
-    header.appendChild(input);
-    header.appendChild(shortcut);
-    dialog.appendChild(header);
-    dialog.appendChild(results);
-    dialog.appendChild(footer);
-    document.body.appendChild(overlay);
-    document.body.appendChild(dialog);
+    const header = el(
+      "div",
+      { className: "power-browser-model-search-header-v2", innerHTML: SvgIcons.search },
+      [input, shortcut],
+    );
+    dialog.append(header, results, footer);
+    document.body.append(overlay, dialog);
 
     modelSearchState = {
       overlay,
@@ -1284,20 +1199,11 @@
       identifier: null,
       observedVisitUrl: null,
       currentVisitRecorded: false,
-      lastFocusedElement: null,
     };
     subscribePowerBrowserNavigation(() =>
       recordCurrentQuickSwitcherVisit(),
     );
-    const theme = getPowerBrowserTheme();
-    modelSearchState.dialog.classList.toggle(
-      "power-browser-dark-v2",
-      theme === "dark",
-    );
-    modelSearchState.dialog.classList.toggle(
-      "power-browser-betty-theme-v2",
-      theme === "betty",
-    );
+    applyPowerBrowserThemeClasses(modelSearchState.dialog);
 
     overlay.addEventListener("click", closeModelSearch);
     input.addEventListener("input", () => {
@@ -1319,8 +1225,7 @@
       return null;
     }
 
-    const environmentPrefix = getEnvironmentPrefix();
-    const editorOrigin = `https://${modelSearchState.identifier}.${environmentPrefix}bettyblocks.com`;
+    const editorOrigin = getBettyBuilderOrigin(modelSearchState.identifier);
     if (entry.type === "navigation") {
       if (entry.externalDestination === "block-store") {
         return `https://my.bettyblocks.com/block-store?appId=${encodeURIComponent(modelSearchState.identifier)}`;
@@ -1348,14 +1253,21 @@
     return `${editorOrigin}/app/models/${entry.modelId}${propertyPath}`;
   }
 
+  function readQuickSwitcherVisitStore() {
+    const stored = GM_getValue(QUICK_SWITCHER_VISITS_STORAGE_KEY, {});
+    const visits = stored?.[modelSearchState.identifier];
+    return {
+      stored,
+      visits: visits && typeof visits === "object" ? visits : {},
+    };
+  }
+
   function getQuickSwitcherVisits() {
     if (!modelSearchState?.identifier) {
       return {};
     }
 
-    const stored = GM_getValue(QUICK_SWITCHER_VISITS_STORAGE_KEY, {});
-    const visits = stored?.[modelSearchState.identifier];
-    return visits && typeof visits === "object" ? visits : {};
+    return readQuickSwitcherVisitStore().visits;
   }
 
   function getQuickSwitcherVisit(entry, visits = getQuickSwitcherVisits()) {
@@ -1386,10 +1298,7 @@
       return;
     }
 
-    const stored = GM_getValue(QUICK_SWITCHER_VISITS_STORAGE_KEY, {});
-    const visits = stored?.[modelSearchState.identifier];
-    const currentVisits =
-      visits && typeof visits === "object" ? visits : {};
+    const { stored, visits: currentVisits } = readQuickSwitcherVisitStore();
     const currentVisit = currentVisits[url];
     const nextVisits = {
       ...currentVisits,
@@ -1428,12 +1337,10 @@
       return;
     }
 
-    const enabledTypes = new Set(
+    const enabledTypes = getEnabledQuickSwitcherTypes(
       normalizeQuickSwitcherResultPreferences(
         getSettingValue("runtimeSearchResultTypes"),
-      )
-        .filter((preference) => preference.enabled)
-        .map((preference) => preference.id),
+      ),
     );
     const matchingEntry = modelSearchState.entries.find(
       (entry) =>
@@ -1459,12 +1366,11 @@
       return null;
     }
 
-    const environmentPrefix = getEnvironmentPrefix();
     const propertyPath =
       entry.type === "property" || entry.type === "relation"
         ? `/properties/show/${entry.id}`
         : "";
-    return `https://${modelSearchState.identifier}.${environmentPrefix}bettyblocks.com/#models/show/${entry.modelId}${propertyPath}`;
+    return `${getBettyBuilderOrigin(modelSearchState.identifier)}/#models/show/${entry.modelId}${propertyPath}`;
   }
 
   /**
@@ -1583,7 +1489,7 @@
     } catch (error) {
       state.viewsLoaded = false;
       console.warn(
-        `[Power Browser] Quick switcher+ could not load model views: ${error instanceof Error ? error.message : String(error)}`,
+        `[Power Browser] Quick switcher+ could not load model views: ${getPowerBrowserErrorMessage(error)}`,
         { identifier, error },
       );
     }
@@ -1614,7 +1520,7 @@
     } catch (error) {
       state.actionsLoaded = false;
       console.warn(
-        `[Power Browser] Quick switcher+ could not load actions: ${error instanceof Error ? error.message : String(error)}`,
+        `[Power Browser] Quick switcher+ could not load actions: ${getPowerBrowserErrorMessage(error)}`,
         {
         identifier,
         operationName: "Actions",
@@ -1672,60 +1578,49 @@
     }
 
     matches.forEach((entry, index) => {
-      const row = document.createElement("div");
-      row.className = "power-browser-model-search-result-row-v2";
+      const row = el("div", {
+        className: "power-browser-model-search-result-row-v2",
+      });
 
-      const result = document.createElement("div");
-      result.className = `power-browser-model-search-result-v2${index === 0 ? " active" : ""}`;
-      result.setAttribute("role", "option");
-      result.tabIndex = -1;
-      result.setAttribute("aria-selected", String(index === 0));
-
-      const chip = document.createElement("span");
-      chip.className = `power-browser-model-search-chip-v2 ${entry.type}`;
-      const typeLabels = {
-        navigation: "Navigation",
-        page: "Page",
-        action: "Action",
-        view: "View",
-        relation: "Relation",
-        property: "Property",
-        model: "Model",
-      };
-      chip.textContent = typeLabels[entry.type] || "Item";
-
-      const copy = document.createElement("span");
-      copy.className = "power-browser-model-search-copy-v2";
-
-      const title = document.createElement("span");
-      title.className = "power-browser-model-search-title-v2";
-      title.textContent = entry.title;
-
-      const meta = document.createElement("span");
-      meta.className = "power-browser-model-search-meta-v2";
-      meta.textContent = entry.quickSwitcherFrequent
-        ? `Frequently visited ${entry.quickSwitcherVisitCount} ${entry.quickSwitcherVisitCount === 1 ? "time" : "times"} · ${entry.meta}`
-        : entry.meta;
-
-      const open = document.createElement("button");
-      open.type = "button";
-      open.className = "power-browser-model-search-open-v2";
-      open.textContent =
-        entry.type === "navigation"
-          ? "Open"
-          : entry.type === "view"
-            ? "Open view"
-            : "Open IDE";
-      open.setAttribute(
-        "aria-label",
-        `Open ${entry.title} in a new foreground tab`,
+      const open = el("button", {
+        type: "button",
+        className: "power-browser-model-search-open-v2",
+        textContent:
+          entry.type === "navigation"
+            ? "Open"
+            : entry.type === "view"
+              ? "Open view"
+              : "Open IDE",
+        "aria-label": `Open ${entry.title} in a new foreground tab`,
+      });
+      const result = el(
+        "div",
+        {
+          className: `power-browser-model-search-result-v2${index === 0 ? " active" : ""}`,
+          role: "option",
+          tabIndex: -1,
+          "aria-selected": String(index === 0),
+        },
+        [
+          el("span", {
+            className: `power-browser-model-search-chip-v2 ${entry.type}`,
+            textContent: QUICK_SWITCHER_TYPE_LABELS[entry.type] || "Item",
+          }),
+          el("span", { className: "power-browser-model-search-copy-v2" }, [
+            el("span", {
+              className: "power-browser-model-search-title-v2",
+              textContent: entry.title,
+            }),
+            el("span", {
+              className: "power-browser-model-search-meta-v2",
+              textContent: entry.quickSwitcherFrequent
+                ? `Frequently visited ${entry.quickSwitcherVisitCount} ${entry.quickSwitcherVisitCount === 1 ? "time" : "times"} · ${entry.meta}`
+                : entry.meta,
+            }),
+          ]),
+          open,
+        ],
       );
-
-      copy.appendChild(title);
-      copy.appendChild(meta);
-      result.appendChild(chip);
-      result.appendChild(copy);
-      result.appendChild(open);
       row.addEventListener("mouseenter", () => {
         setActiveModelSearchResult(index);
       });
@@ -1746,22 +1641,20 @@
       const backofficeUrl = getModelBackofficeUrl(entry);
       row.appendChild(result);
       if (backofficeUrl) {
-        const backofficeButton = document.createElement("button");
-        backofficeButton.type = "button";
-        backofficeButton.className =
-          "power-browser-model-search-backoffice-v2";
-        backofficeButton.innerHTML = SvgIcons.backoffice;
-        backofficeButton.title = "Open in Betty 5 back office";
-        backofficeButton.setAttribute(
-          "aria-label",
-          `Open ${entry.title} in Betty 5 back office`,
+        row.appendChild(
+          el("button", {
+            type: "button",
+            className: "power-browser-model-search-backoffice-v2",
+            innerHTML: SvgIcons.backoffice,
+            title: "Open in Betty 5 back office",
+            "aria-label": `Open ${entry.title} in Betty 5 back office`,
+            onClick: (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              openPowerBrowserTab(backofficeUrl);
+            },
+          }),
         );
-        backofficeButton.addEventListener("click", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          openPowerBrowserTab(backofficeUrl);
-        });
-        row.appendChild(backofficeButton);
       }
       modelSearchState.results.appendChild(row);
     });
@@ -1801,12 +1694,11 @@
       );
     }
     modelSearchState.shortcut.textContent = getModelSearchShortcut();
-    modelSearchState.overlay.classList.add("open");
-    modelSearchState.dialog.classList.add("open");
     renderModelSearchResults();
     openPowerBrowserModal({
       dialog: modelSearchState.dialog,
       overlay: modelSearchState.overlay,
+      toggleOpenClass: true,
       close: closeModelSearch,
       initialFocus: modelSearchState.input,
       announcement: "Quick switcher+ opened.",
@@ -1818,8 +1710,6 @@
       return;
     }
 
-    modelSearchState.overlay.classList.remove("open");
-    modelSearchState.dialog.classList.remove("open");
     closeNativeBetty5SearchProxy(modelSearchState);
     closePowerBrowserModal(modelSearchState.dialog);
   }
@@ -1903,10 +1793,12 @@
     state.applicationFamily = applicationFamily;
     state.identifier = identifier;
     refreshQuickSwitcherEntries();
-    button.classList.remove("power-browser-hidden-v2", NAV_DISABLED_CLASS);
-    button.disabled = false;
-    button.setAttribute("aria-disabled", "false");
-    button.title = `Quick switcher+ (${getModelSearchShortcut()})`;
+    button.classList.remove("power-browser-hidden-v2");
+    setNavigatorControlDisabled(button, false);
+    setNavigatorTooltip(
+      button,
+      `Quick switcher+ (${getModelSearchShortcut()})`,
+    );
     void loadQuickSwitcherActions(state, identifier);
     void loadQuickSwitcherViews(state, identifier, artifactData);
 

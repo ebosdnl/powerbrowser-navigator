@@ -10,8 +10,6 @@
     "power-browser-action-step-quick-actions-style";
   const NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS =
     "power-browser-action-step-edge-paste";
-  const NEXTGEN_ACTION_STEP_EDGE_PASTE_STYLE_ID =
-    "power-browser-action-step-edge-paste-style";
   const NEXTGEN_ACTION_STEP_EDGE_PASTE_ACTIVE_CLASS =
     "power-browser-action-step-edge-paste-shortcut-active";
   const NEXTGEN_ACTION_STEP_CLIPBOARD_KEY =
@@ -57,7 +55,7 @@
     (_key, _oldValue, newValue) => {
       nextgenActionStepClipboard = newValue || null;
       nextgenPasteFunctionMatchCache.clear();
-      refreshNextgenPasteButtons();
+      void installNextgenActionStepEdgePasteButtons();
     },
   );
   const NEXTGEN_ACTION_CANVAS_QUERY = `query Action($input: ActionInput!) {
@@ -91,35 +89,40 @@
     return crypto.randomUUID().replaceAll("-", "");
   }
 
-  async function requestNextgenActionStepGraphql(
-    operationName,
-    query,
-    variables,
-  ) {
-    const identifier = currentPowerBrowserContext?.identifier;
-    const csrfToken = getCsrfToken() || getNextgenLogCsrfToken();
-    if (!identifier || !csrfToken) {
-      throw new Error("The application identifier or CSRF token is unavailable.");
-    }
-    const response = await pageWindow.fetch(`${location.origin}/api/meta/graphql`, {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        Accept: "*/*",
-        "Content-Type": "application/json",
-        "application-identifier": identifier,
-        "x-csrf-token": csrfToken,
+  async function fetchNextgenActionCanvas(actionId) {
+    const data = await requestNextgenActionStepGraphql(
+      "Action",
+      NEXTGEN_ACTION_CANVAS_QUERY,
+      { input: { id: actionId } },
+    );
+    return data.action || null;
+  }
+
+  function deleteNextgenActionStepById(stepId) {
+    return requestNextgenActionStepGraphql(
+      "DeleteActionStep",
+      `mutation DeleteActionStep($deleteActionStepInput: DeleteActionStepInput, $moveActionStepsInput: [MoveActionStepsInput]) {
+          deleteActionStep(input: $deleteActionStepInput)
+          moveActionSteps(input: $moveActionStepsInput)
+        }`,
+      {
+        deleteActionStepInput: { id: stepId },
+        moveActionStepsInput: [],
       },
-      body: JSON.stringify({ operationName, query, variables }),
-    });
-    if (!response.ok) {
-      throw new Error(`Betty Blocks returned status ${response.status}.`);
-    }
-    const payload = await response.json();
-    if (payload.errors?.length) {
-      throw new Error(payload.errors.map((error) => error.message).join("; "));
-    }
-    return payload.data;
+    );
+  }
+
+  async function listNextgenActionFunctions(operationName) {
+    const data = await requestNextgenActionStepGraphql(
+      operationName,
+      `query ${operationName}($filter: ListActionFunctionFilter) {
+        listActionFunctions(filter: $filter) {
+          results { id name type version }
+        }
+      }`,
+      {},
+    );
+    return data.listActionFunctions?.results || [];
   }
 
   function getNextgenActionRuntimeBridge() {
@@ -297,12 +300,7 @@
       clients,
       actionId,
     );
-    const data = await requestNextgenActionStepGraphql(
-      "Action",
-      NEXTGEN_ACTION_CANVAS_QUERY,
-      { input: { id: actionId } },
-    );
-    const action = data.action || null;
+    const action = await fetchNextgenActionCanvas(actionId);
     if (action?.id !== actionId || !Array.isArray(action.actionSteps)) {
       throw new Error("The full Action query returned an invalid canvas payload.");
     }
@@ -448,6 +446,69 @@
     return null;
   }
 
+  const NEXTGEN_ACTION_FUNCTION_ID_KEYS = {
+    NATIVE: "nativeFunctionId",
+    APPLICATION: "applicationFunctionId",
+    BLOCKSTORE: "blockStoreFunctionId",
+  };
+
+  function toNextgenActionStepPathInput(path, options, id = path.id) {
+    return {
+      id,
+      index: path.index,
+      isElse: Boolean(path.isElse),
+      label: path.label,
+      options,
+    };
+  }
+
+  function clearNextgenCreateOnlyFunctionOptions(
+    functionOptions,
+    options,
+    localVariableIds,
+  ) {
+    (options || [])
+      .filter(
+        (option) =>
+          option?.meta?.output ||
+          hasNextgenActionStepValueId(
+            functionOptions[option.name],
+            localVariableIds,
+          ),
+      )
+      .forEach((option) => {
+        functionOptions[option.name] = null;
+      });
+    return functionOptions;
+  }
+
+  async function createNextgenLocalActionVariable(
+    operationName,
+    actionId,
+    actionStepId,
+    variable,
+    options,
+  ) {
+    const data = await requestNextgenActionStepGraphql(
+      operationName,
+      `mutation ${operationName}($input: CreateActionVariableInput) {
+          createActionVariable(input: $input) { id }
+        }`,
+      {
+        input: {
+          name: variable.name,
+          kind: variable.kind,
+          scope: "LOCAL",
+          actionId,
+          hideFromLogs: Boolean(variable.hideFromLogs),
+          actionStepId,
+          options,
+        },
+      },
+    );
+    return data.createActionVariable?.id;
+  }
+
   async function getNextgenSourceActionStepVariables(source) {
     const savedVariables = (source.actionStepVariables?.results || []).filter(
       (variable) => variable.actionStepId === source.actionStep.id,
@@ -518,10 +579,7 @@
         id,
         kind: variable.kind,
         scope: variable.scope,
-        options:
-          typeof variable.options === "string"
-            ? variable.options
-            : JSON.stringify(variable.options || {}),
+        options: serializeNextgenActionStepValue(variable.options),
         };
       });
 
@@ -753,17 +811,8 @@
     if (!applicationIdentifier) return null;
     const cacheKey = `${applicationIdentifier}:${getNextgenActionStepClipboardSignature(clipboard)}`;
     if (!nextgenPasteFunctionMatchCache.has(cacheKey)) {
-      const lookup = requestNextgenActionStepGraphql(
-        "ListActionFunctions",
-        `query ListActionFunctions($filter: ListActionFunctionFilter) {
-          listActionFunctions(filter: $filter) {
-            results { id name type version }
-          }
-        }`,
-        {},
-      )
-        .then((data) => {
-          const available = data.listActionFunctions?.results || [];
+      const lookup = listNextgenActionFunctions("ListActionFunctions")
+        .then((available) => {
           const matches = new Map();
           for (const requested of getNextgenClipboardActionFunctions(clipboard)) {
             const match = available.find(
@@ -842,10 +891,6 @@
     }
   }
 
-  function refreshNextgenPasteButtons() {
-    void installNextgenActionStepEdgePasteButtons();
-  }
-
   async function copyNextgenActionStep(button, context) {
     button.disabled = true;
     button.classList.add("is-loading");
@@ -881,7 +926,7 @@
         nextgenActionStepClipboard,
       );
       nextgenPasteFunctionMatchCache.clear();
-      refreshNextgenPasteButtons();
+      void installNextgenActionStepEdgePasteButtons();
       console.info("[Power Browser] Action step copied.", {
         actionId: context.actionId,
         stepId: context.stepId,
@@ -890,12 +935,10 @@
         functionVersion: descriptor.value.version,
       });
     } catch (error) {
-      console.error("[Power Browser] Unable to copy action step.", {
-        ...context,
-        error,
-      });
-      window.alert(
-        `Unable to copy this action step: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to copy action step.",
+        { ...context, error },
+        "Unable to copy this action step",
       );
     } finally {
       button.disabled = false;
@@ -951,12 +994,7 @@
     if (cachedAction?.revision === revision) return cachedAction.action;
     const existingFetch = nextgenScopeActionFetches.get(actionId);
     if (existingFetch) return existingFetch;
-    const actionFetch = requestNextgenActionStepGraphql(
-      "Action",
-      NEXTGEN_ACTION_CANVAS_QUERY,
-      { input: { id: actionId } },
-    ).then((data) => {
-      const action = data.action || null;
+    const actionFetch = fetchNextgenActionCanvas(actionId).then((action) => {
       if (revision === nextgenActionScopeRevision) {
         nextgenScopeActionCache.set(actionId, { revision, action });
       }
@@ -1189,7 +1227,7 @@
       };
       GM_setValue(NEXTGEN_ACTION_STEP_CLIPBOARD_KEY, nextgenActionStepClipboard);
       nextgenPasteFunctionMatchCache.clear();
-      refreshNextgenPasteButtons();
+      void installNextgenActionStepEdgePasteButtons();
       announcePowerBrowser(
         `${nextgenActionStepClipboard.rootLabel} scope copied (${snapshots.length} steps).`,
       );
@@ -1198,12 +1236,10 @@
         stepCount: snapshots.length,
       });
     } catch (error) {
-      console.error("[Power Browser] Unable to copy action scope.", {
-        ...context,
-        error,
-      });
-      window.alert(
-        `Unable to copy this action scope: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to copy action scope.",
+        { ...context, error },
+        "Unable to copy this action scope",
       );
     } finally {
       button.disabled = false;
@@ -1336,11 +1372,6 @@
     button.disabled = true;
     button.classList.add("is-loading");
     const bridge = getNextgenActionRuntimeBridge();
-    if (!bridge) {
-      button.disabled = false;
-      button.classList.remove("is-loading");
-      throw new Error("The action-canvas runtime bridge was not found.");
-    }
     const historyState = getSettingValue("nextgenActionStepHistory")
       ? getNextgenActionHistoryState(context.actionId)
       : null;
@@ -1420,17 +1451,7 @@
       }
       if (rollbackStepId) {
         try {
-          await requestNextgenActionStepGraphql(
-            "DeleteActionStep",
-            `mutation DeleteActionStep($deleteActionStepInput: DeleteActionStepInput, $moveActionStepsInput: [MoveActionStepsInput]) {
-              deleteActionStep(input: $deleteActionStepInput)
-              moveActionSteps(input: $moveActionStepsInput)
-            }`,
-            {
-              deleteActionStepInput: { id: rollbackStepId },
-              moveActionStepsInput: [],
-            },
-          );
+          await deleteNextgenActionStepById(rollbackStepId);
           console.info("[Power Browser] Partial action scope rolled back.", {
             actionId: context.actionId,
             rootStepId: rollbackStepId,
@@ -1471,12 +1492,10 @@
         "PowerBrowserDuplicateActionScope",
       );
     } catch (error) {
-      console.error("[Power Browser] Unable to duplicate action scope.", {
-        ...context,
-        error,
-      });
-      window.alert(
-        `Unable to duplicate this action scope: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to duplicate action scope.",
+        { ...context, error },
+        "Unable to duplicate this action scope",
       );
       button.disabled = false;
       button.classList.remove("is-loading");
@@ -1494,17 +1513,7 @@
     button.disabled = true;
     button.classList.add("is-loading");
     try {
-      await requestNextgenActionStepGraphql(
-        "DeleteActionStep",
-        `mutation DeleteActionStep($deleteActionStepInput: DeleteActionStepInput, $moveActionStepsInput: [MoveActionStepsInput]) {
-          deleteActionStep(input: $deleteActionStepInput)
-          moveActionSteps(input: $moveActionStepsInput)
-        }`,
-        {
-          deleteActionStepInput: { id: context.stepId },
-          moveActionStepsInput: [],
-        },
-      );
+      await deleteNextgenActionStepById(context.stepId);
       console.info("[Power Browser] Delete action scope mutation completed.", {
         ...context,
         stepCount: scopeInfo.stepCount,
@@ -1517,12 +1526,10 @@
       );
       announcePowerBrowser(`Action scope deleted (${scopeInfo.stepCount} steps).`);
     } catch (error) {
-      console.error("[Power Browser] Unable to delete action scope.", {
-        ...context,
-        error,
-      });
-      window.alert(
-        `Unable to delete this action scope: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to delete action scope.",
+        { ...context, error },
+        "Unable to delete this action scope",
       );
       button.disabled = false;
       button.classList.remove("is-loading");
@@ -1605,7 +1612,6 @@
         button,
         placementContext,
         source,
-        placement.stepId,
         placement,
       );
       if (!pastedStepId) return;
@@ -1619,12 +1625,10 @@
         functionVersion: match.version,
       });
     } catch (error) {
-      console.error("[Power Browser] Unable to paste action step.", {
-        ...context,
-        error,
-      });
-      window.alert(
-        `Unable to paste this action step: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to paste action step.",
+        { ...context, error },
+        "Unable to paste this action step",
       );
     } finally {
       button.classList.remove("is-loading");
@@ -1636,7 +1640,6 @@
     button,
     requestedContext = null,
     sourceOverride = null,
-    placementStepId = null,
     placementPosition = "after",
     returnDetails = false,
   ) {
@@ -1668,56 +1671,32 @@
         newStepId,
         replacements,
       );
-      const pathTemplates = (source.actionStep.actionStepPaths || []).map((path) => ({
-        id: createPowerBrowserUuid(),
-        index: path.index,
-        isElse: Boolean(path.isElse),
-        label: path.label,
-        options: path.options,
-      }));
+      const pathTemplates = (source.actionStep.actionStepPaths || []).map((path) =>
+        toNextgenActionStepPathInput(path, path.options, createPowerBrowserUuid()),
+      );
       const placement = getNextgenDuplicatePlacement(
         source.action.actionSteps || [],
-        placementStepId || context.stepId,
+        context.stepId,
         newStepId,
         placementPosition,
         source.action.actionStepPaths || [],
       );
-      const actionFunction = getNextgenActionStepFunctionDescriptor(
+      const descriptor = getNextgenActionStepFunctionDescriptor(
         source.actionStep,
-      )?.value;
+      );
+      const actionFunction = descriptor?.value;
       if (!actionFunction) {
         throw new Error("The source action function was not returned.");
       }
-      const createFunctionOptions = structuredClone(
-        source.actionStep.functionOptions,
+      const createFunctionOptions = clearNextgenCreateOnlyFunctionOptions(
+        structuredClone(source.actionStep.functionOptions),
+        actionFunction.options,
+        new Set(variableCopies.localVariables.map((variable) => variable.id)),
       );
-      const localVariableIds = new Set(
-        variableCopies.localVariables.map((variable) => variable.id),
-      );
-      (actionFunction?.options || [])
-        .filter(
-          (option) =>
-            option?.meta?.output ||
-            hasNextgenActionStepValueId(
-              createFunctionOptions[option.name],
-              localVariableIds,
-            ),
-        )
-        .forEach((option) => {
-          createFunctionOptions[option.name] = null;
-        });
       const createPaths = pathTemplates.map((path) => ({
         ...path,
-        options:
-          typeof path.options === "string"
-            ? path.options
-            : JSON.stringify(path.options || {}),
+        options: serializeNextgenActionStepValue(path.options),
       }));
-      const functionIdKey = source.actionStep.nativeFunction
-        ? "nativeFunctionId"
-        : source.actionStep.applicationFunction
-          ? "applicationFunctionId"
-          : "blockStoreFunctionId";
 
       await requestNextgenActionStepGraphql(
         "PowerBrowserCreateDuplicateActionStep",
@@ -1734,33 +1713,19 @@
             index: placement.duplicate.index,
             id: newStepId,
             functionOptions: JSON.stringify(createFunctionOptions),
-            [functionIdKey]: actionFunction.id,
+            [NEXTGEN_ACTION_FUNCTION_ID_KEYS[descriptor.type]]: actionFunction.id,
           },
           moveInput: placement.moveActionStepInput,
         },
       );
       for (const variable of variableCopies.localVariables) {
-        const data = await requestNextgenActionStepGraphql(
+        const newVariableId = await createNextgenLocalActionVariable(
           "PowerBrowserCreateDuplicateLocalVariable",
-          `mutation PowerBrowserCreateDuplicateLocalVariable($input: CreateActionVariableInput) {
-            createActionVariable(input: $input) { id }
-          }`,
-          {
-            input: {
-              name: variable.name,
-              kind: variable.kind,
-              scope: "LOCAL",
-              actionId: context.actionId,
-              hideFromLogs: Boolean(variable.hideFromLogs),
-              actionStepId: newStepId,
-              options:
-                typeof variable.options === "string"
-                  ? variable.options
-                  : JSON.stringify(variable.options || {}),
-            },
-          },
+          context.actionId,
+          newStepId,
+          variable,
+          serializeNextgenActionStepValue(variable.options),
         );
-        const newVariableId = data.createActionVariable?.id;
         if (!newVariableId) {
           throw new Error(`Local variable ${variable.name} was not created.`);
         }
@@ -1770,19 +1735,12 @@
         source.actionStep.functionOptions,
         replacements,
       );
-      const paths = pathTemplates.map((path) => {
-        const options = replaceNextgenActionStepValueIds(
-          path.options,
-          replacements,
-        );
-        return {
-          ...path,
-          options:
-            typeof options === "string"
-              ? options
-              : JSON.stringify(options || {}),
-        };
-      });
+      const paths = pathTemplates.map((path) => ({
+        ...path,
+        options: serializeNextgenActionStepValue(
+          replaceNextgenActionStepValueIds(path.options, replacements),
+        ),
+      }));
       await requestNextgenActionStepGraphql(
         "PowerBrowserConfigureDuplicateActionStep",
         `mutation PowerBrowserConfigureDuplicateActionStep($updateInput: UpdateActionStepInput!, $toggleSyncInput: ToggleSyncActionStepWithPageComponentInput) {
@@ -1826,7 +1784,7 @@
         }`,
       );
       window.alert(
-        `Unable to duplicate this action step: ${error instanceof Error ? error.message : String(error)}`,
+        `Unable to duplicate this action step: ${getPowerBrowserErrorMessage(error)}`,
       );
       return null;
     } finally {
@@ -1835,11 +1793,85 @@
     }
   }
 
+  /**
+   * Builds a Betty Blocks style confirmation dialog for an action step.
+   *
+   * Every class name starts with `classPrefix` and the dialog's data-test
+   * value is its class name; the heading and description ids start with
+   * `idPrefix`. `content` is placed between the description and the buttons.
+   */
+  function createNextgenActionStepConfirmDialog({
+    classPrefix,
+    idPrefix,
+    title,
+    description,
+    content = [],
+    confirmLabel,
+    confirmTestId,
+    onClose,
+    onConfirm,
+  }) {
+    const button = (name, props) =>
+      el("button", { type: "button", className: `${classPrefix}-${name}`, ...props });
+    const cancel = button("cancel", { textContent: "Cancel", onClick: onClose });
+    const confirm = button("confirm", {
+      dataset: { test: confirmTestId },
+      textContent: confirmLabel,
+      onClick: () => void onConfirm(),
+    });
+    const close = button("close", {
+      "aria-label": "Close dialog",
+      innerHTML:
+        '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M2.006 3.244a.875.875 0 0 1 1.238-1.238L7 5.763l3.756-3.757a.875.875 0 0 1 1.238 1.238L8.237 7l3.757 3.756a.875.875 0 0 1-1.238 1.238L7 8.237l-3.756 3.757a.875.875 0 0 1-1.238-1.238L5.763 7 2.006 3.244Z"></path></svg>',
+      onClick: onClose,
+    });
+    const dialog = el(
+      "section",
+      {
+        className: `${classPrefix}-dialog`,
+        dataset: { test: `${classPrefix}-dialog` },
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-hidden": "true",
+        "aria-labelledby": `${idPrefix}-title`,
+        "aria-describedby": `${idPrefix}-description`,
+        onKeydown: (event) => {
+          if (event.key !== "Enter" || event.repeat || event.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          void onConfirm();
+        },
+      },
+      [
+        el("h2", { id: `${idPrefix}-title`, textContent: title }),
+        el("p", { id: `${idPrefix}-description`, textContent: description }),
+        content,
+        el("div", { className: `${classPrefix}-actions` }, [cancel, confirm]),
+        close,
+      ],
+    );
+    const overlay = el("div", { className: `${classPrefix}-overlay`, "aria-hidden": "true" }, dialog);
+    overlay.addEventListener("pointerdown", (event) => {
+      if (event.target === overlay) onClose();
+    });
+    document.body.appendChild(overlay);
+    return { overlay, dialog, cancel, confirm, close };
+  }
+
+  function openNextgenActionStepConfirmDialog(state, close, announcement) {
+    openPowerBrowserModal({
+      dialog: state.dialog,
+      overlay: state.overlay,
+      close,
+      initialFocus: () => state.confirm,
+      announcement,
+    });
+    state.confirm.focus();
+  }
+
   function closeNextgenActionStepDeleteDialog() {
     const state = nextgenActionStepDeleteDialogState;
     if (!state || state.busy) return;
-    state.overlay.setAttribute("aria-hidden", "true");
-    state.dialog.setAttribute("aria-hidden", "true");
     state.context = null;
     state.sourceButton = null;
     closePowerBrowserModal(state.dialog);
@@ -1849,72 +1881,22 @@
     if (nextgenActionStepDeleteDialogState?.dialog.isConnected) {
       return nextgenActionStepDeleteDialogState;
     }
-    const overlay = document.createElement("div");
-    overlay.className = "power-browser-quick-delete-overlay";
-    overlay.setAttribute("aria-hidden", "true");
-    const dialog = document.createElement("section");
-    dialog.className = "power-browser-quick-delete-dialog";
-    dialog.dataset.test = "power-browser-quick-delete-dialog";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-hidden", "true");
-    dialog.setAttribute("aria-labelledby", "power-browser-quick-delete-title");
-    dialog.setAttribute(
-      "aria-describedby",
-      "power-browser-quick-delete-description",
-    );
-    const heading = document.createElement("h2");
-    heading.id = "power-browser-quick-delete-title";
-    heading.textContent = "You are about to delete this step";
-    const description = document.createElement("p");
-    description.id = "power-browser-quick-delete-description";
-    description.textContent =
-      "Are you sure you want to delete this step? This can't be undone.";
-    const actions = document.createElement("div");
-    actions.className = "power-browser-quick-delete-actions";
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.className = "power-browser-quick-delete-cancel";
-    cancel.textContent = "Cancel";
-    const confirm = document.createElement("button");
-    confirm.type = "button";
-    confirm.className = "power-browser-quick-delete-confirm";
-    confirm.dataset.test = "power-browser-confirm-delete-step";
-    confirm.textContent = "Delete";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "power-browser-quick-delete-close";
-    close.setAttribute("aria-label", "Close dialog");
-    close.innerHTML =
-      '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M2.006 3.244a.875.875 0 0 1 1.238-1.238L7 5.763l3.756-3.757a.875.875 0 0 1 1.238 1.238L8.237 7l3.757 3.756a.875.875 0 0 1-1.238 1.238L7 8.237l-3.756 3.757a.875.875 0 0 1-1.238-1.238L5.763 7 2.006 3.244Z"></path></svg>';
-    actions.append(cancel, confirm);
-    dialog.append(heading, description, actions, close);
-    overlay.appendChild(dialog);
-    document.body.appendChild(overlay);
     nextgenActionStepDeleteDialogState = {
-      overlay,
-      dialog,
-      cancel,
-      confirm,
-      close,
+      ...createNextgenActionStepConfirmDialog({
+        classPrefix: "power-browser-quick-delete",
+        idPrefix: "power-browser-quick-delete",
+        title: "You are about to delete this step",
+        description:
+          "Are you sure you want to delete this step? This can't be undone.",
+        confirmLabel: "Delete",
+        confirmTestId: "power-browser-confirm-delete-step",
+        onClose: closeNextgenActionStepDeleteDialog,
+        onConfirm: confirmNextgenActionStepDeletion,
+      }),
       context: null,
       sourceButton: null,
       busy: false,
     };
-    cancel.addEventListener("click", closeNextgenActionStepDeleteDialog);
-    close.addEventListener("click", closeNextgenActionStepDeleteDialog);
-    overlay.addEventListener("pointerdown", (event) => {
-      if (event.target === overlay) closeNextgenActionStepDeleteDialog();
-    });
-    confirm.addEventListener("click", () =>
-      void confirmNextgenActionStepDeletion(),
-    );
-    dialog.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || event.repeat || event.isComposing) return;
-      event.preventDefault();
-      event.stopPropagation();
-      void confirmNextgenActionStepDeletion();
-    });
     return nextgenActionStepDeleteDialogState;
   }
 
@@ -1922,16 +1904,11 @@
     const state = ensureNextgenActionStepDeleteDialog();
     state.context = { ...context };
     state.sourceButton = button;
-    state.overlay.setAttribute("aria-hidden", "false");
-    state.dialog.setAttribute("aria-hidden", "false");
-    openPowerBrowserModal({
-      dialog: state.dialog,
-      overlay: state.overlay,
-      close: closeNextgenActionStepDeleteDialog,
-      initialFocus: () => state.confirm,
-      announcement: "Delete action step confirmation opened.",
-    });
-    state.confirm.focus();
+    openNextgenActionStepConfirmDialog(
+      state,
+      closeNextgenActionStepDeleteDialog,
+      "Delete action step confirmation opened.",
+    );
   }
 
   async function confirmNextgenActionStepDeletion() {
@@ -1944,17 +1921,7 @@
     state.close.disabled = true;
     if (state.sourceButton?.isConnected) state.sourceButton.disabled = true;
     try {
-      await requestNextgenActionStepGraphql(
-        "DeleteActionStep",
-        `mutation DeleteActionStep($deleteActionStepInput: DeleteActionStepInput, $moveActionStepsInput: [MoveActionStepsInput]) {
-          deleteActionStep(input: $deleteActionStepInput)
-          moveActionSteps(input: $moveActionStepsInput)
-        }`,
-        {
-          deleteActionStepInput: { id: context.stepId },
-          moveActionStepsInput: [],
-        },
-      );
+      await deleteNextgenActionStepById(context.stepId);
       console.info("[Power Browser] Delete action step mutation completed.", context);
       await refreshNextgenActionCanvas(
         context.actionId,
@@ -1965,12 +1932,10 @@
       state.busy = false;
       closeNextgenActionStepDeleteDialog();
     } catch (error) {
-      console.error("[Power Browser] Unable to delete action step.", {
-        ...context,
-        error,
-      });
-      window.alert(
-        `Unable to delete this action step: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to delete action step.",
+        { ...context, error },
+        "Unable to delete this action step",
       );
     } finally {
       state.busy = false;
@@ -1981,15 +1946,10 @@
     }
   }
 
-  function deleteNextgenActionStep(button, context) {
-    openNextgenActionStepDeleteDialog(button, context);
-  }
-
   function ensureNextgenActionStepQuickActionStyles() {
-    if (document.getElementById(NEXTGEN_ACTION_STEP_QUICK_ACTIONS_STYLE_ID)) return;
-    const style = document.createElement("style");
-    style.id = NEXTGEN_ACTION_STEP_QUICK_ACTIONS_STYLE_ID;
-    style.textContent = `
+    ensurePowerBrowserStyle(
+      NEXTGEN_ACTION_STEP_QUICK_ACTIONS_STYLE_ID,
+      `
       .react-flow__node-step,.react-flow__node-yieldsAll{overflow:visible!important}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS}{position:absolute;left:0;bottom:calc(100% + 3px);z-index:20;display:flex;align-items:center;gap:2px;padding:3px;border:1px solid #e5e7eb;border-radius:6px;background:#fff;box-shadow:0 2px 8px rgba(15,23,42,.14);opacity:0;visibility:hidden;pointer-events:none;transform:translateY(2px);transition:opacity .12s,transform .12s,visibility 0s linear .12s}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS}::after{content:"";position:absolute;left:0;right:0;bottom:-4px;height:4px}
@@ -1998,8 +1958,6 @@
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button:hover,.${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button:focus-visible{opacity:1;background:#f3f4f6;outline:none}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button[data-test="power-browser-quick-delete-step"]:hover{background:#fef2f2}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button:disabled{cursor:wait;opacity:.4}
-      .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button.is-unavailable,.${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button.is-unavailable:disabled{cursor:not-allowed;opacity:.32;background:transparent}
-      .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button.is-unavailable svg{fill:#9ca3af}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button.is-loading{background:#f3f4f6;opacity:1}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} button.is-loading svg{fill:#9ca3af}
       .${NEXTGEN_ACTION_STEP_QUICK_ACTIONS_CLASS} svg{display:inline-block;flex:0 0 auto;width:.75rem;height:.75rem;fill:#374151}
@@ -2034,17 +1992,14 @@
       .power-browser-action-scope-menu button[data-test="power-browser-delete-action-scope"]{color:#dc2626}
       .power-browser-action-scope-menu button[data-test="power-browser-delete-action-scope"] svg{fill:#dc2626}
       .power-browser-action-scope-menu button[data-test="power-browser-delete-action-scope"]:hover{background:#fef2f2}
-    `;
-    document.head.appendChild(style);
+    `,
+    );
   }
 
   function cleanupNextgenActionStepEdgePasteButtons() {
     document
       .querySelectorAll(`.${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS}`)
       .forEach((control) => control.remove());
-    document
-      .getElementById(NEXTGEN_ACTION_STEP_EDGE_PASTE_STYLE_ID)
-      ?.remove();
   }
 
   function setNextgenActionStepPasteShortcutActive(active) {
@@ -2144,28 +2099,6 @@
     }
     resetNextgenActionStepPasteShortcut();
   }
-
-  function ensureNextgenActionStepEdgePasteStyles() {
-    if (document.getElementById(NEXTGEN_ACTION_STEP_EDGE_PASTE_STYLE_ID)) return;
-    const style = document.createElement("style");
-    style.id = NEXTGEN_ACTION_STEP_EDGE_PASTE_STYLE_ID;
-    style.textContent = `
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS}{display:none;overflow:visible;pointer-events:none}
-      html.${NEXTGEN_ACTION_STEP_EDGE_PASTE_ACTIVE_CLASS} .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS}{display:block;pointer-events:all}
-      .react-flow__edge:not(.inactive)>.${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS},.react-flow__edge:has(circle.scale-100)>.${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS}{display:none;pointer-events:none}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS}>div{display:flex;width:32px;height:32px;align-items:center;justify-content:center;transform-origin:center}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS}>div.is-new{animation:power-browser-edge-paste-in .18s ease-out}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} button{display:flex;width:26px;height:26px;align-items:center;justify-content:center;padding:0;border:2px dashed #5597ed;border-radius:999px;background:#fff;box-shadow:0 2px 7px rgba(15,23,42,.18);cursor:pointer;transition:transform .15s,background .15s,border-color .15s}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} button:hover,.${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} button:focus-visible{transform:scale(1.12);background:#eff6ff;border-color:#2563eb;outline:none}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} button:disabled{cursor:wait;opacity:.55}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} button.is-loading{background:#f3f4f6;border-color:#9ca3af}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} svg{width:12px;height:12px;fill:#2563eb}
-      .${NEXTGEN_ACTION_STEP_EDGE_PASTE_CLASS} button.is-loading svg{fill:#9ca3af}
-      @keyframes power-browser-edge-paste-in{from{opacity:0;transform:scale(.65)}to{opacity:1;transform:scale(1)}}
-    `;
-    document.head.appendChild(style);
-  }
-
   function getNextgenActionStepEdgePlacement(
     edge,
     actionStepIds,
@@ -2234,7 +2167,7 @@
       cleanupNextgenActionStepEdgePasteButtons();
       return;
     }
-    const actionId = location.pathname.match(/\/app\/actions\/([^/?#]+)/i)?.[1];
+    const actionId = getCurrentActionId();
     if (!actionId) {
       cleanupNextgenActionStepEdgePasteButtons();
       return;
@@ -2256,9 +2189,7 @@
     let compatible = false;
     try {
       compatible = Boolean(
-        clipboard.schemaVersion === 2
-          ? await resolveNextgenPasteActionFunctions(clipboard)
-          : await resolveNextgenPasteActionFunction(clipboard),
+        await resolveNextgenPasteActionFunctions(clipboard),
       );
     } catch (error) {
       console.error(
@@ -2274,7 +2205,6 @@
       cleanupNextgenActionStepEdgePasteButtons();
       return;
     }
-    ensureNextgenActionStepEdgePasteStyles();
     const actionStepIds = new Set(
       Array.from(
         document.querySelectorAll(
@@ -2468,31 +2398,19 @@
       "power-browser-copy-action-scope",
       '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M4.4 0A1.8 1.8 0 0 0 2.6 1.8v.8h1.8v-.8h7.8v7.8h-.8v1.8h.8A1.8 1.8 0 0 0 14 9.6V1.8A1.8 1.8 0 0 0 12.2 0H4.4Z"></path><path d="M1.8 3.5A1.8 1.8 0 0 0 0 5.3v7A1.8 1.8 0 0 0 1.8 14h7a1.8 1.8 0 0 0 1.7-1.8v-7a1.8 1.8 0 0 0-1.7-1.7h-7Zm0 1.8h7v7h-7v-7Z"></path></svg>',
     );
-    copyScope.textContent = "Copy entire scope";
-    copyScope.insertAdjacentHTML(
-      "afterbegin",
-      '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M4.4 0A1.8 1.8 0 0 0 2.6 1.8v.8h1.8v-.8h7.8v7.8h-.8v1.8h.8A1.8 1.8 0 0 0 14 9.6V1.8A1.8 1.8 0 0 0 12.2 0H4.4Z"></path><path d="M1.8 3.5A1.8 1.8 0 0 0 0 5.3v7A1.8 1.8 0 0 0 1.8 14h7a1.8 1.8 0 0 0 1.7-1.8v-7a1.8 1.8 0 0 0-1.7-1.7h-7Zm0 1.8h7v7h-7v-7Z"></path></svg>',
-    );
+    copyScope.append("Copy entire scope");
     const duplicateScope = createNextgenActionStepQuickAction(
       "Duplicate entire scope",
       "power-browser-duplicate-action-scope",
       '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M5.4 1.6A1.6 1.6 0 0 1 7 0v3.1H5.4V1.6ZM12.4 8.6A1.6 1.6 0 0 0 14 7h-3.1v1.6h1.5ZM1.6 4.7A1.6 1.6 0 0 0 0 6.2v6.2A1.6 1.6 0 0 0 1.6 14h6.2a1.6 1.6 0 0 0 1.5-1.6V6.2a1.6 1.6 0 0 0-1.5-1.5H1.6Zm0 1.5h6.2v6.2H1.6V6.2ZM8.9 0h1.6v1.6H8.9V0Zm3.5 3.5H14v1.6h-1.6V3.5ZM12.4 0A1.6 1.6 0 0 1 14 1.6h-1.6V0Z"></path></svg>',
     );
-    duplicateScope.textContent = "Duplicate entire scope";
-    duplicateScope.insertAdjacentHTML(
-      "afterbegin",
-      '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M5.4 1.6A1.6 1.6 0 0 1 7 0v3.1H5.4V1.6ZM12.4 8.6A1.6 1.6 0 0 0 14 7h-3.1v1.6h1.5ZM1.6 4.7A1.6 1.6 0 0 0 0 6.2v6.2A1.6 1.6 0 0 0 1.6 14h6.2a1.6 1.6 0 0 0 1.5-1.6V6.2a1.6 1.6 0 0 0-1.5-1.5H1.6Zm0 1.5h6.2v6.2H1.6V6.2ZM8.9 0h1.6v1.6H8.9V0Zm3.5 3.5H14v1.6h-1.6V3.5ZM12.4 0A1.6 1.6 0 0 1 14 1.6h-1.6V0Z"></path></svg>',
-    );
+    duplicateScope.append("Duplicate entire scope");
     const deleteScope = createNextgenActionStepQuickAction(
       "Delete entire scope",
       "power-browser-delete-action-scope",
       '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M3.5.9v.9H.9a.9.9 0 0 0 0 1.7h12.2a.9.9 0 0 0 0-1.7h-2.6V.9a.9.9 0 0 0-.9-.9H4.4a.9.9 0 0 0-.9.9ZM12.3 5.3H1.8l.7 7.1A1.8 1.8 0 0 0 4.2 14h5.6a1.8 1.8 0 0 0 1.7-1.6l.8-7.1Z"></path></svg>',
     );
-    deleteScope.textContent = "Delete entire scope";
-    deleteScope.insertAdjacentHTML(
-      "afterbegin",
-      '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M3.5.9v.9H.9a.9.9 0 0 0 0 1.7h12.2a.9.9 0 0 0 0-1.7h-2.6V.9a.9.9 0 0 0-.9-.9H4.4a.9.9 0 0 0-.9.9ZM12.3 5.3H1.8l.7 7.1A1.8 1.8 0 0 0 4.2 14h5.6a1.8 1.8 0 0 0 1.7-1.6l.8-7.1Z"></path></svg>',
-    );
+    deleteScope.append("Delete entire scope");
 
     const menuButtons = getSettingValue("nextgenActionStepCopyPaste")
       ? [copyScope, duplicateScope, deleteScope]
@@ -2530,27 +2448,49 @@
 
     if (!nextgenScopeMenuDocumentListenerInstalled) {
       nextgenScopeMenuDocumentListenerInstalled = true;
-      document.addEventListener("pointerdown", (event) => {
-        if (!event.target.closest?.(".power-browser-action-scope-menu")) {
-          closeNextgenActionScopeMenus();
-        }
-      });
-      window.addEventListener("resize", () => {
-        document
-          .querySelectorAll(".power-browser-action-scope-menu:not([hidden])")
-          .forEach(positionNextgenActionScopeMenu);
-      });
+      document.addEventListener(
+        "pointerdown",
+        handleNextgenActionScopeMenuPointerDown,
+      );
+      window.addEventListener("resize", repositionOpenNextgenActionScopeMenus);
       document.addEventListener(
         "scroll",
-        (event) => {
-          if (event.target.closest?.(".power-browser-action-scope-menu")) return;
-          document
-            .querySelectorAll(".power-browser-action-scope-menu:not([hidden])")
-            .forEach(positionNextgenActionScopeMenu);
-        },
+        handleNextgenActionScopeMenuScroll,
         true,
       );
     }
+  }
+
+  function handleNextgenActionScopeMenuPointerDown(event) {
+    if (!event.target.closest?.(".power-browser-action-scope-menu")) {
+      closeNextgenActionScopeMenus();
+    }
+  }
+
+  function repositionOpenNextgenActionScopeMenus() {
+    document
+      .querySelectorAll(".power-browser-action-scope-menu:not([hidden])")
+      .forEach(positionNextgenActionScopeMenu);
+  }
+
+  function handleNextgenActionScopeMenuScroll(event) {
+    if (event.target.closest?.(".power-browser-action-scope-menu")) return;
+    repositionOpenNextgenActionScopeMenus();
+  }
+
+  function removeNextgenActionScopeMenuListeners() {
+    if (!nextgenScopeMenuDocumentListenerInstalled) return;
+    nextgenScopeMenuDocumentListenerInstalled = false;
+    document.removeEventListener(
+      "pointerdown",
+      handleNextgenActionScopeMenuPointerDown,
+    );
+    window.removeEventListener("resize", repositionOpenNextgenActionScopeMenus);
+    document.removeEventListener(
+      "scroll",
+      handleNextgenActionScopeMenuScroll,
+      true,
+    );
   }
 
   async function installNextgenActionScopeMenu(toolbar, context) {
@@ -2640,7 +2580,7 @@
     const copyPasteEnabled = Boolean(
       getSettingValue("nextgenActionStepCopyPaste"),
     );
-    const actionId = location.pathname.match(/\/app\/actions\/([^/?#]+)/i)?.[1];
+    const actionId = getCurrentActionId();
     if (!actionId) return;
     ensureNextgenActionStepQuickActionStyles();
     if (!roots) cleanupDetachedNextgenActionScopeMenus();
@@ -2659,9 +2599,6 @@
         }
         const context = { actionId, stepId };
         if (existingToolbar) {
-          existingToolbar
-            .querySelector('[data-test="power-browser-quick-paste-step"]')
-            ?.remove();
           void installNextgenActionScopeMenu(existingToolbar, context);
           return;
         }
@@ -2701,7 +2638,7 @@
           );
         }
         remove.addEventListener("click", () =>
-          void deleteNextgenActionStep(remove, context),
+          openNextgenActionStepDeleteDialog(remove, context),
         );
         toolbar.append(...actionButtons);
         node.appendChild(toolbar);
@@ -2847,10 +2784,9 @@
   }
 
   function ensureNextgenActionStepUpdateStyles() {
-    if (document.getElementById(NEXTGEN_UPDATE_STEP_STYLE_ID)) return;
-    const style = document.createElement("style");
-    style.id = NEXTGEN_UPDATE_STEP_STYLE_ID;
-    style.textContent = `
+    ensurePowerBrowserStyle(
+      NEXTGEN_UPDATE_STEP_STYLE_ID,
+      `
       .power-browser-action-step-update-button{border-color:#2563eb!important;background:#eff6ff!important;color:#1d4ed8!important;font-weight:600!important}
       .power-browser-action-step-update-button:hover:not(:disabled){border-color:#1d4ed8!important;background:#dbeafe!important;color:#1e40af!important}
       .power-browser-action-step-update-overlay{position:fixed;inset:0;z-index:2147483004;display:flex;align-items:flex-start;justify-content:center;padding:112px 24px 24px;background:rgba(17,24,39,.45);box-sizing:border-box}
@@ -2871,15 +2807,13 @@
       .power-browser-action-step-update-close:hover{background:#f9fafb}
       .power-browser-action-step-update-close svg{width:12px;height:12px;fill:#374151}
       .power-browser-action-step-update-dialog button:disabled{cursor:wait;opacity:.5}
-    `;
-    document.head.appendChild(style);
+    `,
+    );
   }
 
   function closeNextgenActionStepUpdateDialog() {
     const state = nextgenActionStepUpdateDialogState;
     if (!state || state.busy) return;
-    state.overlay.setAttribute("aria-hidden", "true");
-    state.dialog.setAttribute("aria-hidden", "true");
     state.sourceButton = null;
     state.error.hidden = true;
     state.error.textContent = "";
@@ -2916,76 +2850,28 @@
       return nextgenActionStepUpdateDialogState;
     }
     ensureNextgenActionStepUpdateStyles();
-    const overlay = document.createElement("div");
-    overlay.className = "power-browser-action-step-update-overlay";
-    overlay.setAttribute("aria-hidden", "true");
-    const dialog = document.createElement("section");
-    dialog.className = "power-browser-action-step-update-dialog";
-    dialog.dataset.test = "power-browser-action-step-update-dialog";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-hidden", "true");
-    dialog.setAttribute("aria-labelledby", "power-browser-update-step-title");
-    dialog.setAttribute(
-      "aria-describedby",
-      "power-browser-update-step-description",
-    );
-    const heading = document.createElement("h2");
-    heading.id = "power-browser-update-step-title";
-    heading.textContent = "Update this action step (BETA)";
-    const description = document.createElement("p");
-    description.id = "power-browser-update-step-description";
-    description.textContent =
-      "Power Browser will replace this step with the newest version while preserving its label, compatible options, variables and references. Review the step afterward if the new version introduces additional options.";
-    const error = document.createElement("p");
-    error.className = "power-browser-action-step-update-error";
-    error.setAttribute("role", "alert");
-    error.hidden = true;
-    const actions = document.createElement("div");
-    actions.className = "power-browser-action-step-update-actions";
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.className = "power-browser-action-step-update-cancel";
-    cancel.textContent = "Cancel";
-    const confirm = document.createElement("button");
-    confirm.type = "button";
-    confirm.className = "power-browser-action-step-update-confirm";
-    confirm.dataset.test = "power-browser-confirm-update-step";
-    confirm.textContent = "Update";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "power-browser-action-step-update-close";
-    close.setAttribute("aria-label", "Close dialog");
-    close.innerHTML =
-      '<svg aria-hidden="true" viewBox="0 0 14 14"><path d="M2.006 3.244a.875.875 0 0 1 1.238-1.238L7 5.763l3.756-3.757a.875.875 0 0 1 1.238 1.238L8.237 7l3.757 3.756a.875.875 0 0 1-1.238 1.238L7 8.237l-3.756 3.757a.875.875 0 0 1-1.238-1.238L5.763 7 2.006 3.244Z"></path></svg>';
-    actions.append(cancel, confirm);
-    dialog.append(heading, description, error, actions, close);
-    overlay.appendChild(dialog);
-    document.body.appendChild(overlay);
+    const error = el("p", {
+      className: "power-browser-action-step-update-error",
+      role: "alert",
+      hidden: true,
+    });
     nextgenActionStepUpdateDialogState = {
-      overlay,
-      dialog,
+      ...createNextgenActionStepConfirmDialog({
+        classPrefix: "power-browser-action-step-update",
+        idPrefix: "power-browser-update-step",
+        title: "Update this action step (BETA)",
+        description:
+          "Power Browser will replace this step with the newest version while preserving its label, compatible options, variables and references. Review the step afterward if the new version introduces additional options.",
+        content: error,
+        confirmLabel: "Update",
+        confirmTestId: "power-browser-confirm-update-step",
+        onClose: closeNextgenActionStepUpdateDialog,
+        onConfirm: confirmNextgenActionStepUpdate,
+      }),
       error,
-      cancel,
-      confirm,
-      close,
       sourceButton: null,
       busy: false,
     };
-    cancel.addEventListener("click", closeNextgenActionStepUpdateDialog);
-    close.addEventListener("click", closeNextgenActionStepUpdateDialog);
-    overlay.addEventListener("pointerdown", (event) => {
-      if (event.target === overlay) closeNextgenActionStepUpdateDialog();
-    });
-    confirm.addEventListener("click", () =>
-      void confirmNextgenActionStepUpdate(),
-    );
-    dialog.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || event.repeat || event.isComposing) return;
-      event.preventDefault();
-      event.stopPropagation();
-      void confirmNextgenActionStepUpdate();
-    });
     return nextgenActionStepUpdateDialogState;
   }
 
@@ -2994,16 +2880,11 @@
     state.sourceButton = button;
     state.error.hidden = true;
     state.error.textContent = "";
-    state.overlay.setAttribute("aria-hidden", "false");
-    state.dialog.setAttribute("aria-hidden", "false");
-    openPowerBrowserModal({
-      dialog: state.dialog,
-      overlay: state.overlay,
-      close: closeNextgenActionStepUpdateDialog,
-      initialFocus: () => state.confirm,
-      announcement: "Update action step confirmation opened.",
-    });
-    state.confirm.focus();
+    openNextgenActionStepConfirmDialog(
+      state,
+      closeNextgenActionStepUpdateDialog,
+      "Update action step confirmation opened.",
+    );
   }
 
   async function resolveNextgenActionStepUpdate(actionStep) {
@@ -3011,16 +2892,9 @@
     if (!current?.value?.name || !current.value.version) {
       throw new Error("The current action function and version were not returned.");
     }
-    const data = await requestNextgenActionStepGraphql(
-      "PowerBrowserResolveActionStepUpdate",
-      `query PowerBrowserResolveActionStepUpdate($filter: ListActionFunctionFilter) {
-        listActionFunctions(filter: $filter) {
-          results { id name type version }
-        }
-      }`,
-      {},
-    );
-    const latest = (data.listActionFunctions?.results || [])
+    const latest = (
+      await listNextgenActionFunctions("PowerBrowserResolveActionStepUpdate")
+    )
       .filter(
         (candidate) =>
           candidate.type === current.type &&
@@ -3081,18 +2955,17 @@
         JSON.stringify(nextFunctionOptions) !==
         JSON.stringify(originalFunctionOptions);
       const originalPaths = pathsByOwner.get(step.id) || [];
-      const nextPaths = originalPaths.map((path) => ({
-        id: path.id,
-        index: path.index,
-        isElse: Boolean(path.isElse),
-        label: path.label,
-        options: serializeNextgenActionStepValue(
-          replaceNextgenActionStepValueIds(
-            parseNextgenActionStepSerializedValue(path.options),
-            replacements,
+      const nextPaths = originalPaths.map((path) =>
+        toNextgenActionStepPathInput(
+          path,
+          serializeNextgenActionStepValue(
+            replaceNextgenActionStepValueIds(
+              parseNextgenActionStepSerializedValue(path.options),
+              replacements,
+            ),
           ),
         ),
-      }));
+      );
       const pathsChanged = originalPaths.some((path) =>
         hasNextgenActionStepValueId(
           parseNextgenActionStepSerializedValue(path.options),
@@ -3110,13 +2983,12 @@
       }
       if (pathsChanged) {
         forward.actionStepPaths = nextPaths;
-        rollback.actionStepPaths = originalPaths.map((path) => ({
-          id: path.id,
-          index: path.index,
-          isElse: Boolean(path.isElse),
-          label: path.label,
-          options: serializeNextgenActionStepValue(path.options),
-        }));
+        rollback.actionStepPaths = originalPaths.map((path) =>
+          toNextgenActionStepPathInput(
+            path,
+            serializeNextgenActionStepValue(path.options),
+          ),
+        );
       }
       migrations.push({ forward, rollback });
     }
@@ -3150,12 +3022,7 @@
       if (!source.actionStep || !source.action) {
         throw new Error("The current action step was not returned.");
       }
-      const actionData = await requestNextgenActionStepGraphql(
-        "Action",
-        NEXTGEN_ACTION_CANVAS_QUERY,
-        { input: { id: context.actionId } },
-      );
-      const action = actionData.action;
+      const action = await fetchNextgenActionCanvas(context.actionId);
       if (!action) throw new Error("The current action was not returned.");
       if (
         source.actionStep.actionStepPaths?.length ||
@@ -3183,7 +3050,6 @@
         workerButton,
         context,
         replacementSource,
-        context.stepId,
         "after",
         true,
       );
@@ -3285,12 +3151,10 @@
     } catch (error) {
       if (!sourceDeleted && replacementStepId) {
         try {
-          const currentAction = await requestNextgenActionStepGraphql(
-            "Action",
-            NEXTGEN_ACTION_CANVAS_QUERY,
-            { input: { id: context.actionId } },
+          const currentAction = await fetchNextgenActionCanvas(
+            context.actionId,
           );
-          sourceDeleted = !currentAction.action?.actionSteps?.some(
+          sourceDeleted = !currentAction?.actionSteps?.some(
             (step) => step.id === context.stepId,
           );
         } catch (verificationError) {
@@ -3341,7 +3205,7 @@
       showNextgenActionStepUpdateError(
         sourceDeleted
           ? "The step was updated, but the canvas could not refresh. Reload the page to see the result."
-          : `Unable to update this action step: ${error instanceof Error ? error.message : String(error)}`,
+          : `Unable to update this action step: ${getPowerBrowserErrorMessage(error)}`,
       );
       return false;
     } finally {
@@ -3433,6 +3297,7 @@
     document
       .querySelectorAll(".power-browser-action-scope-menu")
       .forEach((menu) => menu.remove());
+    removeNextgenActionScopeMenuListeners();
     if (nextgenActionStepDeleteDialogState) {
       nextgenActionStepDeleteDialogState.busy = false;
       closeNextgenActionStepDeleteDialog();
@@ -3449,6 +3314,24 @@
     document.getElementById(NEXTGEN_UPDATE_STEP_STYLE_ID)?.remove();
     cleanupNextgenActionStepPasteShortcut();
     cleanupNextgenActionStepEdgePasteButtons();
+    removeNextgenActionScopeHooks();
+  }
+
+  function removeNextgenActionScopeHooks() {
+    if (!nextgenActionScopeHooksInstalled) return;
+    nextgenActionScopeHooksInstalled = false;
+    const bridge = getNextgenActionRuntimeBridge();
+    if (bridge) {
+      // Replace rather than splice: an in-flight fetch keeps its own hook list.
+      bridge.actionMutationHooks = bridge.actionMutationHooks.filter(
+        (hook) => hook !== nextgenActionScopeMutationHook,
+      );
+      bridge.graphqlResponseHooks = bridge.graphqlResponseHooks.filter(
+        (hook) => hook !== nextgenActionScopeGraphqlResponseHook,
+      );
+    }
+    // Nothing invalidates the scope cache while the hooks are removed.
+    invalidateNextgenActionScopeData();
   }
 
   function applyNextgenDuplicateActionStepSetting() {

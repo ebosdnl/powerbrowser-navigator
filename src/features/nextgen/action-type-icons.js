@@ -4,10 +4,6 @@
   const nextgenActionTypeIconTemplates = new Map();
   const nextgenPendingActionTypeIconNodes = new Set();
 
-  function getNextgenActionTypeIconRouteId() {
-    return location.pathname.match(/\/app\/actions\/([^/?#]+)/i)?.[1] || null;
-  }
-
   function getFunctionTypeIconElement(type) {
     const iconMarkupByType = {
       application:
@@ -35,11 +31,10 @@
   }
 
   function ensureNextgenActionTypeIconStyles() {
-    if (document.getElementById(NEXTGEN_ACTION_TYPE_ICON_STYLE_ID)) return;
-    const style = document.createElement("style");
-    style.id = NEXTGEN_ACTION_TYPE_ICON_STYLE_ID;
-    style.textContent = `[data-testid="function-type-icon"].hidden{display:block!important}[data-testid="function-type-icon"] svg{fill:#374151!important}svg.${NEXTGEN_ACTION_TYPE_ICON_CLASS}{display:inline-block;flex:0 0 auto;width:1rem;height:1rem;margin-left:.25rem;fill:#374151!important}.react-flow__node-yieldsAll svg.${NEXTGEN_ACTION_TYPE_ICON_CLASS}{margin-right:.375rem}`;
-    document.head.appendChild(style);
+    ensurePowerBrowserStyle(
+      NEXTGEN_ACTION_TYPE_ICON_STYLE_ID,
+      `[data-testid="function-type-icon"].hidden{display:block!important}[data-testid="function-type-icon"] svg{fill:#374151!important}svg.${NEXTGEN_ACTION_TYPE_ICON_CLASS}{display:inline-block;flex:0 0 auto;width:1rem;height:1rem;margin-left:.25rem;fill:#374151!important}.react-flow__node-yieldsAll svg.${NEXTGEN_ACTION_TYPE_ICON_CLASS}{margin-right:.375rem}`,
+    );
   }
 
   function clearNextgenActionTypeIcons() {
@@ -103,27 +98,23 @@
 
   async function fetchNextgenActionTypeIcons(actionId) {
     const identifier = currentPowerBrowserContext?.identifier;
-    const csrfToken = getCsrfToken() || getNextgenLogCsrfToken();
+    const csrfToken = getNextgenCsrfToken();
     if (!identifier || !csrfToken) return new Map();
-    const response = await fetch(`${location.origin}/api/meta/graphql`, {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        Accept: "*/*",
-        "Content-Type": "application/json",
-        "application-identifier": identifier,
-        "x-csrf-token": csrfToken,
-      },
-      body: JSON.stringify({
+    const data = await requestNextgenMetaGraphql(
+      {
         operationName: "PowerBrowserActionFunctionTypes",
         variables: { input: { id: actionId } },
         query: `query PowerBrowserActionFunctionTypes($input: ActionInput!) { action(input: $input) { actionSteps { id nativeFunction { name } applicationFunction { name } blockStoreFunction { name } } } }`,
-      }),
-    });
-    if (!response.ok) throw new Error(`Action request failed (${response.status}).`);
-    const payload = await response.json();
-    if (payload.errors?.length) throw new Error(payload.errors[0].message);
-    return (payload.data?.action?.actionSteps || []).reduce((types, step) => {
+      },
+      {
+        identifier,
+        csrfToken,
+        fetchWith: (resource, options) => fetch(resource, options),
+        statusMessage: (status) => `Action request failed (${status}).`,
+        errorMessage: (errors) => errors[0].message,
+      },
+    );
+    return (data?.action?.actionSteps || []).reduce((types, step) => {
       const type = step.applicationFunction
         ? "application"
         : step.blockStoreFunction
@@ -186,7 +177,7 @@
   }
 
   async function applyNextgenActionTypeIconsSetting() {
-    const actionId = getNextgenActionTypeIconRouteId();
+    const actionId = getCurrentActionId();
     if (!getSettingValue("nextgenActionTypeIcons") || !actionId) {
       cleanupNextgenActionTypeIcons();
       return;

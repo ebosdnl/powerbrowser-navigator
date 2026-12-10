@@ -1,3 +1,12 @@
+  /**
+   * Adds a section heading that participates in settings navigation.
+   *
+   * @param {HTMLElement} container
+   * @param {string} tabId
+   * @param {string} sectionName
+   * @param {number} index
+   * @returns {void}
+   */
   function appendSettingsSectionHeading(
     container,
     tabId,
@@ -11,6 +20,40 @@
     section.id =
       `power-browser-settings-section-${tabId}-${index}`;
     container.appendChild(section);
+  }
+
+  function createSettingsButton(label, className = null, onClick = null) {
+    return el("button", {
+      type: "button",
+      className: ["power-browser-button-v2", className].filter(Boolean).join(" "),
+      textContent: label,
+      onClick,
+    });
+  }
+
+  const SETTINGS_DIAGNOSTIC_STATUSES = Object.freeze({
+    idle: { label: "Not checked", tone: "neutral" },
+    loading: { label: "Loading", tone: "info" },
+    success: { label: "OK", tone: "success" },
+    warning: { label: "Warning", tone: "warn" },
+    error: { label: "Error", tone: "danger" },
+  });
+
+  function appendSettingsInfoEmpty(message) {
+    settingsState.list.appendChild(
+      el("div", { className: "power-browser-settings-info-empty-v2", textContent: message }),
+    );
+  }
+
+  /**
+   * @param {object} application An application-family member.
+   * @returns {"Production"|"Sandbox"|"Branch"}
+   */
+  function getApplicationEnvironmentLabel(application) {
+    if (!application.parentId && !application.parent) {
+      return "Production";
+    }
+    return application.isBranch ? "Branch" : "Sandbox";
   }
 
   /**
@@ -28,33 +71,21 @@
     status = "",
     copyable = true,
   ) {
-    const card = document.createElement("div");
-    card.className =
-      "power-browser-settings-card-v2 power-browser-settings-info-card-v2";
-    const heading = document.createElement("div");
-    heading.className = "power-browser-settings-info-title-v2";
-    const headingText = document.createElement("span");
-    headingText.textContent = title;
-    heading.appendChild(headingText);
+    const heading = el("div", { className: "power-browser-settings-info-title-v2" }, [
+      el("span", { textContent: title }),
+    ]);
     if (status) {
-      const badge = document.createElement("span");
-      badge.className =
-        "power-browser-settings-info-status-v2";
-      badge.textContent = status;
-      heading.appendChild(badge);
+      heading.appendChild(
+        el("span", {
+          className: "power-browser-chip-v2",
+          dataset: { tone: "success" },
+          textContent: status,
+        }),
+      );
     }
 
-    const grid = document.createElement("dl");
-    grid.className = "power-browser-settings-info-grid-v2";
+    const grid = el("dl", { className: "power-browser-settings-info-grid-v2" });
     entries.forEach(([label, rawValue]) => {
-      const item = document.createElement("div");
-      item.className = "power-browser-settings-info-item-v2";
-      const term = document.createElement("dt");
-      term.textContent = label;
-      const valueRow = document.createElement("div");
-      valueRow.className =
-        "power-browser-settings-info-value-v2";
-      const value = document.createElement("dd");
       const hasValue =
         rawValue !== null &&
         rawValue !== undefined &&
@@ -62,14 +93,14 @@
       const displayValue = hasValue
         ? String(rawValue)
         : "Unavailable";
-      value.textContent = displayValue;
-      valueRow.appendChild(value);
+      const valueRow = el("div", { className: "power-browser-settings-info-value-v2" }, [
+        el("dd", { textContent: displayValue }),
+      ]);
       if (hasValue && copyable) {
-        const copyButton = document.createElement("button");
-        copyButton.type = "button";
-        copyButton.className =
-          "power-browser-settings-copy-value-v2";
-        copyButton.textContent = "Copy";
+        const copyButton = createSettingsButton(
+          "Copy",
+          "power-browser-settings-copy-value-v2",
+        );
         copyButton.setAttribute(
           "aria-label",
           `Copy ${label}`,
@@ -85,12 +116,18 @@
         });
         valueRow.appendChild(copyButton);
       }
-      item.appendChild(term);
-      item.appendChild(valueRow);
-      grid.appendChild(item);
+      grid.appendChild(
+        el("div", { className: "power-browser-settings-info-item-v2" }, [
+          el("dt", { textContent: label }),
+          valueRow,
+        ]),
+      );
     });
-    card.appendChild(heading);
-    card.appendChild(grid);
+    const card = el("div", {
+      className:
+        "power-browser-settings-card-v2 power-browser-settings-info-card-v2",
+    });
+    card.append(heading, grid);
     return card;
   }
 
@@ -172,10 +209,10 @@
     } catch (error) {
       return {
         status: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Unable to inspect the runtime bearer.",
+        message: getPowerBrowserErrorMessage(
+          error,
+          "Unable to inspect the runtime bearer.",
+        ),
         details: {
           available: true,
           validJwt: false,
@@ -192,20 +229,28 @@
    * @returns {HTMLElement}
    */
   function createSettingsDiagnosticCard(title, diagnostic) {
-    const card = document.createElement("div");
-    card.className = "power-browser-settings-diagnostic-v2";
-    card.dataset.status = diagnostic.status || "idle";
-    const heading = document.createElement("strong");
-    heading.textContent = title;
-    const message = document.createElement("span");
-    message.textContent = diagnostic.message || "No status available.";
-    card.appendChild(heading);
-    card.appendChild(message);
+    const status = diagnostic.status || "idle";
+    const card = el("div", {
+      className: "power-browser-settings-diagnostic-v2",
+      dataset: { status },
+    });
+    card.append(
+      el("div", { className: "power-browser-settings-diagnostic-title-v2" }, [
+        el("strong", { textContent: title }),
+        el("span", {
+          className: "power-browser-chip-v2",
+          dataset: {
+            tone: SETTINGS_DIAGNOSTIC_STATUSES[status]?.tone || "neutral",
+          },
+          textContent: SETTINGS_DIAGNOSTIC_STATUSES[status]?.label || status,
+        }),
+      ]),
+      el("span", { textContent: diagnostic.message || "No status available." }),
+    );
     if (diagnostic.updatedAt) {
-      const updated = document.createElement("span");
-      updated.textContent =
-        `Updated ${formatSettingsInfoDate(diagnostic.updatedAt)}`;
-      card.appendChild(updated);
+      card.appendChild(
+        el("span", { textContent: `Updated ${formatSettingsInfoDate(diagnostic.updatedAt)}` }),
+      );
     }
     return card;
   }
@@ -218,11 +263,9 @@
   function buildPowerBrowserDiagnosticSummary() {
     const context = currentPowerBrowserContext;
     const bearer = getBearerDiagnostic();
-    const applicationFamily = Array.isArray(context?.applicationFamily)
-      ? context.applicationFamily
-      : context?.applicationFamily
-        ? [context.applicationFamily]
-        : [];
+    const applicationFamily = toApplicationFamilyList(
+      context?.applicationFamily,
+    );
 
     return {
       generatedAt: new Date().toISOString(),
@@ -247,9 +290,7 @@
       healthIssues: redactDiagnosticValue(powerBrowserHealthIssues),
       authentication: redactDiagnosticValue(applicationAuthState.current),
       timeline: diagnosticTimeline.entries(),
-      csrfAvailable: Boolean(
-        getCsrfToken() || getNextgenLogCsrfToken(),
-      ),
+      csrfAvailable: Boolean(getNextgenCsrfToken()),
       bearer: bearer.details,
     };
   }
@@ -278,24 +319,11 @@
       identifier,
       applicationFamily,
     });
-    configureNavigator(navigator, {
-      artifactData,
-      siteType,
-      identifier,
-      applicationFamily,
-    });
-    configureApplicationSwitcher(
-      navigator,
-      applicationFamily,
-      identifier,
-      siteType,
-    );
-    configureModelSearch(
-      navigator,
-      artifactData,
-      identifier,
-      applicationFamily,
-    );
+    configurePowerBrowserFromContext(navigator, [
+      "navigator",
+      "applicationSwitcher",
+      "modelSearch",
+    ]);
     if (
       powerBrowserDiagnostics.artifact.status === "error" ||
       powerBrowserDiagnostics.applicationFamily.status === "error"
@@ -319,12 +347,8 @@
       "Diagnostics",
       3,
     );
-    const diagnostics = document.createElement("div");
-    diagnostics.className =
-      "power-browser-settings-diagnostics-v2";
-    const csrfAvailable = Boolean(
-      getCsrfToken() || getNextgenLogCsrfToken(),
-    );
+    const diagnostics = el("div", { className: "power-browser-settings-diagnostics-v2" });
+    const csrfAvailable = Boolean(getNextgenCsrfToken());
     [
       ["Artifact", powerBrowserDiagnostics.artifact],
       ["Extension health", powerBrowserDiagnostics.health],
@@ -363,30 +387,23 @@
     }
     settingsState.list.appendChild(diagnostics);
 
-    const actions = document.createElement("div");
-    actions.className = "power-browser-settings-actions-v2";
-    const refreshButton = document.createElement("button");
-    refreshButton.type = "button";
-    refreshButton.className = "power-browser-settings-action-v2";
-    refreshButton.textContent = "Refresh data";
-    const copyButton = document.createElement("button");
-    copyButton.type = "button";
-    copyButton.className = "power-browser-settings-action-v2";
-    copyButton.textContent = "Copy diagnostics";
-    const artifactButton = document.createElement("button");
-    artifactButton.type = "button";
-    artifactButton.className = "power-browser-settings-action-v2";
-    artifactButton.textContent = "Artifact Explorer";
+    const [refreshButton, copyButton, artifactButton] = [
+      "Refresh data",
+      "Copy diagnostics",
+      "Artifact Explorer",
+    ].map((label) =>
+      createSettingsButton(label),
+    );
     artifactButton.disabled = !currentPowerBrowserContext?.artifactData;
     artifactButton.addEventListener("click", () => {
       closeSettings();
       openArtifactExplorer(navigator);
     });
-    const status = document.createElement("span");
-    status.className =
-      "power-browser-settings-operation-status-v2";
-    status.setAttribute("role", "status");
-    status.setAttribute("aria-live", "polite");
+    const status = el("span", {
+      className: "power-browser-settings-operation-status-v2",
+      role: "status",
+      "aria-live": "polite",
+    });
     if (settingsState.infoOperationStatus) {
       status.dataset.status =
         settingsState.infoOperationStatus.status;
@@ -416,10 +433,10 @@
       } catch (error) {
         settingsState.infoOperationStatus = {
           status: "error",
-          message:
-            error instanceof Error
-              ? error.message
-              : "Unable to refresh data.",
+          message: getPowerBrowserErrorMessage(
+            error,
+            "Unable to refresh data.",
+          ),
         };
         status.dataset.status = "error";
         status.textContent =
@@ -449,13 +466,14 @@
         "Redacted Power Browser diagnostics copied.",
       );
     });
-    actions.append(
-      refreshButton,
-      copyButton,
-      artifactButton,
-      status,
+    settingsState.list.appendChild(
+      el("div", { className: "power-browser-settings-actions-v2" }, [
+        refreshButton,
+        copyButton,
+        artifactButton,
+        status,
+      ]),
     );
-    settingsState.list.appendChild(actions);
 
     appendSettingsSectionHeading(
       settingsState.list,
@@ -499,23 +517,28 @@
       "Event timeline",
       5,
     );
-    const timeline = document.createElement("ol");
-    timeline.className = "power-browser-settings-timeline-v2";
+    const timeline = el("ol", { className: "power-browser-settings-timeline-v2" });
     const entries = diagnosticTimeline.entries().slice(-50).reverse();
     if (!entries.length) {
-      const empty = document.createElement("li");
-      empty.textContent = "No diagnostic events recorded yet.";
-      timeline.appendChild(empty);
+      timeline.appendChild(
+        el("li", { textContent: "No diagnostic events recorded yet." }),
+      );
     } else {
       entries.forEach((entry) => {
-        const item = document.createElement("li");
-        item.dataset.status = entry.status;
-        const metadata = document.createElement("span");
-        metadata.textContent = `${formatSettingsInfoDate(entry.timestamp)} · ${entry.source}`;
-        const message = document.createElement("strong");
-        message.textContent = entry.message;
-        item.append(metadata, message);
-        timeline.appendChild(item);
+        timeline.appendChild(
+          el("li", { dataset: { status: entry.status } }, [
+            el("span", {
+              textContent: [
+                formatSettingsInfoDate(entry.timestamp),
+                entry.source,
+                entry.status,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            }),
+            el("strong", { textContent: entry.message }),
+          ]),
+        );
       });
     }
     settingsState.list.appendChild(timeline);
@@ -566,12 +589,7 @@
           [
             "Environment",
             currentApplication
-              ? currentApplication.parentId ||
-                currentApplication.parent
-                ? currentApplication.isBranch
-                  ? "Branch"
-                  : "Sandbox"
-                : "Production"
+              ? getApplicationEnvironmentLabel(currentApplication)
               : "Unavailable",
           ],
           [
@@ -599,11 +617,9 @@
       1,
     );
     if (!applications.length) {
-      const empty = document.createElement("div");
-      empty.className = "power-browser-settings-info-empty-v2";
-      empty.textContent =
-        "Application-family information is unavailable. Sign in to My Betty Blocks and reload the page.";
-      settingsState.list.appendChild(empty);
+      appendSettingsInfoEmpty(
+        "Application-family information is unavailable. Sign in to My Betty Blocks and reload the page.",
+      );
     } else {
       applications.forEach(({ application, depth }) => {
         const permissions = application.permissions || {};
@@ -612,19 +628,13 @@
           : permissions.isMember
             ? "Member"
             : "No access";
-        const environment =
-          application.parentId || application.parent
-            ? application.isBranch
-              ? "Branch"
-              : "Sandbox"
-            : "Production";
         settingsState.list.appendChild(
           createSettingsInfoCard(
             `${depth ? `${"↳ ".repeat(depth)}` : ""}${application.name || application.identifier}`,
             [
               ["Identifier", application.identifier],
               ["Application UUID", application.appUuid],
-              ["Environment", environment],
+              ["Environment", getApplicationEnvironmentLabel(application)],
               ["Parent", application.parent?.name || "None"],
               [
                 "Application zone",
@@ -654,11 +664,7 @@
       2,
     );
     if (!artifactData) {
-      const empty = document.createElement("div");
-      empty.className = "power-browser-settings-info-empty-v2";
-      empty.textContent =
-        "No artifact was retrieved for this application.";
-      settingsState.list.appendChild(empty);
+      appendSettingsInfoEmpty("No artifact was retrieved for this application.");
     } else {
       const currentEndpoint = getCurrentEndpoint(artifactData);
       settingsState.list.appendChild(
@@ -697,9 +703,3 @@
     renderSettingsDiagnostics(navigator);
   }
 
-  /**
-   * Deletes every stored setting override and reapplies current defaults.
-   *
-   * @param {ReturnType<typeof initializeNavigator>} navigator
-   * @returns {void}
-   */

@@ -38,8 +38,3 @@
     updateMask();
   }
 
-  /**
-   * Returns whether the current Next-gen route is an action editor.
-   *
-   * @returns {boolean}
-   */

@@ -1,3 +1,5 @@
+  let betty5PasswordRevealFrame = 0;
+
   function getCurrentBetty5ConfigurationPassword() {
     const configurations = pageWindow.Betty?.Cache?.configurations?.models;
 
@@ -79,6 +81,26 @@
       });
   }
 
+  /**
+   * Coalesces page mutations into one reveal pass per animation frame. The
+   * pass is skipped when the observer was disconnected in the meantime, so a
+   * pending frame cannot reveal passwords again after they were remasked.
+   *
+   * @returns {void}
+   */
+  function scheduleBetty5PasswordReveal() {
+    if (betty5PasswordRevealFrame) {
+      return;
+    }
+
+    betty5PasswordRevealFrame = window.requestAnimationFrame(() => {
+      betty5PasswordRevealFrame = 0;
+      if (betty5PasswordObserver) {
+        revealCurrentBetty5Password();
+      }
+    });
+  }
+
   function applyBetty5PasswordRevealer() {
     const enabled =
       currentPowerBrowserContext?.siteType === SiteType.BETTY5 &&
@@ -105,9 +127,9 @@
     revealCurrentBetty5Password();
 
     if (!betty5PasswordObserver) {
-      betty5PasswordObserver = new MutationObserver(() => {
-        revealCurrentBetty5Password();
-      });
+      betty5PasswordObserver = new MutationObserver(
+        scheduleBetty5PasswordReveal,
+      );
       betty5PasswordObserver.observe(document, {
         childList: true,
         subtree: true,
@@ -116,8 +138,3 @@
 
   }
 
-  /**
-   * Adds the layout rules used by enhanced Betty 5 variable browsers.
-   *
-   * @returns {void}
-   */

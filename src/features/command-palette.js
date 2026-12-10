@@ -100,7 +100,7 @@
           option.textContent.trim();
         commands.push({
           label: `Switch to ${label}`,
-          keywords: `sandbox application environment ${option.dataset.searchText || ""}`,
+          keywords: "sandbox application environment",
           action: () => option.click(),
         });
       });
@@ -190,20 +190,15 @@
       return;
     }
     commandPaletteState.filtered.forEach((command, index) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "power-browser-command-result-v2";
-      button.id = `power-browser-command-result-${index}-v2`;
-      button.setAttribute("role", "option");
-      button.classList.toggle(
-        "active",
-        index === commandPaletteState.activeIndex,
-      );
-      button.setAttribute(
-        "aria-selected",
-        String(index === commandPaletteState.activeIndex),
-      );
-      button.textContent = command.label;
+      const active = index === commandPaletteState.activeIndex;
+      const button = el("button", {
+        type: "button",
+        className: `power-browser-command-result-v2${active ? " active" : ""}`,
+        id: `power-browser-command-result-${index}-v2`,
+        role: "option",
+        "aria-selected": String(active),
+        textContent: command.label,
+      });
       button.addEventListener("mouseenter", () => {
         if (commandPaletteState.activeIndex === index) {
           return;
@@ -227,7 +222,7 @@
     command.action();
   }
 
-  function ensureCommandPalette(navigator) {
+  function ensureCommandPalette() {
     if (commandPaletteState) {
       return commandPaletteState;
     }
@@ -257,7 +252,6 @@
     dialog.append(input, results);
     document.body.append(overlay, dialog);
     commandPaletteState = {
-      navigator,
       overlay,
       dialog,
       input,
@@ -265,7 +259,6 @@
       commands: [],
       filtered: [],
       activeIndex: 0,
-      lastFocusedElement: null,
     };
     overlay.addEventListener("click", closeCommandPalette);
     input.addEventListener("input", () => {
@@ -276,28 +269,19 @@
   }
 
   function openCommandPalette(navigator) {
-    const state = ensureCommandPalette(navigator);
+    const state = ensureCommandPalette();
     closeSettings();
     closeModelSearch();
     closeArtifactExplorer();
-    const theme = getPowerBrowserTheme();
-    state.dialog.classList.toggle(
-      "power-browser-dark-v2",
-      theme === "dark",
-    );
-    state.dialog.classList.toggle(
-      "power-browser-betty-theme-v2",
-      theme === "betty",
-    );
+    applyPowerBrowserThemeClasses(state.dialog);
     state.commands = buildPowerBrowserCommands(navigator);
     state.input.value = "";
     state.activeIndex = 0;
-    state.overlay.classList.add("open");
-    state.dialog.classList.add("open");
     renderCommandPaletteResults();
     openPowerBrowserModal({
       dialog: state.dialog,
       overlay: state.overlay,
+      toggleOpenClass: true,
       close: closeCommandPalette,
       initialFocus: state.input,
       announcement: "Command palette opened.",
@@ -305,12 +289,7 @@
   }
 
   function closeCommandPalette() {
-    if (!commandPaletteState?.dialog.classList.contains("open")) {
-      return;
-    }
-    commandPaletteState.overlay.classList.remove("open");
-    commandPaletteState.dialog.classList.remove("open");
-    closePowerBrowserModal(commandPaletteState.dialog);
+    closePowerBrowserModal(commandPaletteState?.dialog);
   }
 
   function handleCommandPaletteKeydown(event, navigator) {
@@ -328,10 +307,8 @@
     if (!isOpen) {
       return;
     }
-    if (event.key === "Escape") {
-      event.preventDefault();
-      closeCommandPalette();
-    } else if (event.key === "ArrowDown") {
+    // Escape is handled by the capture-phase listener of openPowerBrowserModal.
+    if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!commandPaletteState.filtered.length) {
         return;

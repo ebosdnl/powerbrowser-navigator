@@ -6,6 +6,37 @@
     return currentPowerBrowserContext;
   }
 
+  // Configures "navigator" links, "modelSearch" and "applicationSwitcher"
+  // from the current context, in the order given.
+  function configurePowerBrowserFromContext(navigator, parts) {
+    const { artifactData, siteType, identifier, applicationFamily } =
+      currentPowerBrowserContext;
+    const configure = {
+      navigator: () =>
+        configureNavigator(navigator, {
+          artifactData,
+          siteType,
+          identifier,
+          applicationFamily,
+        }),
+      modelSearch: () =>
+        configureModelSearch(
+          navigator,
+          artifactData,
+          identifier,
+          applicationFamily,
+        ),
+      applicationSwitcher: () =>
+        configureApplicationSwitcher(
+          navigator,
+          applicationFamily,
+          identifier,
+          siteType || SiteType.UNKNOWN,
+        ),
+    };
+    parts.forEach((part) => configure[part]());
+  }
+
   async function retryApplicationSwitcherAuthentication() {
     const identifier = currentPowerBrowserContext?.identifier;
     if (!identifier) {
@@ -29,18 +60,20 @@
       artifactData,
       applicationFamily,
     });
-    configureApplicationSwitcher(
-      activePowerBrowserNavigator,
-      applicationFamily,
-      identifier,
-      currentPowerBrowserContext?.siteType || SiteType.UNKNOWN,
-    );
-    configureModelSearch(
-      activePowerBrowserNavigator,
-      artifactData,
-      identifier,
-      applicationFamily,
-    );
+    configurePowerBrowserFromContext(activePowerBrowserNavigator, [
+      "applicationSwitcher",
+      "modelSearch",
+    ]);
+  }
+
+  // Registers a feature whose start and route sync both run `apply`.
+  function registerFeature(name, apply, stop) {
+    featureRegistry.register({
+      name,
+      start: apply,
+      sync: apply,
+      ...(stop ? { stop } : {}),
+    });
   }
 
   featureRegistry.register({
@@ -69,29 +102,27 @@
       remaskBetty5Passwords();
     },
   });
-  featureRegistry.register({
-    name: "betty5-variable-search",
-    start: applyBetty5VariableSearch,
-    sync: applyBetty5VariableSearch,
-    stop: cleanupBetty5VariableSearch,
-  });
-  featureRegistry.register({
-    name: "ui-builder-mask",
-    start: applyUiBuilderMaskSetting,
-    sync: applyUiBuilderMaskSetting,
-  });
-  featureRegistry.register({
-    name: "nextgen-action-playground",
-    start: applyNextgenActionPlaygroundSetting,
-    sync: applyNextgenActionPlaygroundSetting,
-    stop() {
+  registerFeature(
+    "betty5-variable-search",
+    applyBetty5VariableSearch,
+    cleanupBetty5VariableSearch,
+  );
+  registerFeature(
+    "betty5-modern-backoffice",
+    applyBetty5ModernBackofficeSetting,
+  );
+  registerFeature("ui-builder-mask", applyUiBuilderMaskSetting);
+  registerFeature(
+    "nextgen-action-playground",
+    applyNextgenActionPlaygroundSetting,
+    () => {
       clearTimeout(nextgenActionPlaygroundTimer);
       clearTimeout(nextgenActionValidationTimer);
       nextgenActionPlaygroundObserver?.disconnect();
       nextgenActionPlaygroundObserver = null;
       cleanupActionPlaygroundEnhancements();
     },
-  });
+  );
   featureRegistry.register({
     name: "nextgen-log-downloader",
     start: initializeNextgenLogDownloader,
@@ -103,36 +134,31 @@
       releaseNextgenLogGraphqlCapture();
     },
   });
-  featureRegistry.register({
-    name: "nextgen-action-type-icons",
-    start: applyNextgenActionTypeIconsSetting,
-    sync: applyNextgenActionTypeIconsSetting,
-    stop: cleanupNextgenActionTypeIcons,
-  });
-  featureRegistry.register({
-    name: "nextgen-always-show-action-name",
-    start: applyNextgenAlwaysShowActionNameSetting,
-    sync: applyNextgenAlwaysShowActionNameSetting,
-    stop: cleanupNextgenAlwaysShowActionName,
-  });
-  featureRegistry.register({
-    name: "nextgen-sub-action-auto-name",
-    start: applyNextgenSubActionAutoNameSetting,
-    sync: applyNextgenSubActionAutoNameSetting,
-    stop: cleanupNextgenSubActionAutoName,
-  });
-  featureRegistry.register({
-    name: "nextgen-duplicate-action-step",
-    start: applyNextgenDuplicateActionStepSetting,
-    sync: applyNextgenDuplicateActionStepSetting,
-    stop: cleanupNextgenDuplicateActionStep,
-  });
-  featureRegistry.register({
-    name: "nextgen-action-step-history",
-    start: applyNextgenActionStepHistorySetting,
-    sync: applyNextgenActionStepHistorySetting,
-    stop: cleanupNextgenActionStepHistory,
-  });
+  registerFeature(
+    "nextgen-action-type-icons",
+    applyNextgenActionTypeIconsSetting,
+    cleanupNextgenActionTypeIcons,
+  );
+  registerFeature(
+    "nextgen-always-show-action-name",
+    applyNextgenAlwaysShowActionNameSetting,
+    cleanupNextgenAlwaysShowActionName,
+  );
+  registerFeature(
+    "nextgen-sub-action-auto-name",
+    applyNextgenSubActionAutoNameSetting,
+    cleanupNextgenSubActionAutoName,
+  );
+  registerFeature(
+    "nextgen-duplicate-action-step",
+    applyNextgenDuplicateActionStepSetting,
+    cleanupNextgenDuplicateActionStep,
+  );
+  registerFeature(
+    "nextgen-action-step-history",
+    applyNextgenActionStepHistorySetting,
+    cleanupNextgenActionStepHistory,
+  );
 
   function synchronizePowerBrowserRoute(navigator) {
     if (!currentPowerBrowserContext) {
@@ -140,38 +166,27 @@
     }
 
     const artifactData = currentPowerBrowserContext.artifactData;
-    const applicationFamily =
-      currentPowerBrowserContext.applicationFamily;
     const identifier =
       resolveApplicationIdentifier(artifactData) ||
       currentPowerBrowserContext.identifier;
     const siteType = detectSiteType(artifactData);
     updateCurrentPowerBrowserContext({
-      artifactData,
-      applicationFamily,
       identifier,
       siteType,
     });
 
     applyFeatureFlagSettings(siteType);
     void featureRegistry.sync(currentPowerBrowserContext);
-    configureNavigator(navigator, {
-      artifactData,
-      siteType,
-      identifier,
-      applicationFamily,
-    });
-    configureApplicationSwitcher(
-      navigator,
-      applicationFamily,
-      identifier,
-      siteType,
-    );
-
-    if (settingsState?.activeTab === "info") {
-      renderSettingsTab(navigator);
-    }
+    configurePowerBrowserFromContext(navigator, [
+      "navigator",
+      "applicationSwitcher",
+    ]);
+    renderOpenSettingsInfoTab();
   }
+
+  // The back office measures its record lists while the page loads, so the
+  // restyle must be in place at document-start, before the first await.
+  applyBetty5ModernBackofficeSetting();
 
   if (!document.body) {
     await new Promise((resolve) => {
@@ -197,7 +212,7 @@
   initializeHoldToHideMenu(navigator);
   initializeArtifactExplorer(navigator);
   initializeCommandPalette(navigator);
-  void initializeReleaseUpdateChecker(navigator);
+  void checkPowerBrowserReleaseUpdate(navigator);
   let artifactData = await fetchArtifact();
   const siteType = detectSiteType(artifactData);
   const applicationIdentifier = resolveApplicationIdentifier(artifactData);
@@ -224,12 +239,7 @@
     },
     { once: true },
   );
-  configureNavigator(navigator, {
-    artifactData,
-    siteType,
-    identifier: applicationIdentifier,
-  });
-  configureModelSearch(navigator, artifactData, applicationIdentifier);
+  configurePowerBrowserFromContext(navigator, ["navigator", "modelSearch"]);
 
   const applicationFamily = await fetchApplicationFamily(applicationIdentifier);
   artifactData = await ensureArtifactFreshAfterFamilyMerge(
@@ -240,27 +250,12 @@
     artifactData,
     applicationFamily,
   });
-  if (settingsState?.activeTab === "info") {
-    renderSettingsTab(navigator);
-  }
-  configureModelSearch(
-    navigator,
-    artifactData,
-    applicationIdentifier,
-    applicationFamily,
-  );
-  configureNavigator(navigator, {
-    artifactData,
-    siteType,
-    identifier: applicationIdentifier,
-    applicationFamily,
-  });
-  configureApplicationSwitcher(
-    navigator,
-    applicationFamily,
-    applicationIdentifier,
-    siteType,
-  );
+  renderOpenSettingsInfoTab();
+  configurePowerBrowserFromContext(navigator, [
+    "modelSearch",
+    "navigator",
+    "applicationSwitcher",
+  ]);
   subscribePowerBrowserNavigation(() =>
     synchronizePowerBrowserRoute(navigator),
   );
@@ -291,7 +286,7 @@
         "The navigation bar was removed from the page DOM.",
       );
     }
-    if (!navigator.controls.get("settingsButton") && !document.getElementById("settingsButton")) {
+    if (!document.getElementById("settingsButton")) {
       reportPowerBrowserHealthIssue(
         "settings",
         "The settings control could not be found.",

@@ -1,3 +1,73 @@
+  /**
+   * Shows the edit scope on the segmented control. "This application" is
+   * unavailable while the current application is unknown, and the global
+   * scope then applies.
+   *
+   * @returns {void}
+   */
+  function renderSettingsScopeControl() {
+    const identifier = currentPowerBrowserContext?.identifier;
+    const currentApplication =
+      sortApplicationFamily(
+        currentPowerBrowserContext?.applicationFamily,
+      ).find(({ application }) => application.identifier === identifier)
+        ?.application || null;
+    const editingApplication =
+      Boolean(identifier) &&
+      GM_getValue("powerBrowserSettingsWriteScope", "global") ===
+        "application";
+    const { global, application } = settingsState.scopeButtons;
+    application.disabled = !identifier;
+    application.setAttribute(
+      "aria-label",
+      identifier
+        ? `This application: ${currentApplication?.name || identifier}`
+        : "This application (unavailable: the current application is unknown)",
+    );
+    global.setAttribute("aria-pressed", String(!editingApplication));
+    application.setAttribute("aria-pressed", String(editingApplication));
+  }
+
+  /**
+   * Returns the chips and the "Use global" link that show where a setting's
+   * value comes from.
+   */
+  function createSettingsScopeLabels(navigator, definition, editingApplication) {
+    if (hasCurrentApplicationSettingOverride(definition.key)) {
+      return [
+        el("span", {
+          className: "power-browser-chip-v2",
+          dataset: { tone: "warn" },
+          textContent: editingApplication
+            ? "Overridden here"
+            : "Overridden for this application",
+        }),
+        el("button", {
+          type: "button",
+          className: "power-browser-link-v2 power-browser-settings-use-global-v2",
+          textContent: "Use global",
+          title: "Delete this application override and inherit the global value.",
+          onClick: () => {
+            if (clearCurrentApplicationSettingOverride(definition.key)) {
+              reapplySettingFromDialog(navigator, definition);
+            }
+          },
+        }),
+      ];
+    }
+    return editingApplication
+      ? [
+          el("span", { className: "power-browser-chip-v2" }, [
+            "Global",
+            el("span", {
+              className: "power-browser-visually-hidden-v2",
+              textContent: ", inherited",
+            }),
+          ]),
+        ]
+      : [];
+  }
+
   function renderSettingsTab(navigator) {
     if (!settingsState) {
       return;
@@ -6,45 +76,29 @@
     const tab =
       SettingsTabs.find(({ id }) => id === settingsState.activeTab) ||
       SettingsTabs[0];
-    const descriptions = {
-      info: "Application, sandbox and runtime artifact details for the current page.",
-      general: "Choose which navigation tools are visible and how Quick switcher+ behaves.",
-      betty5: "Legacy Betty 5 behavior and editor preferences.",
-      nextgen: "Action, Page Builder and log tooling for Next-gen applications.",
-      uiBuilder: "Tools for the Betty 5 UI Builder preview.",
-      runtime: "Runtime navigation, authentication and search behavior.",
-      shortcuts: "Capture the keyboard combinations that fit your workflow.",
-      settings: "Power Browser appearance, settings behavior and reset controls.",
-    };
-
     settingsState.heading.textContent = tab.label;
-    settingsState.description.textContent = descriptions[tab.id];
-    const currentApplication =
-      sortApplicationFamily(
-        currentPowerBrowserContext?.applicationFamily,
-      ).find(
-        ({ application }) =>
-          application.identifier ===
-          currentPowerBrowserContext?.identifier,
-      )?.application || null;
-    settingsState.applicationScopeOption.textContent =
-      `Settings for: ${
-        currentApplication?.name ||
-        currentPowerBrowserContext?.identifier ||
-        "current application"
-      }`;
+    settingsState.description.textContent = tab.description;
+    renderSettingsScopeControl();
     const editingApplication =
-      GM_getValue("powerBrowserSettingsWriteScope", "global") ===
-      "application";
+      settingsState.scopeButtons.application.getAttribute("aria-pressed") ===
+      "true";
+    settingsState.tabs
+      .querySelectorAll(".power-browser-settings-tab-v2")
+      .forEach((button) => {
+        const isActive = button.dataset.tab === tab.id;
+        button.classList.toggle("active", isActive);
+        button.setAttribute("aria-selected", String(isActive));
+        button.tabIndex = isActive ? 0 : -1;
+      });
+    settingsState.content.setAttribute(
+      "aria-labelledby",
+      `power-browser-settings-tab-${tab.id}-v2`,
+    );
     settingsState.list.replaceChildren();
     const searchQuery = settingsState.searchQuery || "";
     if (searchQuery.trim()) {
       renderSettingsSearchResults(navigator, searchQuery);
-      settingsState.tabs
-        .querySelectorAll(
-          ".power-browser-settings-section-links-v2",
-        )
-        .forEach((navigation) => navigation.remove());
+      renderSettingsSectionNavigation(navigator);
       return;
     }
     settingsState.reset.hidden = !SettingsDefinitions.some(
@@ -54,30 +108,6 @@
     if (!sections.includes(settingsState.activeSection)) {
       settingsState.activeSection = sections[0] || "";
     }
-    const alwaysShowSections = Boolean(
-      getSettingValue("settingsSectionsExpandedByDefault"),
-    );
-    settingsState.tabs
-      .querySelectorAll(".power-browser-settings-tab-v2")
-      .forEach((button) => {
-        const isActive = button.dataset.tab === tab.id;
-        const buttonSections = getSettingsTabSections(button.dataset.tab);
-        button.classList.toggle("active", isActive);
-        button.classList.toggle(
-          "has-sections",
-          buttonSections.length > 0,
-        );
-        button.setAttribute("aria-selected", String(isActive));
-        button.tabIndex = isActive ? 0 : -1;
-        button.setAttribute(
-          "aria-expanded",
-          String(
-            buttonSections.length > 0 &&
-              (alwaysShowSections ||
-                (isActive && settingsState.sectionsExpanded)),
-          ),
-        );
-      });
 
     if (tab.id === "info") {
       renderSettingsInfoTab(navigator);
@@ -85,533 +115,78 @@
       return;
     }
 
-    let currentSection = "";
+    let currentSection = null;
     let sectionIndex = 0;
+    let group = null;
     SettingsDefinitions.filter(
       (definition) => definition.tab === tab.id,
     ).forEach((definition) => {
-      if (definition.section && definition.section !== currentSection) {
-        currentSection = definition.section;
-        const section = document.createElement("h3");
-        section.className = "power-browser-settings-section-v2";
-        section.textContent = definition.section;
-        section.dataset.settingsSection = definition.section;
-        section.id = `power-browser-settings-section-${tab.id}-${sectionIndex}`;
-        sectionIndex += 1;
-        settingsState.list.appendChild(section);
+      const section = definition.section || "";
+      if (!group || section !== currentSection) {
+        currentSection = section;
+        if (section) {
+          appendSettingsSectionHeading(
+            settingsState.list,
+            tab.id,
+            section,
+            sectionIndex,
+          );
+          sectionIndex += 1;
+        }
+        group = el("div", { className: "power-browser-settings-group-v2" });
+        settingsState.list.appendChild(group);
       }
 
-      const card = document.createElement("div");
-      card.className = "power-browser-settings-card-v2";
-      card.dataset.settingKey = definition.key;
       const settingDisabled = Boolean(
         definition.enabledWhenIconOnly &&
           !getSettingValue("iconOnlyMode"),
       );
-      card.classList.toggle(
-        "setting-disabled",
-        settingDisabled,
-      );
-
-      const copy = document.createElement("div");
-      copy.className = "power-browser-settings-copy-v2";
-      const labelRow = document.createElement("div");
-      labelRow.className = "power-browser-settings-label-row-v2";
-      const label = document.createElement("strong");
-      label.textContent = definition.label;
-      const description = document.createElement("span");
-      description.className = "power-browser-settings-description-v2";
-      description.textContent = definition.description;
-      labelRow.appendChild(label);
-      if (definition.badge) {
-        const badge = document.createElement("span");
-        badge.className = "power-browser-settings-badge-v2";
-        badge.textContent = definition.badge;
-        labelRow.appendChild(badge);
-      }
-      if (hasCurrentApplicationSettingOverride(definition.key)) {
-        const overrideBadge = document.createElement("span");
-        overrideBadge.className =
-          "power-browser-settings-override-badge-v2";
-        overrideBadge.textContent = "Application override";
-        const clearOverride = document.createElement("button");
-        clearOverride.type = "button";
-        clearOverride.className =
-          "power-browser-settings-use-global-v2";
-        clearOverride.textContent = "Use global";
-        clearOverride.title =
-          "Delete this application override and inherit the global value.";
-        clearOverride.addEventListener("click", () => {
-          if (
-            !clearCurrentApplicationSettingOverride(
-              definition.key,
-            )
-          ) {
-            return;
-          }
-          applySettingChange(
-            navigator,
-            definition,
-            getSettingValue(definition.key),
-          );
-          renderSettingsTab(navigator);
-        });
-        labelRow.append(overrideBadge, clearOverride);
-      } else if (editingApplication) {
-        const inheritedBadge = document.createElement("span");
-        inheritedBadge.className =
-          "power-browser-settings-override-badge-v2 inherited";
-        inheritedBadge.textContent = "Inherited from global";
-        labelRow.appendChild(inheritedBadge);
-      }
-      copy.appendChild(labelRow);
-      copy.appendChild(description);
-      card.appendChild(copy);
-
-      if (definition.type === "theme") {
-        const picker = document.createElement("div");
-        picker.className =
-          "power-browser-settings-theme-picker-v2";
-        picker.setAttribute("role", "radiogroup");
-        picker.setAttribute("aria-label", definition.label);
-        const selectedTheme = getPowerBrowserTheme(true);
+      const descriptionId = `power-browser-setting-${definition.key}-description-v2`;
+      const row = el(
+        "div",
+        {
+          className: [
+            "power-browser-settings-row-v2",
+            definition.type === "sortable-list"
+              ? "power-browser-settings-row-list-v2"
+              : "",
+            settingDisabled ? "setting-disabled" : "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+          dataset: { settingKey: definition.key },
+        },
         [
-          ["light", "Light"],
-          ["dark", "Dark"],
-          ["betty", "Betty Blocks"],
-        ].forEach(([themeId, themeLabel]) => {
-          const option = document.createElement("button");
-          option.type = "button";
-          option.className =
-            "power-browser-settings-theme-option-v2";
-          option.dataset.theme = themeId;
-          option.classList.toggle(
-            "active",
-            themeId === selectedTheme,
-          );
-          option.setAttribute("role", "radio");
-          option.setAttribute(
-            "aria-checked",
-            String(themeId === selectedTheme),
-          );
-          const preview = document.createElement("span");
-          preview.className =
-            "power-browser-settings-theme-preview-v2";
-          preview.setAttribute("aria-hidden", "true");
-          const optionLabel = document.createElement("span");
-          optionLabel.textContent = themeLabel;
-          option.appendChild(preview);
-          option.appendChild(optionLabel);
-          option.addEventListener("click", () => {
-            setSettingValue(definition.key, themeId);
-            applySettingChange(
-              navigator,
-              definition,
-              getSettingValue(definition.key),
-            );
-            renderSettingsTab(navigator);
-          });
-          picker.appendChild(option);
-        });
-        card.appendChild(picker);
-      } else if (definition.type === "choice") {
-        const picker = document.createElement("div");
-        picker.className =
-          "power-browser-settings-choice-picker-v2";
-        picker.setAttribute("role", "radiogroup");
-        picker.setAttribute("aria-label", definition.label);
-        const selectedValue = getEditableSettingValue(definition.key);
-        definition.options.forEach(({ value: optionValue, label: optionLabel }) => {
-          const option = document.createElement("button");
-          option.type = "button";
-          option.className =
-            "power-browser-settings-choice-option-v2";
-          option.dataset.value = optionValue;
-          option.textContent = optionLabel;
-          option.classList.toggle(
-            "active",
-            optionValue === selectedValue,
-          );
-          option.setAttribute("role", "radio");
-          option.setAttribute(
-            "aria-checked",
-            String(optionValue === selectedValue),
-          );
-          option.addEventListener("click", () => {
-            setSettingValue(definition.key, optionValue);
-            applySettingChange(
-              navigator,
-              definition,
-              getSettingValue(definition.key),
-            );
-            renderSettingsTab(navigator);
-          });
-          picker.appendChild(option);
-        });
-        card.appendChild(picker);
-      } else if (definition.type === "size") {
-        const picker = document.createElement("div");
-        picker.className =
-          "power-browser-settings-size-picker-v2";
-        picker.setAttribute("role", "radiogroup");
-        picker.setAttribute("aria-label", definition.label);
-        const selectedSize = getSettingsSize(definition.key, true);
-        const sizeNames =
-          definition.sizeKind === "dialog"
-            ? [
-                ["xs", "Compact"],
-                ["sm", "Small"],
-                ["md", "Default"],
-                ["lg", "Large"],
-                ["xl", "Maximum"],
-              ]
-            : [
-                ["xs", "Smallest"],
-                ["sm", "Small"],
-                ["md", "Default"],
-                ["lg", "Large"],
-                ["xl", "Largest"],
-              ];
-        const sizeLabels = {
-          xs: "XS",
-          sm: "S",
-          md: "M",
-          lg: "L",
-          xl: "XL",
-        };
-        sizeNames.forEach(([sizeId, sizeName]) => {
-          const option = document.createElement("button");
-          option.type = "button";
-          option.className =
-            "power-browser-settings-size-option-v2";
-          option.dataset.size = sizeId;
-          option.dataset.sizeKind = definition.sizeKind;
-          option.title = sizeName;
-          option.setAttribute(
-            "aria-label",
-            `${definition.label}: ${sizeName}`,
-          );
-          option.classList.toggle(
-            "active",
-            sizeId === selectedSize,
-          );
-          option.setAttribute("role", "radio");
-          option.setAttribute(
-            "aria-checked",
-            String(sizeId === selectedSize),
-          );
-          const preview = document.createElement("span");
-          preview.className =
-            "power-browser-settings-size-preview-v2";
-          preview.setAttribute("aria-hidden", "true");
-          const optionLabel = document.createElement("span");
-          optionLabel.textContent = sizeLabels[sizeId];
-          option.appendChild(preview);
-          option.appendChild(optionLabel);
-          option.addEventListener("click", () => {
-            setSettingValue(definition.key, sizeId);
-            applySettingChange(
-              navigator,
-              definition,
-              getSettingValue(definition.key),
-            );
-            renderSettingsTab(navigator);
-          });
-          picker.appendChild(option);
-        });
-        card.appendChild(picker);
-      } else if (definition.type === "number") {
-        const input = document.createElement("input");
-        input.type = "number";
-        input.className = "power-browser-settings-shortcut-v2";
-        input.min = String(definition.min);
-        input.max = String(definition.max);
-        input.step = "1";
-        input.value = String(getEditableSettingValue(definition.key));
-        input.setAttribute("aria-label", definition.label);
-        input.addEventListener("change", () => {
-          const value = Math.min(
-            Number(definition.max),
-            Math.max(
-              Number(definition.min),
-              Math.floor(Number(input.value)),
-            ),
-          );
-          input.value = String(value);
-          setSettingValue(definition.key, value);
-          applySettingChange(
-            navigator,
-            definition,
-            getSettingValue(definition.key),
-          );
-          renderSettingsTab(navigator);
-        });
-        card.appendChild(input);
-      } else if (definition.type === "sortable-list") {
-        card.classList.add("power-browser-settings-card-list-v2");
-        const sortableList = document.createElement("div");
-        sortableList.className = "power-browser-settings-sortable-list-v2";
-        sortableList.setAttribute("role", "list");
-        sortableList.setAttribute("aria-label", definition.label);
-        sortableList.addEventListener(
-          "dragstart",
-          (event) => event.preventDefault(),
-          true,
-        );
-        const preferences = normalizeQuickSwitcherResultPreferences(
-          getEditableSettingValue(definition.key),
-        );
-        const labels = new Map(
-          (definition.items || []).map((item) => [item.id, item.label]),
-        );
-        const persistPreferences = (nextPreferences) => {
-          setSettingValue(definition.key, nextPreferences);
-          applySettingChange(
-            navigator,
-            definition,
-            getSettingValue(definition.key),
-          );
-          renderSettingsTab(navigator);
-        };
-        const readCurrentOrder = () => {
-          const byId = new Map(
-            preferences.map((preference) => [preference.id, preference]),
-          );
-          return Array.from(sortableList.children).map(({ dataset }) => ({
-            ...byId.get(dataset.resultType),
-          }));
-        };
-
-        preferences.forEach((preference, index) => {
-          const item = document.createElement("div");
-          item.className = "power-browser-settings-sortable-item-v2";
-          item.dataset.resultType = preference.id;
-          item.tabIndex = 0;
-          item.setAttribute("role", "listitem");
-          item.setAttribute(
-            "aria-label",
-            `${labels.get(preference.id) || preference.id}, priority ${index + 1}`,
-          );
-
-          const handle = document.createElement("span");
-          handle.className = "power-browser-settings-drag-handle-v2";
-          handle.innerHTML = SvgIcons.dragVertical;
-          handle.title = "Drag to change priority";
-          handle.setAttribute("aria-hidden", "true");
-          const priority = document.createElement("span");
-          priority.className = "power-browser-settings-priority-v2";
-          priority.textContent = String(index + 1);
-          const itemLabel = document.createElement("strong");
-          itemLabel.textContent = labels.get(preference.id) || preference.id;
-
-          const toggle = document.createElement("label");
-          toggle.className = "power-browser-settings-toggle-v2";
-          const input = document.createElement("input");
-          input.type = "checkbox";
-          input.checked = preference.enabled;
-          input.setAttribute(
-            "aria-label",
-            `Show ${labels.get(preference.id) || preference.id} results`,
-          );
-          const track = document.createElement("span");
-          track.className = "power-browser-settings-toggle-track-v2";
-          input.addEventListener("change", () => {
-            persistPreferences(
-              preferences.map((itemPreference) =>
-                itemPreference.id === preference.id
-                  ? { ...itemPreference, enabled: input.checked }
-                  : itemPreference,
+          el("div", { className: "power-browser-settings-copy-v2" }, [
+            el("div", { className: "power-browser-settings-label-row-v2" }, [
+              el("strong", { textContent: definition.label }),
+              definition.badge &&
+                el("span", {
+                  className: "power-browser-chip-v2",
+                  dataset: { tone: "flag" },
+                  textContent: definition.badge,
+                }),
+              ...createSettingsScopeLabels(
+                navigator,
+                definition,
+                editingApplication,
               ),
-            );
-          });
-          toggle.append(input, track);
-          item.append(handle, priority, itemLabel, toggle);
-
-          const updateDisplayedPriorities = () => {
-            Array.from(sortableList.children).forEach(
-              (orderedItem, priorityIndex) => {
-                orderedItem.querySelector(
-                  ".power-browser-settings-priority-v2",
-                ).textContent = String(priorityIndex + 1);
-              },
-            );
-          };
-          let activePointerId = null;
-          const movePointerDrag = (event) => {
-            if (activePointerId !== event.pointerId) {
-              return;
-            }
-            event.preventDefault();
-            const beforeItem = Array.from(sortableList.children)
-              .filter((candidate) => candidate !== item)
-              .find(
-                (candidate) =>
-                  event.clientY <
-                  candidate.getBoundingClientRect().top +
-                    candidate.offsetHeight / 2,
-              );
-            sortableList.insertBefore(item, beforeItem || null);
-            updateDisplayedPriorities();
-          };
-          const finishPointerDrag = (event, canceled = false) => {
-            if (activePointerId !== event.pointerId) {
-              return;
-            }
-            activePointerId = null;
-            window.removeEventListener("pointermove", movePointerDrag, true);
-            window.removeEventListener("pointerup", finishPointerDrag, true);
-            window.removeEventListener("pointercancel", cancelPointerDrag, true);
-            window.removeEventListener("blur", cancelPointerDrag, true);
-            item.classList.remove("dragging");
-            sortableList.classList.remove("dragging");
-            document.documentElement.classList.remove(
-              "power-browser-settings-sorting-v2",
-            );
-            if (canceled) {
-              renderSettingsTab(navigator);
-              return;
-            }
-            const nextPreferences = readCurrentOrder();
-            if (
-              nextPreferences.some(
-                ({ id }, preferenceIndex) =>
-                  id !== preferences[preferenceIndex]?.id,
-              )
-            ) {
-              persistPreferences(nextPreferences);
-            }
-          };
-          const cancelPointerDrag = () => {
-            if (activePointerId !== null) {
-              finishPointerDrag({ pointerId: activePointerId }, true);
-            }
-          };
-          item.addEventListener("pointerdown", (event) => {
-            if (
-              event.button !== 0 ||
-              event.target.closest(".power-browser-settings-toggle-v2")
-            ) {
-              return;
-            }
-            event.preventDefault();
-            activePointerId = event.pointerId;
-            item.classList.add("dragging");
-            sortableList.classList.add("dragging");
-            document.documentElement.classList.add(
-              "power-browser-settings-sorting-v2",
-            );
-            window.addEventListener("pointermove", movePointerDrag, true);
-            window.addEventListener("pointerup", finishPointerDrag, true);
-            window.addEventListener("pointercancel", cancelPointerDrag, true);
-            window.addEventListener("blur", cancelPointerDrag, true);
-          });
-          item.addEventListener("keydown", (event) => {
-            if (
-              event.target !== item ||
-              !["ArrowUp", "ArrowDown"].includes(event.key)
-            ) {
-              return;
-            }
-            event.preventDefault();
-            const sibling =
-              event.key === "ArrowUp"
-                ? item.previousElementSibling
-                : item.nextElementSibling;
-            if (!sibling) return;
-            sortableList.insertBefore(
-              item,
-              event.key === "ArrowUp" ? sibling : sibling.nextSibling,
-            );
-            persistPreferences(readCurrentOrder());
-          });
-
-          sortableList.appendChild(item);
-        });
-        card.appendChild(sortableList);
-      } else if (definition.type === "toggle") {
-        const wrapper = document.createElement("label");
-        wrapper.className = "power-browser-settings-toggle-v2";
-        const input = document.createElement("input");
-        input.type = "checkbox";
-        const storedValue = Boolean(
-          getEditableSettingValue(definition.key),
-        );
-        input.checked = definition.invertedValue
-          ? !storedValue
-          : storedValue;
-        input.disabled = settingDisabled;
-        input.setAttribute("aria-label", definition.label);
-        const track = document.createElement("span");
-        track.className = "power-browser-settings-toggle-track-v2";
-        if (settingDisabled) {
-          wrapper.title =
-            "Enable Icons only to use this setting.";
-        }
-        input.addEventListener("change", () => {
-          setSettingValue(
-            definition.key,
-            definition.invertedValue
-              ? !input.checked
-              : input.checked,
-          );
-          applySettingChange(
-            navigator,
-            definition,
-            getSettingValue(definition.key),
-          );
-          renderSettingsTab(navigator);
-        });
-        wrapper.appendChild(input);
-        wrapper.appendChild(track);
-        card.appendChild(wrapper);
-      } else {
-        const input = document.createElement("input");
-        input.type = "text";
-        input.readOnly = true;
-        input.className = "power-browser-settings-shortcut-v2";
-        input.value = String(
-          getEditableSettingValue(definition.key) || "",
-        );
-        input.placeholder = "Click and press a shortcut";
-        input.setAttribute("aria-label", definition.label);
-        input.addEventListener("keydown", (event) => {
-          if (event.key === "Tab") {
-            return;
-          }
-
-          event.preventDefault();
-          event.stopPropagation();
-
-          if (event.key === "Backspace" || event.key === "Delete") {
-            input.value = "";
-            setSettingValue(definition.key, "");
-            applySettingChange(
-              navigator,
-              definition,
-              getSettingValue(definition.key),
-            );
-            renderSettingsTab(navigator);
-            return;
-          }
-
-          const shortcut = formatShortcutEvent(event);
-          if (!shortcut) {
-            return;
-          }
-
-          input.value = shortcut;
-          setSettingValue(definition.key, shortcut);
-          applySettingChange(
-            navigator,
-            definition,
-            getSettingValue(definition.key),
-          );
-          renderSettingsTab(navigator);
-        });
-        card.appendChild(input);
-      }
-
-      settingsState.list.appendChild(card);
+            ]),
+            el("span", {
+              id: descriptionId,
+              className: "power-browser-settings-description-v2",
+              textContent: definition.description,
+            }),
+          ]),
+          createSettingsControl(navigator, definition, settingDisabled),
+        ],
+      );
+      const control = row.lastElementChild;
+      (control.matches("label")
+        ? control.querySelector("input")
+        : control
+      ).setAttribute("aria-describedby", descriptionId);
+      group.appendChild(row);
     });
     if (tab.id === "settings") {
       renderPowerBrowserUpdateControls(navigator);
@@ -622,44 +197,484 @@
     renderSettingsSectionNavigation(navigator);
   }
 
+  /**
+   * Creates the control of one setting row.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @param {object} definition
+   * @param {boolean} settingDisabled
+   * @returns {HTMLElement}
+   */
+  function createSettingsControl(navigator, definition, settingDisabled) {
+    if (["theme", "choice", "size"].includes(definition.type)) {
+      return createSettingsRadioPicker(navigator, definition);
+    }
+    if (definition.type === "number") {
+      const input = el("input", {
+        type: "number",
+        className: "power-browser-settings-shortcut-v2 power-browser-settings-number-v2",
+        min: String(definition.min),
+        max: String(definition.max),
+        step: "1",
+        value: String(getEditableSettingValue(definition.key)),
+        "aria-label": definition.label,
+      });
+      input.addEventListener("change", () => {
+        const value = Math.min(
+          Number(definition.max),
+          Math.max(
+            Number(definition.min),
+            Math.floor(Number(input.value)),
+          ),
+        );
+        input.value = String(value);
+        saveSettingFromDialog(navigator, definition, value);
+      });
+      return input;
+    }
+    if (definition.type === "sortable-list") {
+      return createSettingsSortableList(navigator, definition);
+    }
+    if (definition.type === "toggle") {
+      const storedValue = Boolean(
+        getEditableSettingValue(definition.key),
+      );
+      const input = el("input", {
+        type: "checkbox",
+        checked: definition.invertedValue ? !storedValue : storedValue,
+        disabled: settingDisabled,
+        "aria-label": definition.label,
+      });
+      input.addEventListener("change", () => {
+        saveSettingFromDialog(
+          navigator,
+          definition,
+          definition.invertedValue
+            ? !input.checked
+            : input.checked,
+        );
+      });
+      return createSettingsToggleSwitch(
+        input,
+        settingDisabled ? "Enable Icons only to use this setting." : null,
+      );
+    }
+
+    const input = el("input", {
+      type: "text",
+      readOnly: true,
+      className: "power-browser-settings-shortcut-v2",
+      value: String(getEditableSettingValue(definition.key) || ""),
+      placeholder: "Click and press a shortcut",
+      "aria-label": definition.label,
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Tab") {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (event.key === "Backspace" || event.key === "Delete") {
+        input.value = "";
+        saveSettingFromDialog(navigator, definition, "");
+        return;
+      }
+
+      const shortcut = formatShortcutEvent(event);
+      if (!shortcut) {
+        return;
+      }
+
+      input.value = shortcut;
+      saveSettingFromDialog(navigator, definition, shortcut);
+    });
+    return input;
+  }
+
+  /**
+   * Creates the Quick switcher+ result-type list: drag an item or use the
+   * arrow keys to change its priority, and switch types on or off.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @param {object} definition
+   * @returns {HTMLElement}
+   */
+  function createSettingsSortableList(navigator, definition) {
+    const sortableList = el("div", {
+      className: "power-browser-settings-sortable-list-v2",
+      role: "list",
+      "aria-label": definition.label,
+    });
+    sortableList.addEventListener(
+      "dragstart",
+      (event) => event.preventDefault(),
+      true,
+    );
+    const preferences = normalizeQuickSwitcherResultPreferences(
+      getEditableSettingValue(definition.key),
+    );
+    const labels = new Map(
+      (definition.items || []).map((item) => [item.id, item.label]),
+    );
+    const persistPreferences = (nextPreferences) =>
+      saveSettingFromDialog(navigator, definition, nextPreferences);
+    const readCurrentOrder = () => {
+      const byId = new Map(
+        preferences.map((preference) => [preference.id, preference]),
+      );
+      return Array.from(sortableList.children).map(({ dataset }) => ({
+        ...byId.get(dataset.resultType),
+      }));
+    };
+    preferences.forEach((preference, index) => {
+      const itemName = labels.get(preference.id) || preference.id;
+      const item = el("div", {
+        className: "power-browser-settings-sortable-item-v2",
+        dataset: { resultType: preference.id },
+        tabIndex: 0,
+        role: "listitem",
+        "aria-label": `${itemName}, priority ${index + 1}`,
+      });
+      const input = el("input", {
+        type: "checkbox",
+        checked: preference.enabled,
+        "aria-label": `Show ${itemName} results`,
+      });
+      input.addEventListener("change", () => {
+        persistPreferences(
+          preferences.map((itemPreference) =>
+            itemPreference.id === preference.id
+              ? { ...itemPreference, enabled: input.checked }
+              : itemPreference,
+          ),
+        );
+      });
+      item.append(
+        el("span", {
+          className: "power-browser-settings-drag-handle-v2",
+          innerHTML: SvgIcons.dragVertical,
+          title: "Drag to change priority",
+          "aria-hidden": "true",
+        }),
+        el("span", {
+          className: "power-browser-settings-priority-v2",
+          textContent: String(index + 1),
+        }),
+        el("strong", { textContent: itemName }),
+        createSettingsToggleSwitch(input),
+      );
+
+      const updateDisplayedPriorities = () => {
+        Array.from(sortableList.children).forEach(
+          (orderedItem, priorityIndex) => {
+            orderedItem.querySelector(
+              ".power-browser-settings-priority-v2",
+            ).textContent = String(priorityIndex + 1);
+          },
+        );
+      };
+      let activePointerId = null;
+      const movePointerDrag = (event) => {
+        if (activePointerId !== event.pointerId) {
+          return;
+        }
+        event.preventDefault();
+        const beforeItem = Array.from(sortableList.children)
+          .filter((candidate) => candidate !== item)
+          .find(
+            (candidate) =>
+              event.clientY <
+              candidate.getBoundingClientRect().top +
+                candidate.offsetHeight / 2,
+          );
+        sortableList.insertBefore(item, beforeItem || null);
+        updateDisplayedPriorities();
+      };
+      const finishPointerDrag = (event, canceled = false) => {
+        if (activePointerId !== event.pointerId) {
+          return;
+        }
+        activePointerId = null;
+        window.removeEventListener("pointermove", movePointerDrag, true);
+        window.removeEventListener("pointerup", finishPointerDrag, true);
+        window.removeEventListener("pointercancel", cancelPointerDrag, true);
+        window.removeEventListener("blur", cancelPointerDrag, true);
+        item.classList.remove("dragging");
+        sortableList.classList.remove("dragging");
+        document.documentElement.classList.remove(
+          "power-browser-settings-sorting-v2",
+        );
+        if (canceled) {
+          renderSettingsTab(navigator);
+          return;
+        }
+        const nextPreferences = readCurrentOrder();
+        if (
+          nextPreferences.some(
+            ({ id }, preferenceIndex) =>
+              id !== preferences[preferenceIndex]?.id,
+          )
+        ) {
+          persistPreferences(nextPreferences);
+        }
+      };
+      const cancelPointerDrag = () => {
+        if (activePointerId !== null) {
+          finishPointerDrag({ pointerId: activePointerId }, true);
+        }
+      };
+      item.addEventListener("pointerdown", (event) => {
+        if (
+          event.button !== 0 ||
+          event.target.closest(".power-browser-settings-toggle-v2")
+        ) {
+          return;
+        }
+        event.preventDefault();
+        activePointerId = event.pointerId;
+        item.classList.add("dragging");
+        sortableList.classList.add("dragging");
+        document.documentElement.classList.add(
+          "power-browser-settings-sorting-v2",
+        );
+        window.addEventListener("pointermove", movePointerDrag, true);
+        window.addEventListener("pointerup", finishPointerDrag, true);
+        window.addEventListener("pointercancel", cancelPointerDrag, true);
+        window.addEventListener("blur", cancelPointerDrag, true);
+      });
+      item.addEventListener("keydown", (event) => {
+        if (
+          event.target !== item ||
+          !["ArrowUp", "ArrowDown"].includes(event.key)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        const sibling =
+          event.key === "ArrowUp"
+            ? item.previousElementSibling
+            : item.nextElementSibling;
+        if (!sibling) return;
+        sortableList.insertBefore(
+          item,
+          event.key === "ArrowUp" ? sibling : sibling.nextSibling,
+        );
+        persistPreferences(readCurrentOrder());
+      });
+
+      sortableList.appendChild(item);
+    });
+    return sortableList;
+  }
+
+  /**
+   * Re-applies a setting after the dialog changed it and re-renders the tab.
+   */
+  function reapplySettingFromDialog(navigator, definition) {
+    applySettingChange(
+      navigator,
+      definition,
+      getSettingValue(definition.key),
+    );
+    renderSettingsTab(navigator);
+  }
+
+  function saveSettingFromDialog(navigator, definition, value) {
+    setSettingValue(definition.key, value);
+    reapplySettingFromDialog(navigator, definition);
+  }
+
+  function createSettingsToggleSwitch(input, title = null) {
+    return el("label", { className: "power-browser-settings-toggle-v2", title }, [
+      input,
+      el("span", { className: "power-browser-settings-toggle-track-v2" }),
+    ]);
+  }
+
+  /**
+   * Renders a theme, size or choice setting as a radio group of buttons. Each
+   * kind keeps its own class names, data attributes and option content.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @param {object} definition
+   * @returns {HTMLElement}
+   */
+  function createSettingsRadioPicker(navigator, definition) {
+    const createPicker = (className, selectedValue, options) =>
+      el(
+        "div",
+        { className, role: "radiogroup", "aria-label": definition.label },
+        options.map(([value, props, children]) => {
+          const option = el("button", { type: "button", ...props }, children);
+          option.classList.toggle("active", value === selectedValue);
+          option.setAttribute("role", "radio");
+          option.setAttribute("aria-checked", String(value === selectedValue));
+          option.addEventListener("click", () =>
+            saveSettingFromDialog(navigator, definition, value),
+          );
+          return option;
+        }),
+      );
+    const createPreviewOption = (previewClassName, label) => [
+      el("span", { className: previewClassName, "aria-hidden": "true" }),
+      el("span", { textContent: label }),
+    ];
+
+    if (definition.type === "theme") {
+      return createPicker(
+        "power-browser-settings-theme-picker-v2",
+        getPowerBrowserTheme(true),
+        [
+          ["light", "Light"],
+          ["dark", "Dark"],
+          ["betty", "Betty Blocks"],
+        ].map(([theme, label]) => [
+          theme,
+          {
+            className: "power-browser-settings-theme-option-v2",
+            dataset: { theme },
+          },
+          createPreviewOption("power-browser-settings-theme-preview-v2", label),
+        ]),
+      );
+    }
+
+    if (definition.type === "size") {
+      const sizeNames =
+        definition.sizeKind === "dialog"
+          ? [
+              ["xs", "Compact"],
+              ["sm", "Small"],
+              ["md", "Default"],
+              ["lg", "Large"],
+              ["xl", "Maximum"],
+            ]
+          : [
+              ["xs", "Smallest"],
+              ["sm", "Small"],
+              ["md", "Default"],
+              ["lg", "Large"],
+              ["xl", "Largest"],
+            ];
+      const sizeLabels = { xs: "XS", sm: "S", md: "M", lg: "L", xl: "XL" };
+      return createPicker(
+        "power-browser-settings-size-picker-v2",
+        getSettingsSize(definition.key, true),
+        sizeNames.map(([size, sizeName]) => [
+          size,
+          {
+            className: "power-browser-settings-size-option-v2",
+            dataset: { size, sizeKind: definition.sizeKind },
+            title: sizeName,
+            "aria-label": `${definition.label}: ${sizeName}`,
+          },
+          createPreviewOption(
+            "power-browser-settings-size-preview-v2",
+            sizeLabels[size],
+          ),
+        ]),
+      );
+    }
+
+    return createPicker(
+      "power-browser-settings-choice-picker-v2",
+      getEditableSettingValue(definition.key),
+      definition.options.map(({ value, label }) => [
+        value,
+        {
+          className: "power-browser-settings-choice-option-v2",
+          dataset: { value },
+          textContent: label,
+        },
+      ]),
+    );
+  }
+
   function ensureSettingsDialog(navigator) {
     if (settingsState) {
       return settingsState;
     }
 
-    const overlay = document.createElement("div");
-    overlay.className = "power-browser-settings-overlay-v2";
+    const overlay = el("div", {
+      className: "power-browser-settings-overlay-v2",
+      "aria-hidden": "true",
+    });
 
-    const dialog = document.createElement("section");
-    dialog.className = "power-browser-settings-dialog-v2";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-label", "Power Browser settings");
-    dialog.setAttribute("aria-hidden", "true");
-    overlay.setAttribute("aria-hidden", "true");
+    const dialog = el("section", {
+      className: "power-browser-settings-dialog-v2",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": "Power Browser settings",
+      "aria-hidden": "true",
+    });
 
-    const sidebar = document.createElement("aside");
-    sidebar.className = "power-browser-settings-sidebar-v2";
-    const brand = document.createElement("div");
-    brand.className = "power-browser-settings-brand-v2";
-    brand.innerHTML =
-      "<strong>Power Browser</strong><span>Services developer workspace</span>";
-    const tabs = document.createElement("div");
-    tabs.className = "power-browser-settings-tabs-v2";
-    tabs.setAttribute("role", "tablist");
+    const scriptVersion = globalThis.GM_info?.script?.version;
+    const brand = el("div", { className: "power-browser-settings-brand-v2" }, [
+      el("span", {
+        className: "power-browser-settings-brand-mark-v2",
+        innerHTML: SvgIcons.bolt,
+        "aria-hidden": "true",
+      }),
+      el("span", { className: "power-browser-settings-brand-name-v2" }, [
+        el("strong", { textContent: "Power Browser" }),
+        el("span", {
+          className: "power-browser-settings-version-v2",
+          textContent: scriptVersion ? `Version ${scriptVersion}` : "",
+        }),
+      ]),
+    ]);
+
+    const searchInput = el("input", {
+      id: "power-browser-settings-search-input-v2",
+      type: "search",
+      placeholder: "Search settings",
+      "aria-label": "Search all Power Browser settings",
+    });
+    const searchBar = el(
+      "div",
+      { className: "power-browser-settings-search-v2", role: "search" },
+      [
+        el("span", {
+          className: "power-browser-settings-search-icon-v2",
+          innerHTML: SvgIcons.search,
+          "aria-hidden": "true",
+        }),
+        searchInput,
+      ],
+    );
+
+    const tabs = el("div", {
+      className: "power-browser-settings-tabs-v2",
+      role: "tablist",
+      "aria-label": "Settings tabs",
+      "aria-orientation": "vertical",
+    });
 
     SettingsTabs.forEach((tab) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "power-browser-settings-tab-v2";
-      button.dataset.tab = tab.id;
-      button.textContent = tab.label;
-      button.setAttribute("role", "tab");
+      const button = el("button", {
+        type: "button",
+        id: `power-browser-settings-tab-${tab.id}-v2`,
+        className: "power-browser-settings-tab-v2",
+        dataset: { tab: tab.id },
+        role: "tab",
+        "aria-controls": "power-browser-settings-content-v2",
+        innerHTML: `${tab.icon}<span></span>`,
+      });
+      button.lastElementChild.textContent = tab.label;
       button.addEventListener("keydown", (event) => {
+        // Up and down move through the sidebar; left and right do the same
+        // when a narrow dialog lays the tabs out in a row.
         if (
-          !["ArrowUp", "ArrowDown", "Home", "End"].includes(
-            event.key,
-          )
+          ![
+            "ArrowUp",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowRight",
+            "Home",
+            "End",
+          ].includes(event.key)
         ) {
           return;
         }
@@ -676,7 +691,9 @@
             : event.key === "End"
               ? buttons.length - 1
               : (currentIndex +
-                    (event.key === "ArrowDown" ? 1 : -1) +
+                    (["ArrowDown", "ArrowRight"].includes(event.key)
+                      ? 1
+                      : -1) +
                     buttons.length) %
                 buttons.length;
         buttons[nextIndex].click();
@@ -685,137 +702,108 @@
       button.addEventListener("click", () => {
         settingsState.searchQuery = "";
         settingsState.searchInput.value = "";
-        const sections = getSettingsTabSections(tab.id);
-        const alwaysShowSections = Boolean(
-          getSettingValue("settingsSectionsExpandedByDefault"),
-        );
-        if (
-          settingsState.activeTab === tab.id &&
-          sections.length &&
-          !alwaysShowSections
-        ) {
-          settingsState.sectionsExpanded =
-            !settingsState.sectionsExpanded;
-          renderSettingsTab(navigator);
-          return;
-        }
-
-        settingsState.activeTab = tab.id;
-        settingsState.activeSection = sections[0] || "";
-        settingsState.sectionsExpanded = true;
         settingsState.content.scrollTop = 0;
-        GM_setValue("powerBrowserSettingsActiveTab", tab.id);
-        renderSettingsTab(navigator);
+        activateSettingsTab(
+          tab.id,
+          getSettingsTabSections(tab.id)[0] || "",
+          navigator,
+        );
       });
       tabs.appendChild(button);
     });
 
-    const version = document.createElement("div");
-    version.className = "power-browser-settings-version-v2";
-    const scriptVersion = globalThis.GM_info?.script?.version;
-    version.textContent = scriptVersion
-      ? `Power Browser v${scriptVersion}`
-      : "Power Browser";
-    const feedbackButton = document.createElement("button");
-    feedbackButton.type = "button";
-    feedbackButton.className = "power-browser-settings-feedback-v2";
-    feedbackButton.innerHTML =
-      '<span>Report bugs &amp; request features</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2h5v5h-1.5V4.56L7.53 9.53 6.47 8.47l4.97-4.97H9V2Z"/><path d="M3.5 3H7v1.5H3.5v8h8V9H13v3.5A1.5 1.5 0 0 1 11.5 14h-8A1.5 1.5 0 0 1 2 12.5v-8A1.5 1.5 0 0 1 3.5 3Z"/></svg>';
+    const feedbackButton = el("button", {
+      type: "button",
+      className: "power-browser-settings-feedback-v2",
+      innerHTML: `<span>Send feedback</span>${SvgIcons.external}`,
+      "aria-label": "Send feedback (opens GitHub issues in a new tab)",
+    });
     feedbackButton.addEventListener("click", () =>
       openPowerBrowserTab(
         "https://github.com/ebosdnl/powerbrowser-navigator/issues",
       ),
     );
-    sidebar.appendChild(brand);
-    sidebar.appendChild(tabs);
-    sidebar.appendChild(feedbackButton);
-    sidebar.appendChild(version);
+    const sidebar = el("aside", { className: "power-browser-settings-sidebar-v2" }, [
+      brand,
+      searchBar,
+      tabs,
+      feedbackButton,
+    ]);
 
-    const main = document.createElement("main");
-    main.className = "power-browser-settings-main-v2";
-    const header = document.createElement("header");
-    header.className = "power-browser-settings-header-v2";
-    const headingWrapper = document.createElement("div");
-    headingWrapper.className = "power-browser-settings-heading-v2";
-    const heading = document.createElement("h2");
-    const description = document.createElement("p");
-    headingWrapper.appendChild(heading);
-    headingWrapper.appendChild(description);
-    const closeButton = document.createElement("button");
-    closeButton.type = "button";
-    closeButton.className = "power-browser-settings-close-v2";
-    closeButton.innerHTML = "&times;";
-    closeButton.setAttribute("aria-label", "Close settings");
-    const scopeSelect = document.createElement("select");
-    scopeSelect.className = "power-browser-settings-scope-v2";
-    scopeSelect.setAttribute("aria-label", "Settings edit scope");
-    let applicationScopeOption = null;
-    [
-      ["global", "Global settings"],
-      ["application", "Settings for current application"],
-    ].forEach(([value, label]) => {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = label;
-      if (value === "application") {
-        applicationScopeOption = option;
-      }
-      scopeSelect.appendChild(option);
+    const heading = el("h2");
+    const description = el("p");
+    const closeButton = el("button", {
+      type: "button",
+      className: "power-browser-settings-close-v2",
+      innerHTML: SvgIcons.close,
+      "aria-label": "Close settings",
     });
-    scopeSelect.value = GM_getValue(
-      "powerBrowserSettingsWriteScope",
-      "global",
-    );
-    scopeSelect.addEventListener("change", () => {
-      GM_setValue("powerBrowserSettingsWriteScope", scopeSelect.value);
-      renderSettingsTab(navigator);
+    const scopeButtons = {
+      global: el("button", { type: "button", textContent: "Global" }),
+      application: el("button", {
+        type: "button",
+        textContent: "This application",
+      }),
+    };
+    Object.entries(scopeButtons).forEach(([scope, button]) => {
+      button.dataset.scope = scope;
+      button.addEventListener("click", () => {
+        GM_setValue("powerBrowserSettingsWriteScope", scope);
+        renderSettingsTab(navigator);
+      });
     });
-    header.appendChild(headingWrapper);
-    header.appendChild(scopeSelect);
-    header.appendChild(closeButton);
-
-    const reloadAlert = document.createElement("div");
-    reloadAlert.className = "power-browser-settings-alert-v2";
-    reloadAlert.setAttribute("role", "status");
-    const reloadCopy = document.createElement("div");
-    const reloadTitle = document.createElement("strong");
-    reloadTitle.textContent = "Reload required";
-    const reloadText = document.createElement("span");
-    reloadCopy.appendChild(reloadTitle);
-    reloadCopy.appendChild(reloadText);
-    const reloadButton = document.createElement("button");
-    reloadButton.type = "button";
-    reloadButton.className = "power-browser-settings-reload-v2";
-    reloadButton.textContent = "Reload page";
-    reloadButton.addEventListener("click", () => location.reload());
-    reloadAlert.appendChild(reloadCopy);
-    reloadAlert.appendChild(reloadButton);
-
-    const searchBar = document.createElement("div");
-    searchBar.className = "power-browser-settings-search-v2";
-    const searchInput = document.createElement("input");
-    searchInput.type = "search";
-    searchInput.placeholder = "Search all settings…";
-    searchInput.setAttribute(
-      "aria-label",
-      "Search all Power Browser settings",
+    const scopeControl = el(
+      "div",
+      {
+        className: "power-browser-settings-scope-v2",
+        role: "group",
+        "aria-label": "Settings edit scope",
+      },
+      [scopeButtons.global, scopeButtons.application],
     );
-    searchBar.appendChild(searchInput);
+    const header = el("header", { className: "power-browser-settings-header-v2" }, [
+      el("div", { className: "power-browser-settings-heading-v2" }, [heading, description]),
+      scopeControl,
+      closeButton,
+    ]);
+    const sectionStrip = el("nav", {
+      className: "power-browser-settings-sections-v2",
+      hidden: true,
+    });
 
-    const content = document.createElement("div");
-    content.className = "power-browser-settings-content-v2";
-    const list = document.createElement("div");
-    list.className = "power-browser-settings-list-v2";
-    content.appendChild(list);
+    const reloadText = el("span");
+    const reloadButton = el("button", {
+      type: "button",
+      className: "power-browser-button-v2 power-browser-settings-reload-v2",
+      textContent: "Reload page",
+      onClick: () => location.reload(),
+    });
+    const reloadCopy = el("div", {}, [
+      el("strong", { textContent: "Reload required" }),
+      reloadText,
+    ]);
+    const reloadAlert = el(
+      "div",
+      { className: "power-browser-settings-alert-v2", role: "status" },
+      [reloadCopy, reloadButton],
+    );
 
-    const footer = document.createElement("footer");
-    footer.className = "power-browser-settings-footer-v2";
-    const saved = document.createElement("span");
-    saved.textContent = "Changes are applied on all tabs";
-    const reset = document.createElement("button");
-    reset.type = "button";
-    reset.className = "power-browser-settings-reset-v2";
-    reset.textContent = "Reset this tab";
+    const list = el("div", { className: "power-browser-settings-list-v2" });
+    const content = el(
+      "div",
+      {
+        id: "power-browser-settings-content-v2",
+        className: "power-browser-settings-content-v2",
+        role: "tabpanel",
+      },
+      [list],
+    );
+
+    const reset = el("button", {
+      type: "button",
+      className: "power-browser-button-v2 power-browser-settings-reset-v2",
+      textContent: "Reset this tab",
+    });
     reset.addEventListener("click", () => {
       const tabDefinitions = SettingsDefinitions.filter(
         (definition) => definition.tab === settingsState.activeTab,
@@ -834,26 +822,22 @@
           );
         }
       });
-      tabDefinitions.forEach((definition) => {
-        applySettingChange(
-          navigator,
-          definition,
-          getSettingValue(definition.key),
-        );
-      });
+      applySettingChanges(navigator, tabDefinitions);
       renderSettingsTab(navigator);
     });
-    footer.appendChild(saved);
-    footer.appendChild(reset);
-    main.appendChild(header);
-    main.appendChild(reloadAlert);
-    main.appendChild(searchBar);
-    main.appendChild(content);
-    main.appendChild(footer);
-    dialog.appendChild(sidebar);
-    dialog.appendChild(main);
-    document.body.appendChild(overlay);
-    document.body.appendChild(dialog);
+    const footer = el("footer", { className: "power-browser-settings-footer-v2" }, [
+      el("span", { textContent: "Changes are applied on all tabs" }),
+      reset,
+    ]);
+    const main = el("main", { className: "power-browser-settings-main-v2" }, [
+      header,
+      sectionStrip,
+      reloadAlert,
+      content,
+      footer,
+    ]);
+    dialog.append(sidebar, main);
+    document.body.append(overlay, dialog);
 
     const storedTab = GM_getValue(
       "powerBrowserSettingsActiveTab",
@@ -868,8 +852,8 @@
       tabs,
       heading,
       description,
-      applicationScopeOption,
-      scopeSelect,
+      scopeButtons,
+      sectionStrip,
       searchInput,
       searchQuery: "",
       operationStatus: null,
@@ -885,8 +869,6 @@
         ? normalizedStoredTab
         : "general",
       activeSection: "",
-      sectionsExpanded: true,
-      lastFocusedElement: null,
     };
 
     const closeSettingsFromClick = (event) =>
@@ -917,13 +899,11 @@
   function openSettings(navigator) {
     closeModelSearch();
     const state = ensureSettingsDialog(navigator);
-    state.sectionsExpanded = true;
     renderSettingsTab(navigator);
-    state.overlay.classList.add("open");
-    state.dialog.classList.add("open");
     openPowerBrowserModal({
       dialog: state.dialog,
       overlay: state.overlay,
+      toggleOpenClass: true,
       close: closeSettings,
       initialFocus: () => state.tabs.querySelector(".active"),
       announcement: "Power Browser settings opened.",
@@ -943,8 +923,6 @@
       return;
     }
 
-    settingsState.overlay.classList.remove("open");
-    settingsState.dialog.classList.remove("open");
     closePowerBrowserModal(settingsState.dialog, { restoreFocus });
     if (
       !restoreFocus &&
@@ -1038,14 +1016,14 @@
     );
     globalThis.GM_addValueChangeListener(
       "powerBrowserSettingsWriteScope",
-      (_key, _oldValue, newValue, remote) => {
+      (_key, _oldValue, _newValue, remote) => {
         if (!remote || !settingsState) {
           return;
         }
-        settingsState.scopeSelect.value =
-          newValue === "application" ? "application" : "global";
         if (settingsState.dialog.classList.contains("open")) {
           renderSettingsTab(navigator);
+        } else {
+          renderSettingsScopeControl();
         }
       },
     );
@@ -1069,7 +1047,7 @@
     button.disabled = false;
     button.classList.remove(NAV_DISABLED_CLASS);
     button.setAttribute("aria-disabled", "false");
-    button.title = "Power Browser settings";
+    setNavigatorTooltip(button, "Power Browser settings");
     button.addEventListener("click", () => toggleSettings(navigator));
 
     if (typeof GM_registerMenuCommand === "function") {

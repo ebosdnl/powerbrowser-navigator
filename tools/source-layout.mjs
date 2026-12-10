@@ -8,6 +8,7 @@ export const sourceLayout = [
   "src/features/betty5/action-highlighting.js",
   "src/features/betty5/password-revealer.js",
   "src/features/betty5/variable-search.js",
+  "src/features/betty5/modern-backoffice.js",
   "src/features/ui-builder/mask-setting.js",
   "src/features/nextgen/action-playground/context.js",
   "src/features/nextgen/action-playground/validation.js",

@@ -1,12 +1,12 @@
 {
   "name": "powerbrowser-navigator",
-  "version": "3.6.7",
+  "version": "3.6.8",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node tools/build.mjs",
     "check:bundle": "node tools/build.mjs --check",
-    "lint": "biome lint src/core/artifact-insights.ts src/core/auth-state.ts src/core/context.ts src/core/diagnostic-timeline.ts src/core/domain-utils.ts src/core/feature-registry.ts src/core/index.ts src/core/logger.ts src/core/selectors.ts src/core/settings-profiles.ts src/core/settings-validation.ts src/core/types.ts src/core/version.ts src/core/view-cache-policy.ts tests tools",
+    "lint": "biome lint src/core tests tools",
     "typecheck": "tsc --noEmit",
     "validate:settings": "tsx tools/validate-settings.mts",
     "format": "prettier --write .",
@@ -15,12 +15,13 @@
     "check": "npm run lint && npm run format:check && npm run typecheck && npm run validate:settings && npm test && npm run build && npm run check:bundle"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.6",
-    "@types/node": "^24.10.0",
-    "esbuild": "^0.25.8",
-    "prettier": "^3.6.2",
-    "tsx": "^4.20.6",
-    "typescript": "^5.9.3",
-    "vitest": "^3.2.7"
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^26.6.12",
+    "acorn": "^8.19.0",
+    "esbuild": "^0.28.2",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

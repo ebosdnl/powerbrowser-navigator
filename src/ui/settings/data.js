@@ -1,3 +1,9 @@
+  /**
+   * Deletes every stored setting override and reapplies current defaults.
+   *
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @returns {void}
+   */
   function resetAllPowerBrowserSettings(navigator) {
     if (
       !window.confirm(
@@ -62,22 +68,13 @@
   ) {
     const blob = new Blob([text], { type: mimeType });
     const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = filename;
+    const link = el("a", { href: objectUrl, download: filename });
     document.body.appendChild(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
   }
 
-  /**
-   * Validates and applies an imported settings document.
-   *
-   * @param {unknown} payload
-   * @param {ReturnType<typeof initializeNavigator>} navigator
-   * @returns {{applied: number, ignored: number}}
-   */
   function isValidImportedSettingValue(definition, value) {
     return (
       (definition.type === "toggle" &&
@@ -101,6 +98,58 @@
     );
   }
 
+  /**
+   * Keeps the known settings of an imported object and counts unknown keys.
+   * Throws on the first known setting with an invalid value.
+   *
+   * @param {object} settings
+   * @returns {{entries: Array<[string, unknown]>, ignored: number}}
+   */
+  function validateImportedSettings(settings) {
+    let ignored = 0;
+    const entries = Object.entries(settings).filter(([key, value]) => {
+      const definition = getSettingDefinition(key);
+      if (!definition) {
+        ignored += 1;
+        return false;
+      }
+      if (!isValidImportedSettingValue(definition, value)) {
+        throw new Error(
+          `Setting “${definition.label}” has an invalid value.`,
+        );
+      }
+      return true;
+    });
+    return { entries, ignored };
+  }
+
+  /**
+   * Stores the display name of an application profile, or removes it when
+   * the name is empty.
+   *
+   * @param {string} identifier
+   * @param {string} name
+   * @returns {void}
+   */
+  function setApplicationProfileName(identifier, name) {
+    const names = {
+      ...GM_getValue("powerBrowserApplicationProfileNames", {}),
+    };
+    if (name) {
+      names[identifier] = name;
+    } else {
+      delete names[identifier];
+    }
+    GM_setValue("powerBrowserApplicationProfileNames", names);
+  }
+
+  /**
+   * Validates and applies an imported settings document.
+   *
+   * @param {unknown} payload
+   * @param {ReturnType<typeof initializeNavigator>} navigator
+   * @returns {{applied: number, ignored: number}}
+   */
   function importPowerBrowserSettings(payload, navigator) {
     if (!payload || typeof payload !== "object") {
       throw new Error("The imported file must contain a JSON object.");
@@ -116,42 +165,24 @@
       ) {
         throw new Error("This application profile is invalid.");
       }
-      const settings = {};
-      let ignored = 0;
-      Object.entries(payload.settings).forEach(([key, value]) => {
-        const definition = getSettingDefinition(key);
-        if (!definition) {
-          ignored += 1;
-          return;
-        }
-        if (!isValidImportedSettingValue(definition, value)) {
-          throw new Error(
-            `Setting “${definition.label}” has an invalid value.`,
-          );
-        }
-        settings[key] = value;
-      });
-      if (!Object.keys(settings).length) {
+      const { entries, ignored } = validateImportedSettings(
+        payload.settings,
+      );
+      if (!entries.length) {
         throw new Error(
           "The application profile contains no recognized settings.",
         );
       }
       GM_setValue("powerBrowserApplicationProfiles", {
         ...getApplicationProfiles(),
-        [payload.identifier]: settings,
+        [payload.identifier]: Object.fromEntries(entries),
       });
       if (typeof payload.name === "string" && payload.name.trim()) {
-        GM_setValue("powerBrowserApplicationProfileNames", {
-          ...GM_getValue(
-            "powerBrowserApplicationProfileNames",
-            {},
-          ),
-          [payload.identifier]: payload.name.trim(),
-        });
+        setApplicationProfileName(payload.identifier, payload.name.trim());
       }
       applyEffectiveSettings(navigator);
       return {
-        applied: Object.keys(settings).length,
+        applied: entries.length,
         ignored,
       };
     }
@@ -166,27 +197,9 @@
       !Array.isArray(payload.settings)
         ? payload.settings
         : payload;
-    let ignored = 0;
-    const validatedSettings = [];
-
-    Object.entries(importedSettings).forEach(([key, value]) => {
-      const definition = getSettingDefinition(key);
-      if (!definition) {
-        ignored += 1;
-        return;
-      }
-
-      if (!isValidImportedSettingValue(definition, value)) {
-        throw new Error(
-          `Setting “${definition.label}” has an invalid value.`,
-        );
-      }
-
-      validatedSettings.push({
-        definition,
-        value,
-      });
-    });
+    const validated = validateImportedSettings(importedSettings);
+    const validatedSettings = validated.entries;
+    let { ignored } = validated;
 
     if (!validatedSettings.length) {
       throw new Error(
@@ -205,26 +218,17 @@
           if (!identifier || !settings || typeof settings !== "object" || Array.isArray(settings)) {
             throw new Error("This application profile is invalid.");
           }
-          const entries = Object.entries(settings).filter(([key, value]) => {
-            const definition = getSettingDefinition(key);
-            if (!definition) {
-              ignored += 1;
-              return false;
-            }
-            if (!isValidImportedSettingValue(definition, value)) {
-              throw new Error(`Setting “${definition.label}” has an invalid value.`);
-            }
-            return true;
-          });
-          return [identifier, Object.fromEntries(entries)];
+          const profile = validateImportedSettings(settings);
+          ignored += profile.ignored;
+          return [identifier, Object.fromEntries(profile.entries)];
         }),
       );
     }
 
     // A full backup contains global values, regardless of the editor's scope.
     // Validate every profile before writing or applying any imported settings.
-    validatedSettings.forEach(({ definition, value }) => {
-      GM_setValue(definition.key, value);
+    validatedSettings.forEach(([key, value]) => {
+      GM_setValue(key, value);
     });
     if (validatedProfiles !== undefined) {
       GM_setValue(
@@ -263,40 +267,23 @@
       "Data",
       2,
     );
-    const card = document.createElement("div");
-    card.className =
-      "power-browser-settings-card-v2 power-browser-settings-info-card-v2 power-browser-settings-data-v2";
-    const heading = document.createElement("div");
-    heading.className = "power-browser-settings-info-title-v2";
-    heading.textContent = "Backup and restore";
-    const description = document.createElement("span");
-    description.className =
-      "power-browser-settings-description-v2";
-    description.textContent =
-      "Export your preferences as JSON or restore a validated Power Browser settings file.";
-    const actions = document.createElement("div");
-    actions.className = "power-browser-settings-actions-v2";
-    const exportButton = document.createElement("button");
-    exportButton.type = "button";
-    exportButton.className = "power-browser-settings-action-v2";
-    exportButton.textContent = "Export file";
-    const copyButton = document.createElement("button");
-    copyButton.type = "button";
-    copyButton.className = "power-browser-settings-action-v2";
-    copyButton.textContent = "Copy JSON";
-    const importButton = document.createElement("button");
-    importButton.type = "button";
-    importButton.className = "power-browser-settings-action-v2";
-    importButton.textContent = "Import file";
-    const fileInput = document.createElement("input");
-    fileInput.type = "file";
-    fileInput.accept = "application/json,.json";
-    fileInput.className = "power-browser-settings-file-input-v2";
-    fileInput.hidden = true;
-    fileInput.setAttribute("aria-hidden", "true");
-    const status = document.createElement("span");
-    status.className =
-      "power-browser-settings-operation-status-v2";
+    const [exportButton, copyButton, importButton] = [
+      "Export file",
+      "Copy JSON",
+      "Import file",
+    ].map((label) =>
+      createSettingsButton(label),
+    );
+    const fileInput = el("input", {
+      type: "file",
+      accept: "application/json,.json",
+      className: "power-browser-settings-file-input-v2",
+      hidden: true,
+      "aria-hidden": "true",
+    });
+    const status = el("span", {
+      className: "power-browser-settings-operation-status-v2",
+    });
     if (settingsState.operationStatus) {
       status.dataset.status =
         settingsState.operationStatus.status;
@@ -350,23 +337,37 @@
         renderSettingsTab(navigator);
       } catch (error) {
         status.dataset.status = "error";
-        status.textContent =
-          error instanceof Error
-            ? error.message
-            : "Unable to import settings.";
+        status.textContent = getPowerBrowserErrorMessage(
+          error,
+          "Unable to import settings.",
+        );
         importButton.disabled = false;
         fileInput.value = "";
       }
     });
 
-    actions.append(
-      exportButton,
-      copyButton,
-      importButton,
-      fileInput,
-      status,
+    const card = el("div", {
+      className:
+        "power-browser-settings-card-v2 power-browser-settings-info-card-v2 power-browser-settings-data-v2",
+    });
+    card.append(
+      el("div", {
+        className: "power-browser-settings-info-title-v2",
+        textContent: "Backup and restore",
+      }),
+      el("span", {
+        className: "power-browser-settings-description-v2",
+        textContent:
+          "Export your preferences as JSON or restore a validated Power Browser settings file.",
+      }),
+      el("div", { className: "power-browser-settings-actions-v2" }, [
+        exportButton,
+        copyButton,
+        importButton,
+        fileInput,
+        status,
+      ]),
     );
-    card.append(heading, description, actions);
     settingsState.list.appendChild(card);
   }
 
@@ -377,12 +378,7 @@
       "Updates",
       1,
     );
-    const card = document.createElement("div");
-    card.className =
-      "power-browser-settings-card-v2 power-browser-settings-update-v2";
-    const copy = document.createElement("div");
-    copy.className = "power-browser-settings-copy-v2";
-    const title = document.createElement("strong");
+    const title = el("strong");
     const currentVersion = String(
       globalThis.GM_info?.script?.version || "unknown",
     );
@@ -391,9 +387,9 @@
       : powerBrowserUpdateState?.development
         ? `Development version ${currentVersion}`
       : `Power Browser ${currentVersion}`;
-    const description = document.createElement("span");
-    description.className =
-      "power-browser-settings-description-v2";
+    const description = el("span", {
+      className: "power-browser-settings-description-v2",
+    });
     description.textContent = powerBrowserUpdateState?.checking
       ? "Checking GitHub Releases…"
       : powerBrowserUpdateState?.error
@@ -403,53 +399,46 @@
           : powerBrowserUpdateState?.development
             ? `This build is newer than the latest public release (${powerBrowserUpdateState.version}).`
           : "You are using the latest published release.";
-    copy.append(title, description);
-    const actions = document.createElement("div");
-    actions.className =
-      "power-browser-settings-profile-actions-v2";
+    const actions = el("div", {
+      className: "power-browser-settings-profile-actions-v2",
+    });
     if (powerBrowserUpdateState?.available) {
-      const install = document.createElement("button");
-      install.type = "button";
-      install.textContent = "Install update";
-      install.addEventListener("click", () =>
-        openPowerBrowserTab(powerBrowserUpdateState.downloadUrl),
+      actions.appendChild(
+        createSettingsButton(
+          "Install update",
+          "power-browser-button-primary-v2",
+          () => openPowerBrowserTab(powerBrowserUpdateState.downloadUrl),
+        ),
       );
-      actions.appendChild(install);
     }
     if (powerBrowserUpdateState?.development) {
-      const latestRelease = document.createElement("button");
-      latestRelease.type = "button";
-      latestRelease.textContent = "See latest release";
-      latestRelease.addEventListener("click", () =>
-        openPowerBrowserTab(powerBrowserUpdateState.releaseUrl),
+      actions.append(
+        createSettingsButton("See latest release", null, () =>
+          openPowerBrowserTab(powerBrowserUpdateState.releaseUrl),
+        ),
+        createSettingsButton("Show what’s new", null, () =>
+          openPowerBrowserEducation(navigator, "updated"),
+        ),
+        createSettingsButton("Show welcome", null, () =>
+          openPowerBrowserEducation(navigator, "welcome"),
+        ),
       );
-      actions.appendChild(latestRelease);
-
-      const whatsNew = document.createElement("button");
-      whatsNew.type = "button";
-      whatsNew.textContent = "Show what’s new";
-      whatsNew.addEventListener("click", () =>
-        openPowerBrowserEducation(navigator, "updated"),
-      );
-      const welcome = document.createElement("button");
-      welcome.type = "button";
-      welcome.textContent = "Show welcome";
-      welcome.addEventListener("click", () =>
-        openPowerBrowserEducation(navigator, "welcome"),
-      );
-      actions.append(whatsNew, welcome);
     }
-    const check = document.createElement("button");
-    check.type = "button";
-    check.textContent = "Check now";
-    check.disabled = Boolean(powerBrowserUpdateState?.checking);
-    check.addEventListener("click", () => {
+    const check = createSettingsButton("Check now", null, () => {
       void checkPowerBrowserReleaseUpdate(navigator, {
         force: true,
       });
     });
+    check.disabled = Boolean(powerBrowserUpdateState?.checking);
     actions.appendChild(check);
-    card.append(copy, actions);
+    const card = el("div", {
+      className:
+        "power-browser-settings-card-v2 power-browser-settings-update-v2",
+    });
+    card.append(
+      el("div", { className: "power-browser-settings-copy-v2" }, [title, description]),
+      actions,
+    );
     settingsState.list.appendChild(card);
   }
 
@@ -467,11 +456,9 @@
         Object.keys(profiles[identifier]).length > 0,
     );
     if (!identifiers.length) {
-      const empty = document.createElement("div");
-      empty.className = "power-browser-settings-info-empty-v2";
-      empty.textContent =
-        "No application-specific overrides have been saved yet.";
-      settingsState.list.appendChild(empty);
+      appendSettingsInfoEmpty(
+        "No application-specific overrides have been saved yet.",
+      );
       return;
     }
 
@@ -498,25 +485,18 @@
         ),
       )
       .forEach((identifier) => {
-        const card = document.createElement("div");
-        card.className =
-          "power-browser-settings-card-v2 power-browser-settings-profile-v2";
-        const copy = document.createElement("div");
-        copy.className = "power-browser-settings-copy-v2";
-        const name = document.createElement("input");
-        name.type = "text";
-        name.className = "power-browser-settings-profile-name-v2";
-        name.value =
-          profileNames[identifier] ||
-          knownApplications[identifier]?.name ||
-          identifier;
-        name.setAttribute(
-          "aria-label",
-          `Profile name for ${identifier}`,
-        );
-        const description = document.createElement("span");
-        description.className =
-          "power-browser-settings-description-v2";
+        const name = el("input", {
+          type: "text",
+          className: "power-browser-settings-profile-name-v2",
+          value:
+            profileNames[identifier] ||
+            knownApplications[identifier]?.name ||
+            identifier,
+          "aria-label": `Profile name for ${identifier}`,
+        });
+        const description = el("span", {
+          className: "power-browser-settings-description-v2",
+        });
         const overrideCount = Object.keys(
           profiles[identifier],
         ).length;
@@ -526,34 +506,15 @@
             ? " · Current application"
             : "");
         name.addEventListener("change", () => {
-          const nextNames = {
-            ...GM_getValue(
-              "powerBrowserApplicationProfileNames",
-              {},
-            ),
-          };
           const value = name.value.trim();
-          if (value) {
-            nextNames[identifier] = value;
-          } else {
-            delete nextNames[identifier];
+          if (!value) {
             name.value =
               knownApplications[identifier]?.name || identifier;
           }
-          GM_setValue(
-            "powerBrowserApplicationProfileNames",
-            nextNames,
-          );
+          setApplicationProfileName(identifier, value);
         });
-        copy.append(name, description);
 
-        const actions = document.createElement("div");
-        actions.className =
-          "power-browser-settings-profile-actions-v2";
-        const exportButton = document.createElement("button");
-        exportButton.type = "button";
-        exportButton.textContent = "Export";
-        exportButton.addEventListener("click", () => {
+        const exportButton = createSettingsButton("Export", null, () => {
           downloadPowerBrowserTextFile(
             `power-browser-profile_${identifier}.json`,
             JSON.stringify(
@@ -570,11 +531,10 @@
             "application/json;charset=utf-8",
           );
         });
-        const clearButton = document.createElement("button");
-        clearButton.type = "button";
-        clearButton.className =
-          "power-browser-settings-profile-clear-v2";
-        clearButton.textContent = "Clear overrides";
+        const clearButton = createSettingsButton(
+          "Clear overrides",
+          "power-browser-settings-profile-clear-v2",
+        );
         clearButton.addEventListener("click", () => {
           if (
             !window.confirm(
@@ -590,17 +550,7 @@
               identifier,
             ),
           );
-          const nextNames = {
-            ...GM_getValue(
-              "powerBrowserApplicationProfileNames",
-              {},
-            ),
-          };
-          delete nextNames[identifier];
-          GM_setValue(
-            "powerBrowserApplicationProfileNames",
-            nextNames,
-          );
+          setApplicationProfileName(identifier, "");
           if (
             identifier === currentPowerBrowserContext?.identifier
           ) {
@@ -608,8 +558,17 @@
           }
           renderSettingsTab(navigator);
         });
-        actions.append(exportButton, clearButton);
-        card.append(copy, actions);
+        const card = el("div", {
+          className:
+            "power-browser-settings-card-v2 power-browser-settings-profile-v2",
+        });
+        card.append(
+          el("div", { className: "power-browser-settings-copy-v2" }, [name, description]),
+          el("div", { className: "power-browser-settings-profile-actions-v2" }, [
+            exportButton,
+            clearButton,
+          ]),
+        );
         settingsState.list.appendChild(card);
       });
   }
@@ -627,32 +586,20 @@
       "Danger zone",
       4,
     );
-    const danger = document.createElement("div");
-    danger.className = "power-browser-settings-danger-v2";
-    const copy = document.createElement("div");
-    const title = document.createElement("strong");
-    title.textContent = "Reset all settings";
-    const description = document.createElement("span");
-    description.textContent =
-      "Delete every saved Power Browser preference and restore the current defaults.";
-    copy.appendChild(title);
-    copy.appendChild(description);
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className =
-      "power-browser-settings-danger-button-v2";
-    button.textContent = "Reset all settings";
-    button.addEventListener("click", () =>
-      resetAllPowerBrowserSettings(navigator),
-    );
-    danger.appendChild(copy);
-    danger.appendChild(button);
+    const danger = el("div", { className: "power-browser-settings-danger-v2" }, [
+      el("div", {}, [
+        el("strong", { textContent: "Reset all settings" }),
+        el("span", {
+          textContent:
+            "Delete every saved Power Browser preference and restore the current defaults.",
+        }),
+      ]),
+      createSettingsButton(
+        "Reset all settings",
+        "power-browser-button-danger-v2",
+        () => resetAllPowerBrowserSettings(navigator),
+      ),
+    ]);
     settingsState.list.appendChild(danger);
   }
 
-  /**
-   * Returns the unique section names in their displayed order.
-   *
-   * @param {string} tabId
-   * @returns {string[]}
-   */

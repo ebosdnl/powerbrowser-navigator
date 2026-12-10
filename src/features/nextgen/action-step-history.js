@@ -2,8 +2,6 @@
     "power-browser-action-history-controls";
   const NEXTGEN_ACTION_HISTORY_MINIMAP_CLASS =
     "power-browser-action-history-minimap";
-  const NEXTGEN_ACTION_HISTORY_STYLE_ID =
-    "power-browser-action-history-style";
   const NEXTGEN_ACTION_VERSIONS_KEY =
     "powerBrowserNextgenActionVersionsV1";
   const NEXTGEN_ACTION_HISTORY_STORAGE_KEY =
@@ -39,11 +37,6 @@
       Number(getSettingValue("nextgenActionStepHistoryLength")),
     );
     return Number.isFinite(value) ? Math.min(50, Math.max(1, value)) : 20;
-  }
-
-  function getNextgenActionHistoryRoute() {
-    const match = location.pathname.match(/\/app\/actions\/([^/?#]+)/i);
-    return match ? { actionId: match[1] } : null;
   }
 
   function getNextgenActionStorageScopeKey(actionId) {
@@ -153,7 +146,7 @@
 
   function resolveNextgenActionHistoryActionId(stepId, explicitActionId) {
     if (explicitActionId) return explicitActionId;
-    const routeActionId = getNextgenActionHistoryRoute()?.actionId;
+    const routeActionId = getCurrentActionId();
     if (routeActionId) return routeActionId;
     const bridge = getNextgenActionRuntimeBridge();
     for (const store of bridge?.reduxStores || []) {
@@ -236,12 +229,7 @@
   }
 
   async function captureNextgenActionGraphSnapshot(actionId) {
-    const data = await requestNextgenActionStepGraphql(
-      "Action",
-      NEXTGEN_ACTION_CANVAS_QUERY,
-      { input: { id: actionId } },
-    );
-    const action = data.action;
+    const action = await fetchNextgenActionCanvas(actionId);
     if (!action) throw new Error("The action was not returned.");
     const snapshots = [];
     for (const position of action.actionSteps || []) {
@@ -260,13 +248,9 @@
     };
   }
 
-  function getNextgenActionVersionScopeKey(actionId) {
-    return getNextgenActionStorageScopeKey(actionId);
-  }
-
   function getStoredNextgenActionVersions(actionId) {
     const stored = GM_getValue(NEXTGEN_ACTION_VERSIONS_KEY, {});
-    const scopeKey = getNextgenActionVersionScopeKey(actionId);
+    const scopeKey = getNextgenActionStorageScopeKey(actionId);
     let versions = stored?.[scopeKey];
     if (!Array.isArray(versions)) {
       const legacyKeys = new Set([
@@ -312,7 +296,7 @@
     const stored = GM_getValue(NEXTGEN_ACTION_VERSIONS_KEY, {});
     GM_setValue(NEXTGEN_ACTION_VERSIONS_KEY, {
       ...(stored && typeof stored === "object" ? stored : {}),
-      [getNextgenActionVersionScopeKey(actionId)]: versions,
+      [getNextgenActionStorageScopeKey(actionId)]: versions,
     });
   }
 
@@ -497,27 +481,16 @@
       (item) => item.scope === "LOCAL",
     )) {
       if (currentIds.has(variable.id)) continue;
-      const data = await requestNextgenActionStepGraphql(
+      const newId = await createNextgenLocalActionVariable(
         "PowerBrowserRestoreActionHistoryLocalVariable",
-        `mutation PowerBrowserRestoreActionHistoryLocalVariable($input: CreateActionVariableInput) {
-          createActionVariable(input: $input) { id }
-        }`,
-        {
-          input: {
-            name: variable.name,
-            kind: variable.kind,
-            scope: "LOCAL",
-            actionId,
-            hideFromLogs: Boolean(variable.hideFromLogs),
-            actionStepId: stepId,
-            options: replaceNextgenHistorySerializedValue(
-              variable.options || "{}",
-              replacements,
-            ),
-          },
-        },
+        actionId,
+        stepId,
+        variable,
+        replaceNextgenHistorySerializedValue(
+          variable.options || "{}",
+          replacements,
+        ),
       );
-      const newId = data.createActionVariable?.id;
       if (!newId) throw new Error(`Local variable ${variable.name} was not restored.`);
       replacements.set(variable.id, newId);
     }
@@ -561,13 +534,19 @@
           id: variable.id,
           kind: variable.kind,
           scope: variable.scope,
-          options:
-            typeof variable.options === "string"
-              ? variable.options
-              : JSON.stringify(variable.options || {}),
+          options: serializeNextgenActionStepValue(variable.options),
         });
       });
     return variables;
+  }
+
+  function getNextgenHistoryPathInputs(paths, replacements) {
+    return (paths || []).map((path) =>
+      toNextgenActionStepPathInput(
+        path,
+        replaceNextgenHistorySerializedValue(path.options || {}, replacements),
+      ),
+    );
   }
 
   async function configureNextgenActionStepFromHistory(
@@ -590,16 +569,10 @@
       snapshot.actionStep.functionOptions,
       replacements,
     );
-    const paths = (snapshot.actionStep.actionStepPaths || []).map((path) => ({
-      id: path.id,
-      index: path.index,
-      isElse: Boolean(path.isElse),
-      label: path.label,
-      options: replaceNextgenHistorySerializedValue(
-        path.options || {},
-        replacements,
-      ),
-    }));
+    const paths = getNextgenHistoryPathInputs(
+      snapshot.actionStep.actionStepPaths,
+      replacements,
+    );
     await requestNextgenActionStepGraphql(
       "PowerBrowserRestoreActionHistoryStep",
       `mutation PowerBrowserRestoreActionHistoryStep($updateInput: UpdateActionStepInput!, $toggleSyncInput: ToggleSyncActionStepWithPageComponentInput) {
@@ -642,32 +615,18 @@
         .filter((variable) => variable.scope === "LOCAL")
         .map((variable) => variable.id),
     );
-    const createFunctionOptions = replaceNextgenActionStepValueIds(
-      structuredClone(step.functionOptions || {}),
-      replacements,
+    const createFunctionOptions = clearNextgenCreateOnlyFunctionOptions(
+      replaceNextgenActionStepValueIds(
+        structuredClone(step.functionOptions || {}),
+        replacements,
+      ),
+      descriptor.value.options,
+      localIds,
     );
-    (descriptor.value.options || [])
-      .filter(
-        (option) =>
-          option?.meta?.output ||
-          hasNextgenActionStepValueId(
-            createFunctionOptions[option.name],
-            localIds,
-          ),
-      )
-      .forEach((option) => {
-        createFunctionOptions[option.name] = null;
-      });
     const moveInput = getNextgenHistoryRestorePlacement(
       actionSteps,
       snapshot.position,
     );
-    const functionIdKey =
-      descriptor.type === "NATIVE"
-        ? "nativeFunctionId"
-        : descriptor.type === "APPLICATION"
-          ? "applicationFunctionId"
-          : "blockStoreFunctionId";
     await requestNextgenActionStepGraphql(
       "PowerBrowserRecreateActionHistoryStep",
       `mutation PowerBrowserRecreateActionHistoryStep($createInput: CreateActionStepInput, $moveInput: [MoveActionStepsInput]) {
@@ -676,16 +635,10 @@
       }`,
       {
         createInput: {
-          actionStepPaths: (step.actionStepPaths || []).map((path) => ({
-            id: path.id,
-            index: path.index,
-            isElse: Boolean(path.isElse),
-            label: path.label,
-            options: replaceNextgenHistorySerializedValue(
-              path.options || {},
-              replacements,
-            ),
-          })),
+          actionStepPaths: getNextgenHistoryPathInputs(
+            step.actionStepPaths,
+            replacements,
+          ),
           parentId: snapshot.position.parentId || null,
           actionStepPathId: snapshot.position.actionStepPathId || null,
           actionId,
@@ -694,7 +647,7 @@
             snapshot.position.index,
           id: step.id,
           functionOptions: JSON.stringify(createFunctionOptions),
-          [functionIdKey]: descriptor.value.id,
+          [NEXTGEN_ACTION_FUNCTION_ID_KEYS[descriptor.type]]: descriptor.value.id,
         },
         moveInput,
       },
@@ -727,17 +680,7 @@
         ),
     );
     for (const snapshot of roots) {
-      await requestNextgenActionStepGraphql(
-        "DeleteActionStep",
-        `mutation DeleteActionStep($deleteActionStepInput: DeleteActionStepInput, $moveActionStepsInput: [MoveActionStepsInput]) {
-          deleteActionStep(input: $deleteActionStepInput)
-          moveActionSteps(input: $moveActionStepsInput)
-        }`,
-        {
-          deleteActionStepInput: { id: snapshot.actionStep.id },
-          moveActionStepsInput: [],
-        },
-      );
+      await deleteNextgenActionStepById(snapshot.actionStep.id);
     }
   }
 
@@ -803,12 +746,8 @@
       await deleteNextgenActionHistorySteps(entry.actionId, removed);
     }
     if (target.length) {
-      const data = await requestNextgenActionStepGraphql(
-        "Action",
-        NEXTGEN_ACTION_CANVAS_QUERY,
-        { input: { id: entry.actionId } },
-      );
-      const actionSteps = structuredClone(data.action?.actionSteps || []);
+      const action = await fetchNextgenActionCanvas(entry.actionId);
+      const actionSteps = structuredClone(action?.actionSteps || []);
       const snapshotsById = new Map(
         target.map((snapshot) => [snapshot.actionStep.id, snapshot]),
       );
@@ -845,7 +784,7 @@
   }
 
   async function replayNextgenActionHistory(direction) {
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     if (!actionId || !getSettingValue("nextgenActionStepHistory")) return;
     const state = getNextgenActionHistoryState(actionId);
     const sourceStack = direction === "undo" ? state.undo : state.redo;
@@ -873,13 +812,10 @@
         redoDepth: state.redo.length,
       });
     } catch (error) {
-      console.error(`[Power Browser] Unable to ${direction} action-step change.`, {
-        actionId,
-        entry,
-        error,
-      });
-      window.alert(
-        `Unable to ${direction} this action-step change: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        `[Power Browser] Unable to ${direction} action-step change.`,
+        { actionId, entry, error },
+        `Unable to ${direction} this action-step change`,
       );
     } finally {
       bridge.suppressActionHistory = Math.max(
@@ -891,51 +827,8 @@
       renderNextgenActionHistoryDialog();
     }
   }
-
-  function ensureNextgenActionHistoryStyles() {
-    if (document.getElementById(NEXTGEN_ACTION_HISTORY_STYLE_ID)) return;
-    const style = document.createElement("style");
-    style.id = NEXTGEN_ACTION_HISTORY_STYLE_ID;
-    style.textContent = `
-      .${NEXTGEN_ACTION_HISTORY_MINIMAP_CLASS}{overflow:visible!important}
-      .${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS}{position:absolute;top:calc(100% + 8px);right:0;z-index:25;display:flex;gap:2px;padding:3px;border:1px solid #e5e7eb;border-radius:6px;background:#fff;box-shadow:0 2px 8px rgba(15,23,42,.14)}
-      .${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS} button{display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:4px;background:transparent;cursor:pointer;opacity:.8}
-      .${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS} button:hover:not(:disabled),.${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS} button:focus-visible:not(:disabled){background:#f3f4f6;opacity:1;outline:none}
-      .${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS} button:disabled{cursor:not-allowed;opacity:.3}
-      .${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS} svg{width:14px;height:14px;fill:#374151}
-      .power-browser-action-history-overlay{position:fixed;inset:0;z-index:2147483004;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(15,23,42,.4)}
-      .power-browser-action-history-overlay[aria-hidden="true"]{display:none}
-      .power-browser-action-history-dialog{display:flex;flex-direction:column;width:min(620px,calc(100vw - 48px));max-height:min(720px,calc(100vh - 48px));padding:20px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;box-shadow:0 20px 50px rgba(15,23,42,.24);color:#111827}
-      .power-browser-action-history-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:16px}
-      .power-browser-action-history-dialog h2{margin:0;font-size:18px;font-weight:600}
-      .power-browser-action-history-dialog>header button{display:flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:5px;background:transparent;color:#4b5563;font-size:24px;line-height:1;cursor:pointer}
-      .power-browser-action-history-dialog>header button:hover{background:#f3f4f6;color:#111827}
-      .power-browser-action-history-dialog>p{margin:8px 0 16px;color:#6b7280;font-size:13px}
-      .power-browser-action-history-list{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto}
-      .power-browser-action-history-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 12px;border:1px solid #e5e7eb;border-radius:7px;background:#fff}
-      .power-browser-action-history-copy{display:flex;flex-direction:column;min-width:0;gap:3px}
-      .power-browser-action-history-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600}
-      .power-browser-action-history-copy span{color:#6b7280;font-size:12px}
-      .power-browser-action-history-row>button{flex:0 0 auto;padding:6px 10px;border:1px solid #d1d5db;border-radius:5px;background:#fff;color:#374151;font-size:12px;font-weight:600;cursor:pointer}
-      .power-browser-action-history-row>button:hover:not(:disabled){border-color:#9ca3af;background:#f9fafb}
-      .power-browser-action-history-row>button:disabled{cursor:not-allowed;opacity:.4}
-      .power-browser-action-history-empty{padding:28px 12px;text-align:center!important;color:#6b7280!important}
-      .power-browser-action-version-save{display:flex;gap:8px;margin:0 0 16px}
-      .power-browser-action-version-save input{min-width:0;flex:1;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;color:#111827;font-size:13px;outline:none}
-      .power-browser-action-version-save input:focus{border-color:#6366f1;box-shadow:0 0 0 2px rgba(99,102,241,.15)}
-      .power-browser-action-version-save button,.power-browser-action-version-actions button{padding:7px 11px;border:1px solid #d1d5db;border-radius:5px;background:#fff;color:#374151;font-size:12px;font-weight:600;cursor:pointer}
-      .power-browser-action-version-save button{border-color:#4f46e5;background:#4f46e5;color:#fff}
-      .power-browser-action-version-save button:hover:not(:disabled){background:#4338ca}
-      .power-browser-action-version-actions{display:flex;flex:0 0 auto;gap:6px}
-      .power-browser-action-version-actions button:hover:not(:disabled){border-color:#9ca3af;background:#f9fafb}
-      .power-browser-action-version-actions button:last-child{color:#dc2626}
-      .power-browser-action-version-save button:disabled,.power-browser-action-version-actions button:disabled{cursor:not-allowed;opacity:.45}
-    `;
-    document.head.appendChild(style);
-  }
-
   function updateNextgenActionHistoryControls() {
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     const state = actionId ? getNextgenActionHistoryState(actionId) : null;
     document
       .querySelectorAll(`.${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS}`)
@@ -1005,15 +898,11 @@
   }
 
   function closeNextgenActionHistoryDialog() {
-    if (!nextgenActionHistoryDialogState) return;
-    const { overlay, dialog } = nextgenActionHistoryDialogState;
-    overlay.setAttribute("aria-hidden", "true");
-    dialog.setAttribute("aria-hidden", "true");
-    closePowerBrowserModal(dialog);
+    closePowerBrowserModal(nextgenActionHistoryDialogState?.dialog);
   }
 
   async function revertSelectedNextgenActionHistoryEntry(index) {
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     if (!actionId) return;
     const state = getNextgenActionHistoryState(actionId);
     const entry = state.undo[index];
@@ -1041,13 +930,10 @@
         remainingUndoDepth: state.undo.length,
       });
     } catch (error) {
-      console.error("[Power Browser] Unable to revert selected history entry.", {
-        actionId,
-        entry,
-        error,
-      });
-      window.alert(
-        `Unable to revert this action-step change: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to revert selected history entry.",
+        { actionId, entry, error },
+        "Unable to revert this action-step change",
       );
     } finally {
       bridge.suppressActionHistory = Math.max(
@@ -1063,7 +949,7 @@
   function renderNextgenActionHistoryDialog() {
     if (!nextgenActionHistoryDialogState) return;
     const { list } = nextgenActionHistoryDialogState;
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     const state = actionId ? getNextgenActionHistoryState(actionId) : null;
     list.replaceChildren();
     if (!state?.undo.length) {
@@ -1110,48 +996,64 @@
       });
   }
 
+  /**
+   * Builds the shared shell of the history and saved-version dialogs: a
+   * titled header with a close button, a description, optional content and
+   * an empty list.
+   */
+  function createNextgenActionHistoryDialog({
+    overlayClassName = "power-browser-action-history-overlay",
+    dialogClassName = "power-browser-action-history-dialog",
+    title,
+    closeLabel,
+    description,
+    content = [],
+    onClose,
+  }) {
+    const close = el("button", { type: "button", "aria-label": closeLabel, textContent: "×" });
+    close.addEventListener("click", onClose);
+    const list = el("div", { className: "power-browser-action-history-list" });
+    const dialog = el(
+      "section",
+      {
+        className: dialogClassName,
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-label": title,
+        "aria-hidden": "true",
+      },
+      [
+        el("header", {}, [el("h2", { textContent: title }), close]),
+        el("p", { textContent: description }),
+        content,
+        list,
+      ],
+    );
+    const overlay = el("div", { className: overlayClassName, "aria-hidden": "true" }, dialog);
+    overlay.addEventListener("pointerdown", (event) => {
+      if (event.target === overlay) onClose();
+    });
+    document.body.appendChild(overlay);
+    return { overlay, dialog, list, close };
+  }
+
   function ensureNextgenActionHistoryDialog() {
     if (nextgenActionHistoryDialogState?.dialog.isConnected) {
       return nextgenActionHistoryDialogState;
     }
-    const overlay = document.createElement("div");
-    overlay.className = "power-browser-action-history-overlay";
-    overlay.setAttribute("aria-hidden", "true");
-    const dialog = document.createElement("section");
-    dialog.className = "power-browser-action-history-dialog";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-label", "Action-step history");
-    dialog.setAttribute("aria-hidden", "true");
-    const header = document.createElement("header");
-    const heading = document.createElement("h2");
-    heading.textContent = "Action-step history";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.setAttribute("aria-label", "Close action-step history");
-    close.textContent = "×";
-    close.addEventListener("click", closeNextgenActionHistoryDialog);
-    header.append(heading, close);
-    const description = document.createElement("p");
-    description.textContent =
-      "Revert one independent change without undoing the newer entries above it.";
-    const list = document.createElement("div");
-    list.className = "power-browser-action-history-list";
-    dialog.append(header, description, list);
-    overlay.appendChild(dialog);
-    overlay.addEventListener("pointerdown", (event) => {
-      if (event.target === overlay) closeNextgenActionHistoryDialog();
+    nextgenActionHistoryDialogState = createNextgenActionHistoryDialog({
+      title: "Action-step history",
+      closeLabel: "Close action-step history",
+      description:
+        "Revert one independent change without undoing the newer entries above it.",
+      onClose: closeNextgenActionHistoryDialog,
     });
-    document.body.appendChild(overlay);
-    nextgenActionHistoryDialogState = { overlay, dialog, list, close };
     return nextgenActionHistoryDialogState;
   }
 
   function openNextgenActionHistoryDialog() {
     const state = ensureNextgenActionHistoryDialog();
     renderNextgenActionHistoryDialog();
-    state.overlay.setAttribute("aria-hidden", "false");
-    state.dialog.setAttribute("aria-hidden", "false");
     openPowerBrowserModal({
       dialog: state.dialog,
       overlay: state.overlay,
@@ -1162,15 +1064,11 @@
   }
 
   function closeNextgenActionVersionDialog() {
-    if (!nextgenActionVersionDialogState) return;
-    const { overlay, dialog } = nextgenActionVersionDialogState;
-    overlay.setAttribute("aria-hidden", "true");
-    dialog.setAttribute("aria-hidden", "true");
-    closePowerBrowserModal(dialog);
+    closePowerBrowserModal(nextgenActionVersionDialogState?.dialog);
   }
 
   async function saveNextgenActionVersion() {
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     const state = nextgenActionVersionDialogState;
     if (!actionId || !state) return;
     const name = state.nameInput.value.trim();
@@ -1204,12 +1102,10 @@
       renderNextgenActionVersionDialog();
       announcePowerBrowser(`Action version ${name} saved.`);
     } catch (error) {
-      console.error("[Power Browser] Unable to save action version.", {
-        actionId,
-        error,
-      });
-      window.alert(
-        `Unable to save this action version: ${error instanceof Error ? error.message : String(error)}`,
+      reportPowerBrowserActionError(
+        "[Power Browser] Unable to save action version.",
+        { actionId, error },
+        "Unable to save this action version",
       );
     } finally {
       state.saveButton.disabled = false;
@@ -1218,7 +1114,7 @@
   }
 
   async function loadNextgenActionVersion(version) {
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     if (
       !actionId ||
       !window.confirm(
@@ -1301,7 +1197,7 @@
         }
       }
       window.alert(
-        `Unable to load this action version: ${error instanceof Error ? error.message : String(error)}`,
+        `Unable to load this action version: ${getPowerBrowserErrorMessage(error)}`,
       );
     } finally {
       bridge.suppressActionHistory = Math.max(
@@ -1316,7 +1212,7 @@
   }
 
   function deleteNextgenActionVersion(version) {
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     if (
       !actionId ||
       !window.confirm(`Delete saved action version “${version.name}”?`)
@@ -1336,7 +1232,7 @@
   function renderNextgenActionVersionDialog() {
     if (!nextgenActionVersionDialogState) return;
     const { list } = nextgenActionVersionDialogState;
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     const historyState = actionId
       ? getNextgenActionHistoryState(actionId)
       : null;
@@ -1392,57 +1288,34 @@
     if (nextgenActionVersionDialogState?.dialog.isConnected) {
       return nextgenActionVersionDialogState;
     }
-    const overlay = document.createElement("div");
-    overlay.className =
-      "power-browser-action-history-overlay power-browser-action-version-overlay";
-    overlay.setAttribute("aria-hidden", "true");
-    const dialog = document.createElement("section");
-    dialog.className =
-      "power-browser-action-history-dialog power-browser-action-version-dialog";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("aria-label", "Saved action versions");
-    dialog.setAttribute("aria-hidden", "true");
-    const header = document.createElement("header");
-    const heading = document.createElement("h2");
-    heading.textContent = "Saved action versions";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.setAttribute("aria-label", "Close saved action versions");
-    close.textContent = "×";
-    close.addEventListener("click", closeNextgenActionVersionDialog);
-    header.append(heading, close);
-    const description = document.createElement("p");
-    description.textContent =
-      "Save the complete action canvas, then load it again later.";
-    const saveRow = document.createElement("form");
-    saveRow.className = "power-browser-action-version-save";
-    const nameInput = document.createElement("input");
-    nameInput.type = "text";
-    nameInput.maxLength = 100;
-    nameInput.placeholder = "Version name";
-    nameInput.setAttribute("aria-label", "Action version name");
-    const saveButton = document.createElement("button");
-    saveButton.type = "submit";
-    saveButton.textContent = "Save version";
+    const nameInput = el("input", {
+      type: "text",
+      maxLength: 100,
+      placeholder: "Version name",
+      "aria-label": "Action version name",
+    });
+    const saveButton = el("button", { type: "submit", textContent: "Save version" });
+    const saveRow = el("form", { className: "power-browser-action-version-save" }, [
+      nameInput,
+      saveButton,
+    ]);
     saveRow.addEventListener("submit", (event) => {
       event.preventDefault();
       void saveNextgenActionVersion();
     });
-    saveRow.append(nameInput, saveButton);
-    const list = document.createElement("div");
-    list.className = "power-browser-action-history-list";
-    dialog.append(header, description, saveRow, list);
-    overlay.appendChild(dialog);
-    overlay.addEventListener("pointerdown", (event) => {
-      if (event.target === overlay) closeNextgenActionVersionDialog();
-    });
-    document.body.appendChild(overlay);
     nextgenActionVersionDialogState = {
-      overlay,
-      dialog,
-      list,
-      close,
+      ...createNextgenActionHistoryDialog({
+        overlayClassName:
+          "power-browser-action-history-overlay power-browser-action-version-overlay",
+        dialogClassName:
+          "power-browser-action-history-dialog power-browser-action-version-dialog",
+        title: "Saved action versions",
+        closeLabel: "Close saved action versions",
+        description:
+          "Save the complete action canvas, then load it again later.",
+        content: saveRow,
+        onClose: closeNextgenActionVersionDialog,
+      }),
       nameInput,
       saveButton,
     };
@@ -1452,8 +1325,6 @@
   function openNextgenActionVersionDialog() {
     const state = ensureNextgenActionVersionDialog();
     renderNextgenActionVersionDialog();
-    state.overlay.setAttribute("aria-hidden", "false");
-    state.dialog.setAttribute("aria-hidden", "false");
     openPowerBrowserModal({
       dialog: state.dialog,
       overlay: state.overlay,
@@ -1465,11 +1336,10 @@
 
   function installNextgenActionHistoryControls() {
     if (!getSettingValue("nextgenActionStepHistory")) return;
-    const actionId = getNextgenActionHistoryRoute()?.actionId;
+    const actionId = getCurrentActionId();
     const canvas = document.querySelector(".react-flow");
     const minimap = canvas?.querySelector('[data-testid="rf__minimap"]');
     if (!actionId || !canvas || !minimap) return;
-    ensureNextgenActionHistoryStyles();
     minimap.classList.add(NEXTGEN_ACTION_HISTORY_MINIMAP_CLASS);
     const existingControls = canvas.querySelector(
       `.${NEXTGEN_ACTION_HISTORY_CONTROLS_CLASS}`,
@@ -1573,9 +1443,12 @@
   function trimNextgenActionHistory() {
     const limit = getNextgenActionHistoryLimit();
     nextgenActionHistoryByAction.forEach((state) => {
-      state.undo.splice(0, Math.max(0, state.undo.length - limit));
-      state.redo.splice(0, Math.max(0, state.redo.length - limit));
-      persistNextgenActionHistoryState(state.actionId, state);
+      const trimmed =
+        state.undo.splice(0, Math.max(0, state.undo.length - limit)).length +
+        state.redo.splice(0, Math.max(0, state.redo.length - limit)).length;
+      if (trimmed) {
+        persistNextgenActionHistoryState(state.actionId, state);
+      }
     });
     updateNextgenActionHistoryControls();
     renderNextgenActionHistoryDialog();
@@ -1597,7 +1470,6 @@
       .forEach((minimap) =>
         minimap.classList.remove(NEXTGEN_ACTION_HISTORY_MINIMAP_CLASS),
       );
-    document.getElementById(NEXTGEN_ACTION_HISTORY_STYLE_ID)?.remove();
     if (nextgenActionHistoryDialogState) {
       closeNextgenActionHistoryDialog();
       nextgenActionHistoryDialogState.overlay.remove();

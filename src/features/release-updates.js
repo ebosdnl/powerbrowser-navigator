@@ -2,40 +2,34 @@
     "https://api.github.com/repos/ebosdnl/powerbrowser-navigator/releases/latest";
   const POWER_BROWSER_RELEASE_CACHE_TTL = 6 * 60 * 60 * 1000;
 
-  function requestLatestPowerBrowserRelease() {
-    return new Promise((resolve, reject) => {
-      if (typeof GM_xmlhttpRequest !== "function") {
-        reject(new Error("Release checks are unavailable."));
-        return;
-      }
-      GM_xmlhttpRequest({
+  async function requestLatestPowerBrowserRelease() {
+    if (typeof GM_xmlhttpRequest !== "function") {
+      throw new Error("Release checks are unavailable.");
+    }
+    const response = await sendUserscriptRequest(
+      {
         method: "GET",
         url: POWER_BROWSER_RELEASE_API,
         headers: {
           Accept: "application/vnd.github+json",
         },
         timeout: 10000,
-        onload: (response) => {
-          if (response.status < 200 || response.status >= 300) {
-            reject(
-              new Error(
-                `GitHub release check failed with status ${response.status}.`,
-              ),
-            );
-            return;
-          }
-          try {
-            resolve(JSON.parse(response.responseText));
-          } catch {
-            reject(new Error("GitHub returned invalid release data."));
-          }
-        },
-        onerror: () =>
-          reject(new Error("Unable to reach GitHub Releases.")),
-        ontimeout: () =>
-          reject(new Error("The GitHub release check timed out.")),
-      });
-    });
+      },
+      {
+        networkError: "Unable to reach GitHub Releases.",
+        timeoutError: "The GitHub release check timed out.",
+      },
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(
+        `GitHub release check failed with status ${response.status}.`,
+      );
+    }
+    try {
+      return JSON.parse(response.responseText);
+    } catch {
+      throw new Error("GitHub returned invalid release data.");
+    }
   }
 
   function normalizePowerBrowserRelease(release) {
@@ -61,10 +55,8 @@
     };
   }
 
-  function updatePowerBrowserReleaseIndicator(navigator) {
-    const button =
-      navigator.controls.get("settingsButton") ||
-      document.getElementById("settingsButton");
+  function updatePowerBrowserReleaseIndicator() {
+    const button = document.getElementById("settingsButton");
     if (!button) {
       return;
     }
@@ -73,11 +65,14 @@
       "power-browser-update-available-v2",
       available,
     );
-    button.title = available
-      ? `Power Browser ${powerBrowserUpdateState.version} is available`
-      : powerBrowserUpdateState?.development
-        ? `Development version ${powerBrowserUpdateState.currentVersion}; latest public release ${powerBrowserUpdateState.version}`
-        : "Power Browser settings";
+    setNavigatorTooltip(
+      button,
+      available
+        ? `Power Browser ${powerBrowserUpdateState.version} is available`
+        : powerBrowserUpdateState?.development
+          ? `Development version ${powerBrowserUpdateState.currentVersion}; latest public release ${powerBrowserUpdateState.version}`
+          : "Power Browser settings",
+    );
     if (available) {
       button.setAttribute(
         "aria-label",
@@ -155,7 +150,7 @@
           isVersionNewer(currentVersion, release.version),
         error: null,
       };
-      updatePowerBrowserReleaseIndicator(navigator);
+      updatePowerBrowserReleaseIndicator();
       if (powerBrowserUpdateState.available) {
         notifyPowerBrowserRelease(powerBrowserUpdateState);
       }
@@ -167,10 +162,10 @@
         currentVersion: String(
           globalThis.GM_info?.script?.version || "0.0.0",
         ),
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unable to check for updates.",
+        error: getPowerBrowserErrorMessage(
+          error,
+          "Unable to check for updates.",
+        ),
       };
       diagnosticTimeline.add({
         source: "release-update",
@@ -182,8 +177,4 @@
       renderSettingsTab(navigator);
     }
     return powerBrowserUpdateState;
-  }
-
-  async function initializeReleaseUpdateChecker(navigator) {
-    await checkPowerBrowserReleaseUpdate(navigator);
   }
