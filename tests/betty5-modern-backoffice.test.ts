@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { type AnyNode, type BlockStatement, parse } from "acorn";
+import { transform } from "esbuild";
 import { describe, expect, it } from "vitest";
 import * as core from "../src/core/index.js";
 
@@ -111,6 +112,109 @@ async function createPage({
 const backOfficeGlobals = (identifier: string) => ({
   Betty: { application_identifier: identifier },
 });
+
+/** The stylesheet as the feature injects it. */
+async function readStylesheet(): Promise<string> {
+  const page = await createPage();
+  page.apply();
+  return page.styles.get(STYLE_ID)?.textContent ?? "";
+}
+
+/** Returns the index after the string that starts at `start`. */
+function skipString(css: string, start: number): number {
+  let index = start + 1;
+  while (index < css.length && css[index] !== css[start]) {
+    index += css[index] === "\\" ? 2 : 1;
+  }
+  return index + 1;
+}
+
+/** Splits a selector list on its top-level commas. */
+function splitSelectorList(list: string): string[] {
+  const selectors: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < list.length; index++) {
+    const char = list[index];
+    if (char === '"' || char === "'") {
+      index = skipString(list, index) - 1;
+    } else if (char === "(" || char === "[") {
+      depth++;
+    } else if (char === ")" || char === "]") {
+      depth--;
+    } else if (char === "," && depth === 0) {
+      selectors.push(list.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  selectors.push(list.slice(start).trim());
+  return selectors;
+}
+
+/**
+ * Returns whether a selector starts at the root class. Flattening a rule
+ * nested in a selector list gives `:is(<list>) <selector>`: then each
+ * selector in the list must.
+ */
+function startsAtRoot(selector: string): boolean {
+  if (!selector.startsWith(":is(")) {
+    return /^html\.bbx(?![\w-])/.test(selector);
+  }
+  let depth = 0;
+  for (let index = 0; index < selector.length; index++) {
+    const char = selector[index];
+    if (char === '"' || char === "'") {
+      index = skipString(selector, index) - 1;
+    } else if (char === "(") {
+      depth++;
+    } else if (char === ")" && --depth === 0) {
+      return splitSelectorList(selector.slice(4, index)).every(startsAtRoot);
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns the selectors of the style rules in a stylesheet without nesting,
+ * including those inside conditional group rules such as `@media`.
+ */
+function collectSelectors(css: string): string[] {
+  const groupRules = /^@(container|layer|media|scope|supports)\b/;
+  const selectors: string[] = [];
+  // What each open block holds: rules, declarations, or anything else.
+  const blocks: Array<"rules" | "declarations" | "other"> = [];
+  let prelude = "";
+  for (let index = 0; index < css.length; index++) {
+    const char = css[index];
+    if (char === "/" && css[index + 1] === "*") {
+      index = css.indexOf("*/", index + 2) + 1;
+    } else if (char === '"' || char === "'") {
+      const end = skipString(css, index);
+      prelude += css.slice(index, end);
+      index = end - 1;
+    } else if (char === "{") {
+      const head = prelude.trim();
+      const holdsRules = blocks.length === 0 || blocks.at(-1) === "rules";
+      prelude = "";
+      if (!holdsRules) {
+        blocks.push("other");
+      } else if (head.startsWith("@")) {
+        blocks.push(groupRules.test(head) ? "rules" : "other");
+      } else {
+        selectors.push(...splitSelectorList(head));
+        blocks.push("declarations");
+      }
+    } else if (char === "}") {
+      blocks.pop();
+      prelude = "";
+    } else if (char === ";") {
+      prelude = "";
+    } else {
+      prelude += char;
+    }
+  }
+  return selectors;
+}
 
 describe("Betty 5 modern back office style", () => {
   it("is a Betty 5 toggle that is on by default", async () => {
@@ -334,5 +438,63 @@ describe("Betty 5 modern back office style", () => {
 
     expect(restyle).toBeGreaterThan(-1);
     expect(statements.findIndex(awaits)).toBeGreaterThan(restyle);
+  });
+});
+
+describe("Betty 5 modern back office stylesheet", () => {
+  it("defines each token in the light theme, which the other themes override", async () => {
+    const css = await readStylesheet();
+    const themes = css.indexOf('&[data-bbx-theme="dark"]');
+    const tokens = (text: string, pattern: RegExp) =>
+      new Set([...text.matchAll(pattern)].map((match) => match[1]));
+    const defined = tokens(css.slice(0, themes), /(--bx-[\w-]+)\s*:/g);
+    const overridden = tokens(css.slice(themes), /(--bx-[\w-]+)\s*:/g);
+    const used = tokens(css, /var\(\s*(--bx-[\w-]+)/g);
+
+    expect(themes).toBeGreaterThan(0);
+    expect([...used].filter((token) => !defined.has(token))).toEqual([]);
+    expect([...overridden].filter((token) => !defined.has(token))).toEqual([]);
+    expect([...defined].filter((token) => !used.has(token))).toEqual([]);
+  });
+
+  it("is a template literal without backticks or substitutions", async () => {
+    const source = await readFile(
+      "src/features/betty5/modern-backoffice.js",
+      "utf8",
+    );
+    const program = parse(source, { ecmaVersion: "latest" });
+    const stylesheet = program.body
+      .flatMap((statement) =>
+        statement.type === "VariableDeclaration" ? statement.declarations : [],
+      )
+      .find(
+        (declaration) =>
+          declaration.id.type === "Identifier" &&
+          declaration.id.name === "BETTY5_MODERN_BACKOFFICE_CSS",
+      )?.init;
+    const raw =
+      stylesheet?.type === "TemplateLiteral"
+        ? stylesheet.quasis.map((quasi) => quasi.value.raw).join("")
+        : "";
+
+    expect(stylesheet?.type).toBe("TemplateLiteral");
+    expect(
+      stylesheet?.type === "TemplateLiteral" && stylesheet.expressions,
+    ).toEqual([]);
+    expect(raw).toContain("html.bbx {");
+    expect(raw).not.toContain("`");
+    expect(raw).not.toContain("${");
+  });
+
+  it("scopes every rule to the root class", async () => {
+    const { code, warnings } = await transform(await readStylesheet(), {
+      loader: "css",
+      supported: { nesting: false },
+    });
+    const selectors = collectSelectors(code);
+
+    expect(warnings).toEqual([]);
+    expect(selectors.length).toBeGreaterThan(500);
+    expect(selectors.filter((selector) => !startsAtRoot(selector))).toEqual([]);
   });
 });

@@ -5148,11 +5148,37 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
       --bx-accent-hover: #c90042;
       --bx-accent-soft: #fff0f5;
       --bx-accent-text: #e9004c;
-      --bx-bar: #262a3a;
-      --bx-bar-icon: #aeb4c2;
-      --bx-bar-hover: rgba(255, 255, 255, .1);
-      --bx-bar-active: #e9004c;
-      --bx-bar-active-icon: #fff;
+      /* The accent of the current-item bars on the dark shell. */
+      --bx-accent-bright: #ff2e72;
+      /* The shell: the icon bar, and what shows behind the rounded corners
+         of the menu, the lists and the slide-overs. --bx-bar paints it and
+         may be a gradient, so it only goes in the background shorthand;
+         --bx-shell is its solid colour. */
+      --bx-shell: #151823;
+      --bx-bar: var(--bx-shell);
+      --bx-bar-icon: var(--bx-panel-muted);
+      --bx-bar-hover: var(--bx-panel-hover);
+      --bx-bar-active: rgba(255, 255, 255, .12);
+      --bx-bar-marker: var(--bx-accent-bright);
+      /* The menu next to the icon bar, graphite in every theme. */
+      --bx-panel: #1c1f2b;
+      --bx-panel-text: #d7dae3;
+      --bx-panel-strong: #fff;
+      --bx-panel-muted: #9aa1b2;
+      --bx-panel-hover: rgba(255, 255, 255, .06);
+      --bx-panel-active: rgba(255, 255, 255, .1);
+      --bx-panel-card: rgba(255, 255, 255, .05);
+      --bx-panel-line: rgba(255, 255, 255, .08);
+      --bx-panel-switch: #4a5165;
+      --bx-sheet-radius: 14px;
+      /* Action diagrams: start and end, conditions, connectors and the
+         true and false markers of a condition. */
+      --bx-flow: #8b91a1;
+      --bx-flow-terminal: var(--bx-panel);
+      --bx-flow-condition: #fbe3a1;
+      --bx-flow-condition-text: #4d3a00;
+      --bx-flow-true: #17603a;
+      --bx-flow-false: #9b1c2e;
       --bx-bg: #f7f7f9;
       --bx-surface: #fff;
       --bx-subtle: #fafafb;
@@ -5171,7 +5197,6 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
       --bx-warning: #9a5b00;
       --bx-warning-soft: #fef3c7;
       --bx-shadow: 17, 24, 39;
-      --bx-logo-filter: invert(1) hue-rotate(180deg);
       --bx-radius: 8px;
       --bx-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 
@@ -5180,9 +5205,17 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
         --bx-accent-hover: #ff2e72;
         --bx-accent-soft: #43283a;
         --bx-accent-text: #ff9cbd;
-        --bx-bar: #171a24;
-        --bx-bar-icon: #858b9b;
-        --bx-bar-hover: rgba(255, 255, 255, .08);
+        /* The icon bar stays the darkest surface and the menu one step
+           lighter, both below the content. */
+        --bx-shell: #0f1117;
+        --bx-panel: #171a24;
+        /* The navy start and end pills would nearly vanish on the dark
+           diagram: lighter pills keep their white labels. */
+        --bx-flow-terminal: var(--bx-border-strong);
+        --bx-flow-condition: #5a4816;
+        --bx-flow-condition-text: #fde7a6;
+        --bx-flow-true: #5fd68f;
+        --bx-flow-false: #ff8197;
         --bx-bg: #1f2330;
         --bx-surface: #282d3b;
         --bx-subtle: #242836;
@@ -5201,8 +5234,6 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
         --bx-warning: #fcd34d;
         --bx-warning-soft: #3d3317;
         --bx-shadow: 0, 0, 0;
-        /* The logo is white already. */
-        --bx-logo-filter: none;
 
         /* Betty 5 draws the search magnifier in navy. */
         :is(.pane .header, .modal.grid .modal-header) .quicksearch ul.autocompletes {
@@ -5215,15 +5246,6 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
         .pane .body .info-tabs.changes,
         .pane.schema .body,
         #endpoints_overview_container { background-image: none; }
-        /* The navy start and end pills of an action diagram, which nearly
-           vanish on the dark band. Their white labels stay. */
-        .pane .body .action_diagram {
-          .endendpoint,
-          :is(.action, .event) .symbol.start {
-            background-color: var(--bx-border-strong);
-            border-color: var(--bx-border-strong);
-          }
-        }
         /* The magnifier of the block search in wizards, on hover and focus. */
         .wizard-blocks-wrapper .search:is(:hover, :focus) {
           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Ccircle cx='6.9' cy='6.9' r='4.4' fill='none' stroke='%23f4f5f7' stroke-width='1.8'/%3E%3Cpath d='M10.3 10.3L14 14' stroke='%23f4f5f7' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
@@ -5281,11 +5303,16 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
         --bx-accent-hover: #233fc4;
         --bx-accent-soft: #e8edff;
         --bx-accent-text: #2f4fe6;
+        --bx-accent-bright: #8ea2ff;
+        /* The icon bar keeps the Betty gradient, and the menu takes a solid
+           navy from its blue. */
+        --bx-shell: #101632;
         --bx-bar: linear-gradient(180deg, #e9004c 0%, #395afc 52%, #11abd1 100%);
         --bx-bar-icon: rgba(255, 255, 255, .82);
         --bx-bar-hover: rgba(255, 255, 255, .16);
-        --bx-bar-active: #fff;
-        --bx-bar-active-icon: #395afc;
+        --bx-bar-active: rgba(255, 255, 255, .24);
+        --bx-bar-marker: #fff;
+        --bx-panel: #18214e;
         --bx-bg: #f3f6ff;
         --bx-subtle: #f8f9ff;
         --bx-hover: #eef2ff;
@@ -5326,29 +5353,46 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
       /* ---------- Icon bar on the far left ---------- */
       .builderbar { background: var(--bx-bar); }
       /* Each item is a 64px square. Its padding clips the background to a
-         rounded chip inside it, which also works on the Betty gradient.
-         Betty 5's hover and active rules reset the clip with the background
-         shorthand, so each state sets it again. */
+         44px chip inside it, rounded by the 22px corner less the padding,
+         which also works on the Betty gradient. Betty 5's hover and active
+         rules reset the clip with the background shorthand, so each state
+         sets it again. */
       .builderbar .firstlvl,
       .builderbar .nolvl {
-        padding: 9px;
+        padding: 10px;
         background-clip: content-box;
         background-color: transparent;
         border-radius: 22px;
         color: var(--bx-bar-icon);
         transition: background-color .12s ease, color .12s ease;
       }
+      /* On short screens Betty 5 makes the items 44px high. */
+      @media (max-height: 650px) {
+        .builderbar :is(.firstlvl, .nolvl) { padding-block: 0; }
+      }
       .builderbar .firstlvl:is(:hover, .hover),
       .builderbar .nolvl:hover {
         background-clip: content-box;
         background-color: var(--bx-bar-hover);
-        color: #fff;
+        color: var(--bx-panel-strong);
       }
       .builderbar .firstlvl:not(.no-active).active,
       .builderbar .nolvl:not(.no-active).active {
         background-clip: content-box;
         background-color: var(--bx-bar-active);
-        color: var(--bx-bar-active-icon);
+        color: var(--bx-panel-strong);
+      }
+      /* The current item's bar at the icon bar's left edge. Betty 5 uses
+         ::before on the items with a menu, and ::after on none. */
+      .builderbar :is(.firstlvl, .nolvl):not(.no-active).active::after {
+        content: "";
+        position: absolute;
+        top: calc(50% - 10px);
+        left: 0;
+        width: 4px;
+        height: 20px;
+        border-radius: 0 4px 4px 0;
+        background-color: var(--bx-bar-marker);
       }
       /* Betty 5 fills the icons white: follow each item's colour instead. */
       .builderbar :is(.firstlvl, .nolvl) > :is(svg, .svgcontainer > svg) :is(path, polygon) {
@@ -5391,8 +5435,7 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
       }
 
       /* ---------- Top bars ---------- */
-      .pane > .header_raumer > .header,
-      .sidebar > .header {
+      .pane > .header_raumer > .header {
         background: var(--bx-surface);
         color: var(--bx-text);
         border-bottom: 1px solid var(--bx-border);
@@ -5407,21 +5450,26 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
       /* Betty 5 writes these links white on its navy header. */
       .pane .header > a { color: var(--bx-muted); }
       .pane .header > a:hover { color: var(--bx-text); }
-      .sidebar .header .title {
-        /* The logo is a white image: on a light header, draw white on white,
-           then invert both to dark. */
-        color: #fff;
-        filter: var(--bx-logo-filter);
-        opacity: .88;
-        font-size: 13px;
-        font-weight: 600;
+      /* Icon buttons, such as export, filter and the tabs of an action, are
+         full-height squares: an inset ring in the header's colour draws a
+         rounded chip inside them without changing their size. */
+      .pane .header .btn-bettydarkblue {
+        border-radius: 14px;
+        color: var(--bx-muted);
       }
-      .pane .header .btn-bettydarkblue { color: var(--bx-muted); }
+      /* Betty 5 fills their icons light grey, dimmer when a tab has nothing
+         to show. Not the icons in their hover labels. */
+      .pane .header .btn-bettydarkblue > svg path { fill: currentColor; }
+      .pane .header .btn-bettydarkblue.missing:not(:hover) > svg path { fill: var(--bx-faint); }
       .pane .header .btn-bettydarkblue:hover,
       .pane .header .btn-bettydarkblue:focus,
       .pane .header .open > .btn-bettydarkblue {
         background: transparent;
         color: var(--bx-text);
+      }
+      .pane .header .btn-bettydarkblue:hover {
+        background-color: var(--bx-hover);
+        box-shadow: inset 0 0 0 4px var(--bx-surface);
       }
       .pane .header .spinner { color: var(--bx-muted); }
       .pane .header .btn-bettytransparent {
@@ -5431,6 +5479,17 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
       }
       .pane .header .btn-bettytransparent:hover {
         background: var(--bx-hover);
+        color: var(--bx-text);
+      }
+      /* An action's Run button, neutral beside the accent Edit button. */
+      .pane .header .btn-run {
+        background-color: var(--bx-surface);
+        border-color: var(--bx-border-strong);
+        color: var(--bx-text);
+      }
+      .pane .header .btn-run:is(:hover, :focus, :active, .active) {
+        background-color: var(--bx-hover);
+        border-color: var(--bx-border-strong);
         color: var(--bx-text);
       }
       /* The quick search of a list, and of the dialog that picks a record. */
@@ -5765,15 +5824,61 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
       span.info-label:where(:not(.dark, .tool-tip))::after { border-top-color: var(--bx-surface); }
 
       /* ---------- Menu next to the icon bar ---------- */
+      /* A graphite sheet with rounded left corners. The menu itself carries
+         the icon bar's paint, fixed so that a gradient lines up with the
+         bar's, and shows it in the corners; its header, body and footer
+         carry the sheet's colour. */
       .sidebar {
-        background: var(--bx-subtle);
-        color: var(--bx-text);
+        background: var(--bx-bar) fixed;
+        color: var(--bx-panel-text);
       }
-      .main.wrapper { box-shadow: -1px 0 0 var(--bx-border); }
+      .sidebar > :is(.header, .body, .footer) { background-color: var(--bx-panel); }
+      .sidebar > .header {
+        border-top-left-radius: var(--bx-sheet-radius);
+        border-bottom: 1px solid var(--bx-panel-line);
+        box-shadow: none;
+        color: var(--bx-panel-strong);
+      }
+      /* The logo is a white image, on the dark strip in every theme. */
+      .sidebar .header .title {
+        color: var(--bx-panel-strong);
+        font-size: 14px;
+        font-weight: 600;
+      }
       .bettyswitch .slider { background-color: var(--bx-faint); }
-      .sidebar .profile strong { color: var(--bx-text); font-weight: 600; }
-      .sidebar .profile { color: var(--bx-muted); }
-      .sidebar .profile .logged-in-user:hover { color: var(--bx-text); }
+      /* The builder mode switch: a dark track, the accent when on. */
+      .sidebar .bettyswitch-container.builder {
+        .slider {
+          background-color: var(--bx-panel-switch);
+          border-color: transparent;
+        }
+        .slider::before {
+          background-color: var(--bx-panel-strong);
+          box-shadow: none;
+        }
+        .slider svg { fill: var(--bx-panel-muted); }
+        .bettyswitch input:checked + .slider { background-color: var(--bx-accent); }
+        .bettyswitch input:checked + .slider svg { fill: #fff; }
+      }
+      /* The profile is a card: a ring of its own colour widens it by 8px on
+         each side without moving anything, and rounds it to about 10px. */
+      .sidebar .profile {
+        margin-inline: 16px;
+        border-radius: 4px;
+        background-color: var(--bx-panel-card);
+        box-shadow: 0 0 0 8px var(--bx-panel-card);
+        color: var(--bx-panel-muted);
+      }
+      .sidebar .profile strong { color: var(--bx-panel-strong); font-weight: 600; }
+      /* The email address under the name. */
+      .sidebar .profile .logged-in-user div {
+        color: var(--bx-panel-muted);
+        font-size: 12px;
+        font-weight: 400;
+      }
+      .sidebar .profile .logged-in-user:hover div { color: var(--bx-panel-text); }
+      /* The user settings that open from the profile. */
+      .sidebar .profile input:is([type="checkbox"], [type="radio"]) + label { color: var(--bx-panel-text); }
       /* Betty 5's teal ring on a hovered avatar. Same order as Betty 5, so an
          impersonated user's own avatar keeps the solid ring. */
       .sidebar .profile:hover .avatar { border-color: var(--bx-accent); }
@@ -5781,98 +5886,130 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
         border-color: color-mix(in srgb, var(--bx-accent) 25%, transparent);
       }
       .sidebar .profile-impersonate:hover .avatar-impersonate { border-color: var(--bx-accent); }
+      /* Betty 5 separates the sections with white lines. */
       .sidebar ul.nav li,
       .sidebar ul.nav li.active {
         background: transparent;
         border-left-color: transparent;
       }
+      .sidebar ul.nav { border-bottom-color: transparent; }
+      .sidebar ul.nav > li { border-top-color: transparent; }
+      /* Section names, with their caret. */
       .sidebar ul.nav li a.section {
-        color: var(--bx-muted);
+        color: var(--bx-panel-muted);
         font-size: 11px;
         font-weight: 600;
-        letter-spacing: .06em;
+        letter-spacing: .08em;
       }
-      /* Betty 5 separates the sections with white lines, almost invisible on
-         the light menu. Keep them as subtle in every theme. */
-      .sidebar ul.nav { border-bottom-color: var(--bx-surface); }
-      .sidebar ul.nav > li { border-top-color: var(--bx-surface); }
-      /* Collapsed, only the first 54px of the menu show beside the icon bar.
-         Make each item a chip around its icon and fade the cut-off section
-         names. */
-      body:not(.show-sidebar) .sidebar {
-        .body ul.nav li ul li {
-          width: 36px;
-          margin-left: 9px;
-          padding: 0 9px;
-        }
-        ul.nav li a.section {
-          -webkit-mask-image: linear-gradient(to right, #000 26px, transparent 40px);
-          mask-image: linear-gradient(to right, #000 26px, transparent 40px);
-        }
-      }
-      /* The colour reaches the builder mode settings gear in each item. */
+      .sidebar ul.nav li a.section:is(:hover, :focus) { color: var(--bx-panel-text); }
+      /* Each item keeps Betty 5's 48px row and its 4px left border, now
+         transparent. A chip inside the row, 8px from the menu's sides, shows
+         hover and the current item. The item's own stacking context keeps
+         the chip above the menu and below the label. */
       .sidebar ul.nav li ul li {
         background: transparent;
-        border-left: 0;
-        border-radius: var(--bx-radius);
-        color: var(--bx-text);
-        margin: 2px 8px;
-        padding: 0 10px;
+        border-left-color: transparent;
+        color: var(--bx-panel-text);
+        isolation: isolate;
+      }
+      .sidebar ul.nav li ul li::before {
+        content: "";
+        position: absolute;
+        inset: 2px 8px 2px 3px;
+        z-index: -1;
+        border-radius: 10px;
+        background-color: transparent;
         transition: background-color .12s ease;
       }
       /* The .body step outranks Betty 5's hover rules, which also draw a light
          4px bar on the left. */
       .sidebar .body ul.nav li ul li:is(:hover, :focus) {
-        background: var(--bx-hover);
-        border-left: 0;
-        color: var(--bx-text);
+        background: transparent;
+        border-left-color: transparent;
+        color: var(--bx-panel-text);
       }
-      .sidebar ul.nav li ul li a {
-        color: var(--bx-text);
-        height: 36px;
-        line-height: 36px;
-      }
-      .sidebar ul.nav li ul li a i { color: var(--bx-muted); }
+      .sidebar .body ul.nav li ul li:is(:hover, :focus)::before { background-color: var(--bx-panel-hover); }
+      .sidebar ul.nav li ul li a { color: var(--bx-panel-text); }
+      .sidebar ul.nav li ul li a i { color: var(--bx-panel-muted); }
       /* Builder mode adds Add grid, Add page and Add dashboard buttons under
          each section, on Betty 5's light grey. */
       .sidebar ul.nav button.new {
         background-color: transparent;
-        border: 1px dashed var(--bx-border-strong);
+        border: 1px dashed color-mix(in srgb, var(--bx-panel-muted) 45%, transparent);
         border-radius: var(--bx-radius);
-        color: var(--bx-muted);
+        color: var(--bx-panel-muted);
         i { color: inherit; }
       }
       .sidebar ul.nav button.new:is(:hover, :focus) {
-        background-color: var(--bx-accent-soft);
-        border-color: color-mix(in srgb, var(--bx-accent) 45%, transparent);
-        color: var(--bx-accent-text);
+        background-color: var(--bx-panel-hover);
+        border-color: var(--bx-panel-muted);
+        color: var(--bx-panel-strong);
       }
-      /* Betty 5 colours a hovered active item with a rule that ties the hover
-         rule above. */
+      /* Betty 5 colours a hovered current item with a rule that ties the
+         hover rule above. */
       .sidebar .body ul.nav li ul li.active,
       .sidebar .body ul.nav li ul li.active:is(:hover, :focus) {
-        background: var(--bx-accent-soft);
-        border-left: 0;
-        color: var(--bx-text);
+        background: transparent;
+        border-left-color: transparent;
+        color: var(--bx-panel-strong);
+      }
+      .sidebar .body ul.nav li ul li.active::before { background-color: var(--bx-panel-active); }
+      /* The current item's bar at the chip's left edge, in place of Betty
+         5's teal border. */
+      .sidebar .body ul.nav li ul li.active::after {
+        content: "";
+        position: absolute;
+        top: calc(50% - 10px);
+        left: 3px;
+        width: 3px;
+        height: 20px;
+        border-radius: 0 3px 3px 0;
+        background-color: var(--bx-accent-bright);
       }
       /* Betty 5 fills a pressed item teal, with a 4px bar, in !important rules. */
       .sidebar ul.nav li ul li:active {
-        background-color: var(--bx-accent-soft) !important;
-        border-left: 0 !important;
+        background-color: transparent !important;
+        border-left-color: transparent !important;
       }
-      .sidebar ul.nav li ul li:active i:not(.zmdi-settings) { color: var(--bx-accent-text); }
+      .sidebar ul.nav li ul li:active::before { background-color: var(--bx-panel-active); }
+      .sidebar ul.nav li ul li:active i:not(.zmdi-settings) { color: var(--bx-panel-strong); }
       .sidebar ul.nav li ul li.active a,
       .sidebar ul.nav li ul li.active a i {
-        color: var(--bx-accent-text);
+        color: var(--bx-panel-strong);
         font-weight: 600;
       }
+      /* Collapsed, only the first 54px of the menu show beside the icon bar:
+         the chips sit around the icons, the profile drops its card and the
+         cut-off section names fade. */
+      body:not(.show-sidebar) .sidebar {
+        .profile {
+          margin-inline: 10px;
+          background-color: transparent;
+          box-shadow: none;
+        }
+        .body ul.nav li ul li::before {
+          right: auto;
+          left: 1px;
+          width: 44px;
+        }
+        .body ul.nav li ul li.active::after { left: 1px; }
+        ul.nav li a.section {
+          -webkit-mask-image: linear-gradient(to right, #000 26px, transparent 40px);
+          mask-image: linear-gradient(to right, #000 26px, transparent 40px);
+        }
+      }
       .sidebar > .footer {
-        background: var(--bx-subtle);
-        border-top: 1px solid var(--bx-border);
-        /* Its arrows are filled with a fixed navy. A fill property outranks
-           the fill attribute without competing with Betty 5's link colours. */
+        border-top: 1px solid var(--bx-panel-line);
+        border-bottom-left-radius: var(--bx-sheet-radius);
+        box-shadow: none;
+        /* Its icons are filled with a fixed navy. A fill property outranks
+           the fill attribute without competing with Betty 5's link colours.
+           The lists that open from it are light. */
         svg [fill]:not([fill="none"]) { fill: var(--bx-muted); }
         a:hover svg [fill]:not([fill="none"]) { fill: var(--bx-text); }
+        /* Collapse, and notifications when there are any. */
+        ul.list-unstyled > li > a > svg [fill]:not([fill="none"]) { fill: var(--bx-panel-muted); }
+        ul.list-unstyled > li > a:hover > svg [fill]:not([fill="none"]) { fill: var(--bx-panel-strong); }
 
         /* Imports and downloads. Betty 5 marks a tab disabled when nothing is
            new, which dims its icon and drops the pointer, though it still
@@ -5883,11 +6020,10 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
           > li a { cursor: pointer; }
           > li a { color: var(--bx-text); }
           > li:is(.active, :focus) { background: var(--bx-surface); }
-          > li > div > a > svg path {
-            fill: var(--bx-muted);
-            opacity: 1;
-          }
-          > li:is(:hover, .active, :focus) > div > a > svg path { fill: var(--bx-accent-text); }
+          > li > div > a > svg [fill]:not([fill="none"]) { fill: var(--bx-panel-muted); }
+          > li:hover > div > a > svg [fill]:not([fill="none"]) { fill: var(--bx-panel-strong); }
+          > li:is(.active, :focus) > div > a > svg [fill]:not([fill="none"]) { fill: var(--bx-accent-text); }
+          > li.disabled > div > a > svg [fill]:not([fill="none"]) { opacity: .4; }
           ul {
             background-color: var(--bx-surface);
             box-shadow: 0 -8px 24px -8px rgba(var(--bx-shadow), .28);
@@ -5917,11 +6053,25 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
       }
 
       /* ---------- Panes ---------- */
-      .pane {
-        background: var(--bx-bg);
-        box-shadow: -12px 0 32px -16px rgba(var(--bx-shadow), .28), -1px 0 0 var(--bx-border);
+      .pane { background: var(--bx-bg); }
+      /* The pane under the slide-overs meets the menu without a shadow.
+         Without the menu, as on the actions list, it meets the icon bar
+         with rounded left corners on the bar's paint. */
+      .main.wrapper > .pane { box-shadow: none; }
+      .sidebar.hidden + .main.wrapper { background: var(--bx-bar) fixed; }
+      .sidebar.hidden + .main.wrapper > .pane {
+        border-radius: var(--bx-sheet-radius) 0 0 var(--bx-sheet-radius);
       }
-      .pane .overlay { background-color: #111827; }
+      /* Slide-overs are sheets with rounded left corners and a deep shadow. */
+      .main.wrapper > .wrapper .pane {
+        border-radius: var(--bx-sheet-radius) 0 0 var(--bx-sheet-radius);
+        box-shadow: -16px 0 40px rgba(var(--bx-shadow), .28);
+      }
+      /* The veil over a pane behind a slide-over. Betty 5 fades it in to an
+         inline opacity of .15 and out to 0, which only !important outranks:
+         a deeper veil takes the place of that .15, and still fades. */
+      .pane > .overlay { background-color: var(--bx-shell); }
+      .pane > .overlay[style*="opacity: 0.15"] { opacity: .45 !important; }
       .pane .footer {
         background: var(--bx-surface);
         border-top: 1px solid var(--bx-border);
@@ -5934,8 +6084,37 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
          clicked. */
       .pane .footer div a svg { fill: currentColor; }
       .pane .footer .sep {
-        background: var(--bx-border);
-        border-left-color: var(--bx-border);
+        background: var(--bx-border-strong);
+        border-left-color: var(--bx-border-strong);
+      }
+      /* The footer of a list. Betty 5 centres the count and Refresh, and
+         draws the arrow before the batch actions on the form. */
+      .pane.grid > .footer_raumer > .footer {
+        background-color: var(--bx-subtle);
+        .count {
+          color: var(--bx-text);
+          font-weight: 500;
+        }
+        /* A wider batch dropdown with more room inside and before Run. It
+           narrows with the window, down to Betty 5's 150px, so that beside
+           the menu the centred count stays clear of Run from 1280px up. */
+        form select.form-control {
+          width: clamp(150px, 50vw - 425px, 300px);
+          max-width: none;
+          margin-right: 8px;
+          padding-left: 12px;
+          padding-right: 34px;
+          background-position: right 10px center;
+        }
+        /* Run: neutral, with a play glyph instead of Betty 5's green. */
+        form .btn-bettynavgreen {
+          font-weight: 600;
+          .icon-holder {
+            background-color: transparent;
+            color: var(--bx-text);
+          }
+        }
+        form .btn-bettynavgreen:is(:hover, :focus) { background-color: var(--bx-hover); }
       }
       /* The veil over a disabled footer. */
       .pane .footer.disabled::after { background-color: var(--bx-surface); }
@@ -5977,6 +6156,12 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
         font-weight: 600;
       }
       div.grid th a { color: inherit; }
+      div.grid th a.sortable-active { color: var(--bx-text); }
+      /* A list pane's header row is tinted up to the right edge. */
+      .pane.grid > .body_raumer {
+        .fht-thead thead,
+        .fht-table-wrapper::before { background-color: var(--bx-subtle); }
+      }
       div.grid td {
         background-color: var(--bx-surface);
         border-top-color: transparent;
@@ -6075,15 +6260,12 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
       .pane.grid .body tr.active td:first-child { box-shadow: inset 3px 0 0 var(--bx-accent); }
       /* Betty 5 makes link icons white in the active row, which was teal. */
       div.grid tr.active td a .fa { color: var(--bx-accent-text); }
-      /* The banner above a list, also in the block store. */
+      /* The banner above a list, such as the one on the actions list, is
+         hidden. The list then starts right under the header, and the height
+         Betty 5 measures for it ends at the footer, so its last row can be
+         scrolled to. Other banners, as in the block store, stay. */
+      .main.wrapper > .pane.grid > .body_raumer > .body > .banner { display: none; }
       .banner { background-color: var(--bx-surface); }
-      .pane.grid .body .banner {
-        border-color: var(--bx-border);
-        border-radius: var(--bx-radius);
-        overflow: hidden;
-      }
-      .pane.grid .body .banner .icon { background: var(--bx-accent); }
-      .pane.grid .body .banner .icon svg path { fill: var(--bx-accent); }
 
       /* ---------- Tables outside record lists ---------- */
       /* Static, bordered and striped tables in panes and fieldsets, and any
@@ -6408,21 +6590,20 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
       }
       .pane .header .btn-builder { color: var(--bx-muted); }
       .pane .header .btn-builder:hover { color: var(--bx-text); }
-      /* The buttons are full-height squares: an inset ring in the bar colour
-         turns the active one into a rounded chip without changing its size. */
+      /* The active one gets the hover chip (see Top bars) in the accent. */
       .pane .header .btn-filter.active,
       .pane .header .open > .btn-export {
         background: var(--bx-accent-soft);
-        border-radius: 16px;
-        box-shadow: inset 0 0 0 8px var(--bx-surface);
+        border-radius: 14px;
+        box-shadow: inset 0 0 0 4px var(--bx-surface);
         color: var(--bx-accent-text);
       }
       /* Other active header buttons get the same chip. This ties the header's
          hover rule, so it comes after it. */
       .pane .header .btn-bettydarkblue.active {
         background-color: var(--bx-accent-soft);
-        border-radius: 16px;
-        box-shadow: inset 0 0 0 8px var(--bx-surface);
+        border-radius: 14px;
+        box-shadow: inset 0 0 0 4px var(--bx-surface);
         color: var(--bx-accent-text);
       }
       .pane .header .btn-bettydarkblue.active svg path { fill: var(--bx-accent-text); }
@@ -7504,29 +7685,83 @@ GM_addStyle("\n    /* Font stacks for every Power Browser element, including the
         border-color: var(--bx-border-strong);
         color: var(--bx-text);
       }
+      /* An action's diagram, on the card's surface. Betty 5's top border of
+         the diagram is the divider under the card's heading, and the bottom
+         one goes. Only colours change: jsPlumb anchors the connectors to the
+         measured symbols, so their sizes, borders, margins and transforms
+         stay. */
       .pane .body .action_diagram {
-        background-color: var(--bx-subtle);
-        border-top-color: var(--bx-border);
-        border-bottom-color: var(--bx-border);
-        :is(._jsPlumb_overlay, .jsplumb-overlay) { background-color: var(--bx-subtle); }
+        background-color: var(--bx-surface);
+        border-top-color: var(--bx-divider);
+        border-bottom-color: transparent;
+        :is(._jsPlumb_overlay, .jsplumb-overlay) { background-color: var(--bx-surface); }
         :is(.new_after, .new_before, .new_true, .new_condition) { color: var(--bx-text); }
         :is(.new_after, .new_before, .new_true, .new_condition):hover { color: var(--bx-accent-text); }
         :is(.new_after, .new_before, .new_true).drop-hover i { color: var(--bx-text); }
+        .endendpoint,
+        :is(.action, .event) .symbol.start {
+          background-color: var(--bx-flow-terminal);
+          border-color: var(--bx-flow-terminal);
+          color: var(--bx-panel-strong);
+        }
+        /* Conditions are rotated squares. Where their branches merge, a
+           small one takes the connectors' colour. */
+        :is(.action, .event) .symbol.condition {
+          background-color: var(--bx-flow-condition);
+          border-color: var(--bx-flow-condition);
+          color: var(--bx-flow-condition-text);
+          font-weight: 600;
+        }
+        .endpoint .symbol.condition { background-color: var(--bx-flow); }
+        /* jsPlumb sets the stroke, and the fill of the arrowheads and
+           endpoints, as attributes, which CSS properties outrank. */
+        svg.jsplumb-connector path { stroke: var(--bx-flow); }
+        svg.jsplumb-connector path:not([fill="none"]),
+        .jsplumb-endpoint circle { fill: var(--bx-flow); }
+        /* The true and false markers on a condition's corners, with the disc
+           that shows through their check and cross. */
+        :is(._jsPlumb_overlay, .jsplumb-overlay) {
+          .zmdi-check-circle { color: var(--bx-flow-true); }
+          .zmdi-close-circle { color: var(--bx-flow-false); }
+          .zmdi::after { background-color: var(--bx-surface); }
+        }
       }
+      /* Steps. Betty 5's glow on a hovered or open step still outranks the
+         soft shadow. */
       .body .action_diagram :is(.action, .event) .symbol {
         background-color: var(--bx-surface);
-        border-color: var(--bx-muted);
+        border-color: var(--bx-border-strong);
+        box-shadow: 0 1px 2px rgba(var(--bx-shadow), .06);
+      }
+      /* The Fullscreen link above the diagram, and the bar it sits in while
+         the diagram fills the screen. */
+      .pane .action_diagram .action-options a.fullscreen {
+        background-color: transparent;
+        border-color: transparent;
+        border-radius: var(--bx-radius);
+        color: var(--bx-muted);
+      }
+      .pane .action_diagram .action-options a.fullscreen:is(:hover, :focus) {
+        background-color: var(--bx-hover);
+        border-color: transparent;
+        color: var(--bx-text);
       }
       .pane.action_diagram_fullscreen .action_diagram .action-options {
         background-color: var(--bx-surface);
         legend { color: var(--bx-text); }
       }
+      /* The card around it. */
       .pane .action-diagram .well {
         background-color: var(--bx-surface);
-        border-top-color: var(--bx-border);
-        /* Betty 5's light grey glow would ring the dark well. */
-        box-shadow: 0 0 5px 0 rgba(var(--bx-shadow), .2);
-        legend { color: var(--bx-text); }
+        border-color: var(--bx-border);
+        border-radius: 12px;
+        box-shadow: none;
+        legend {
+          color: var(--bx-text);
+          font-family: var(--bx-font);
+          font-size: 14px;
+          font-weight: 600;
+        }
       }
       /* The settings band in builder forms. */
       .advanced-form {
