@@ -126,6 +126,7 @@
     } else {
       configureBearerButton(navigator, false);
     }
+    configureRuntimeInspectorButton(navigator, siteType === SiteType.RUNTIME);
 
     markCurrentNavigatorDestination(navigator, location.href);
     navigator.navigatorBar.setAttribute("aria-busy", "false");

@@ -63,13 +63,12 @@
     ),
     sliders: createStrokeIcon("M4 7h8M16 7h4M4 17h4M12 17h8M14 5v4M10 15v4"),
     info: createStrokeIcon("M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v6M12 7.5h.01"),
-    cube: createStrokeIcon("M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"),
+    inspect: createStrokeIcon(
+      "M12 3v4M12 17v4M3 12h4M17 12h4M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z",
+    ),
     bolt: createStrokeIcon("M13 3L5 14h6l-1 7 8-11h-6z"),
     layout: createStrokeIcon("M3 4h18v16H3zM3 9h18M9 9v11"),
     window: createStrokeIcon("M3 5h18v14H3zM3 9h18M6.5 7h.01"),
-    cog: createStrokeIcon(
-      "M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1",
-    ),
     external:
       '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2h5v5h-1.5V4.56L7.53 9.53 6.47 8.47l4.97-4.97H9V2Z"/><path d="M3.5 3H7v1.5H3.5v8h8V9H13v3.5A1.5 1.5 0 0 1 11.5 14h-8A1.5 1.5 0 0 1 2 12.5v-8A1.5 1.5 0 0 1 3.5 3Z"/></svg>',
   });
@@ -106,6 +105,7 @@
     { id: "nextgenThemeBuilderButton", label: "Theme builder", icon: SvgIcons.theme, group: "destinations", dynamic: true },
     { id: "buttonRuntimeModelSearch", label: "Quick switcher+", icon: SvgIcons.search, group: "tools", dynamic: true, button: true, showLabel: true },
     { id: "buttonCopyBearer", label: "Bearer", icon: SvgIcons.copy, group: "tools", dynamic: true, button: true },
+    { id: "buttonRuntimeInspect", label: "Inspect", icon: SvgIcons.inspect, group: "tools", dynamic: true, button: true },
   ]);
 
   const SettingsTabs = Object.freeze([
@@ -126,7 +126,7 @@
     {
       id: "betty5",
       label: "Betty 5",
-      icon: SvgIcons.cube,
+      icon: SvgIcons.backoffice,
       description: "Legacy Betty 5 behavior and editor preferences.",
     },
     {
@@ -156,8 +156,8 @@
     },
     {
       id: "settings",
-      label: "Settings",
-      icon: SvgIcons.cog,
+      label: "Script",
+      icon: SvgIcons.settings,
       description:
         "Power Browser appearance, settings behavior and reset controls.",
     },
@@ -583,6 +583,14 @@
       section: "Navigation",
       label: "Show Bearer shortcut",
       description: "Show the runtime bearer-token copy button.",
+    }),
+    createShowShortcutToggle({
+      key: "buttonRuntimeInspectHidden",
+      tab: "runtime",
+      section: "Navigation",
+      label: "Show Inspect shortcut",
+      description:
+        "Show the runtime inspector button. Hold Alt and hover a page to see its page builder components, their options and the page's data.",
     }),
     createFeatureFlagToggle({
       key: "featureFlagInteractionDebug",

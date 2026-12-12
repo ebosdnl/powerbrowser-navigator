@@ -22,26 +22,51 @@ export interface ReleaseNotes {
 
 /** The release notes that the What's new dialog shows after an update. */
 export const RELEASE_NOTES: ReleaseNotes = {
-  summary: "Two additions for Next-gen actions.",
+  summary:
+    "A runtime inspector, a redesigned Betty 5 back office and a repaired Next-gen action canvas.",
   features: [
     {
-      title: "Action-step updates",
+      title: "Runtime inspector",
       description:
-        "Update outdated Next-gen action steps from the step drawer while preserving compatible options, variables and references.",
-      tag: "Beta",
-      icon: "arrowUp",
-      settingKey: "nextgenDuplicateActionStep",
+        "On a runtime page, hold Alt and hover a component to see its options, parents and interactions, and the data on the page. Alt + click opens it in the page builder.",
+      tag: "New",
+      icon: "inspect",
+      settingKey: "buttonRuntimeInspectHidden",
     },
     {
-      title: "Always-visible function names",
+      title: "Betty 5 back office redesign",
       description:
-        "Keep each step's underlying function name visible on the canvas without hovering.",
+        "The classic back office gets a modern look in the colours of your theme: a graphite menu, rounded sheets, and restyled lists and action diagrams.",
       tag: "New",
-      icon: "eye",
-      settingKey: "nextgenAlwaysShowActionName",
+      icon: "backoffice",
+      settingKey: "extraB5ModernBackoffice",
+    },
+    {
+      title: "Duplicate and paste work again",
+      description:
+        "Duplicate and Paste no longer fail with a missing store on the Next-gen action canvas, and the canvas stays filled after a refresh.",
+      tag: "Improved",
+      icon: "copy",
+      settingKey: "nextgenActionStepCopyPaste",
+    },
+    {
+      title: "More exact undo",
+      description:
+        "Undo puts a deleted step back in its exact position, and a duplicate takes one undo instead of two.",
+      tag: "Improved",
+      icon: "arrowUp",
+      settingKey: "nextgenActionStepHistory",
     },
   ],
-  alsoInRelease: [],
+  alsoInRelease: [
+    "The navigator bar is more compact.",
+    "The page builder's component sidebar opens on Components instead of Widgets.",
+    "Shift + click selects a range of rows in Betty 5 grids in Firefox.",
+    "Loading a saved version of an action can remove steps from the canvas instead of failing.",
+    "The Betty theme shows the Betty Blocks gradient on the navigator bar and the side menus.",
+    "The scope menu closes when you choose an option or press Escape.",
+    "The delete message says that undo brings the step back when history is on.",
+  ],
 };
 
 /**

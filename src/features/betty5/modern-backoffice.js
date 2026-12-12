@@ -71,6 +71,17 @@
       --bx-flow-condition-text: #4d3a00;
       --bx-flow-true: #17603a;
       --bx-flow-false: #9b1c2e;
+      /* The way back of a loop or group, the dots of the diagram's ground,
+         and loops and groups: a tint with an outline and dark text. */
+      --bx-flow-soft: #c3c7d1;
+      --bx-flow-dot: var(--bx-border-strong);
+      --bx-flow-loop: #eaf2fe;
+      --bx-flow-loop-line: #4a90e2;
+      --bx-flow-loop-text: #1d4f91;
+      --bx-flow-group: #e9f7ec;
+      --bx-flow-group-line: #3fae4a;
+      --bx-flow-group-back: #cdebd2;
+      --bx-flow-group-text: #1c5a26;
       --bx-bg: #f7f7f9;
       --bx-surface: #fff;
       --bx-subtle: #fafafb;
@@ -108,6 +119,15 @@
         --bx-flow-condition-text: #fde7a6;
         --bx-flow-true: #5fd68f;
         --bx-flow-false: #ff8197;
+        --bx-flow-soft: #5b6274;
+        --bx-flow-dot: var(--bx-border);
+        --bx-flow-loop: #1f3350;
+        --bx-flow-loop-line: #5b9cf0;
+        --bx-flow-loop-text: #cfe2ff;
+        --bx-flow-group: #1f3a26;
+        --bx-flow-group-line: #5fd68f;
+        --bx-flow-group-back: #2b5236;
+        --bx-flow-group-text: #c9f2d3;
         --bx-bg: #1f2330;
         --bx-surface: #282d3b;
         --bx-subtle: #242836;
@@ -806,6 +826,8 @@
         letter-spacing: .08em;
       }
       .sidebar ul.nav li a.section:is(:hover, :focus) { color: var(--bx-panel-text); }
+      /* Betty 5 shows a closed section's caret only on hover. */
+      .sidebar ul.nav li a.section i { opacity: 1; }
       /* Each item keeps Betty 5's 48px row and its 4px left border, now
          transparent. A chip inside the row, 8px from the menu's sides, shows
          hover and the current item. The item's own stacking context keeps
@@ -2589,25 +2611,131 @@
         border-color: var(--bx-border-strong);
         color: var(--bx-text);
       }
-      /* An action's diagram, on the card's surface. Betty 5's top border of
-         the diagram is the divider under the card's heading, and the bottom
-         one goes. Only colours change: jsPlumb anchors the connectors to the
-         measured symbols, so their sizes, borders, margins and transforms
-         stay. */
+      /* An action's diagram, on a dotted ground. Betty 5's top border of the
+         diagram is the divider under the card's heading, and the bottom one
+         goes. jsPlumb anchors the connectors to the measured symbols, so
+         their outer sizes, margins and transforms stay; the symbols are
+         border-box, so a thinner border keeps their size. */
       .pane .body .action_diagram {
-        background-color: var(--bx-surface);
+        background-color: var(--bx-subtle);
+        background-image: radial-gradient(var(--bx-flow-dot) 1px, transparent 1.5px);
+        background-size: 16px 16px;
         border-top-color: var(--bx-divider);
         border-bottom-color: transparent;
-        :is(._jsPlumb_overlay, .jsplumb-overlay) { background-color: var(--bx-surface); }
-        :is(.new_after, .new_before, .new_true, .new_condition) { color: var(--bx-text); }
-        :is(.new_after, .new_before, .new_true, .new_condition):hover { color: var(--bx-accent-text); }
-        :is(.new_after, .new_before, .new_true).drop-hover i { color: var(--bx-text); }
+        :is(._jsPlumb_overlay, .jsplumb-overlay) { background-color: transparent; }
+        /* The add buttons: a round chip behind Betty 5's plus. The icon
+           draws it, out of the flow, so the drop area stays where it is. The
+           plus sits 4px higher, which keeps the chip clear of the step
+           below it. */
+        :is(.new_after, .new_before, .new_true, .new_condition) {
+          color: var(--bx-muted);
+          i {
+            position: relative;
+            top: -4px;
+            z-index: 0;
+            transition: color .15s;
+          }
+          i::after {
+            content: "";
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            z-index: -1;
+            box-sizing: border-box;
+            width: 18px;
+            height: 18px;
+            margin: -9px 0 0 -9px;
+            background-color: var(--bx-surface);
+            border: 1px solid var(--bx-border-strong);
+            border-radius: 50%;
+            transition: background-color .15s, border-color .15s, transform .15s;
+          }
+        }
+        :is(.new_after, .new_before, .new_true, .new_condition):hover {
+          color: #fff;
+          i::after {
+            background-color: var(--bx-accent);
+            border-color: var(--bx-accent);
+          }
+        }
+        :is(.new_after, .new_before, .new_true, .new_condition).drop-hover {
+          i { color: var(--bx-accent-text); }
+          i::after {
+            background-color: var(--bx-accent-soft);
+            border-color: var(--bx-accent);
+            border-style: dashed;
+          }
+        }
+        /* While a step is dragged, its copy is in the diagram. Every drop
+           area then shows as a target and is 48px wider: the padding is
+           taken off the margin, so the plus stays put. jQuery UI measures
+           the areas after it adds the copy, and wants the pointer inside
+           one. They do not grow in height: two areas above each other would
+           overlap, and a drop on both moves the step twice. Columns are
+           100px or more apart. The area of an empty false flow,
+           .new_condition, already starts at its column's left edge and has
+           its plus 50px in, so it only grows to the right. */
+        &:has(.ui-draggable-dragging) :is(.new_after, .new_before, .new_true).ui-droppable {
+          margin-left: 26px;
+          padding: 0 24px;
+        }
+        &:has(.ui-draggable-dragging) .new_condition.ui-droppable { padding-right: 24px; }
+        &:has(.ui-draggable-dragging) :is(.new_after, .new_before, .new_true, .new_condition).ui-droppable {
+          i { color: var(--bx-accent-text); }
+          i::after {
+            background-color: var(--bx-accent-soft);
+            border-color: var(--bx-accent);
+            transform: scale(1.2);
+          }
+        }
+        &:has(.ui-draggable-dragging) :is(.new_after, .new_before, .new_true, .new_condition).ui-droppable.drop-hover {
+          i { color: #fff; }
+          i::after {
+            background-color: var(--bx-accent);
+            border-style: solid;
+            transform: scale(1.5);
+          }
+        }
+        /* The copy that follows the pointer: lifted, above the connectors.
+           The shadow is a filter on the copy, which is not rotated as a
+           condition is. */
+        :is(.action, .event).ui-draggable-dragging {
+          z-index: 30;
+          cursor: grabbing;
+          filter: drop-shadow(0 8px 12px rgba(var(--bx-shadow), .24));
+          opacity: .92;
+          .symbol:not(.start) { border-color: var(--bx-accent); }
+        }
         .endendpoint,
         :is(.action, .event) .symbol.start {
           background-color: var(--bx-flow-terminal);
           border-color: var(--bx-flow-terminal);
           color: var(--bx-panel-strong);
+          font-size: 12px;
+          font-weight: 600;
         }
+        /* Loops and groups, and the small markers where they end. A group is
+           two cards: Betty 5 draws the front one as ::after, over the
+           symbol's own background and 4px down and right of it. */
+        :is(.action, .event) .symbol.loop {
+          background-color: var(--bx-flow-loop);
+          border-color: var(--bx-flow-loop-line);
+          border-width: 1.5px;
+          color: var(--bx-flow-loop-text);
+        }
+        :is(.action, .event) .symbol.group {
+          background-color: var(--bx-flow-group-back);
+          border-color: var(--bx-flow-group-back);
+          color: var(--bx-flow-group-text);
+        }
+        :is(.action, .event) .symbol.group::after {
+          background-color: var(--bx-flow-group);
+          border-color: var(--bx-flow-group-line);
+          border-width: 1.5px;
+          border-radius: 12px;
+        }
+        .endpoint .symbol.loop { background-color: var(--bx-flow-loop-line); }
+        .endpoint .symbol.group { background-color: var(--bx-flow-group-line); }
         /* Conditions are rotated squares. Where their branches merge, a
            small one takes the connectors' colour. */
         :is(.action, .event) .symbol.condition {
@@ -2620,8 +2748,15 @@
         /* jsPlumb sets the stroke, and the fill of the arrowheads and
            endpoints, as attributes, which CSS properties outrank. */
         svg.jsplumb-connector path { stroke: var(--bx-flow); }
+        svg.jsplumb-connector path[fill="none"] { stroke-width: 1.5px; }
         svg.jsplumb-connector path:not([fill="none"]),
         .jsplumb-endpoint circle { fill: var(--bx-flow); }
+        /* Betty 5 draws the way back of a loop or group lighter. */
+        svg.jsplumb-connector path[stroke="#afb5c8" i] { stroke: var(--bx-flow-soft); }
+        svg.jsplumb-connector path[fill="#afb5c8" i] {
+          fill: var(--bx-flow-soft);
+          stroke: var(--bx-flow-soft);
+        }
         /* The true and false markers on a condition's corners, with the disc
            that shows through their check and cross. */
         :is(._jsPlumb_overlay, .jsplumb-overlay) {
@@ -2630,12 +2765,33 @@
           .zmdi::after { background-color: var(--bx-surface); }
         }
       }
-      /* Steps. Betty 5's glow on a hovered or open step still outranks the
-         soft shadow. */
+      /* Steps: cards with a hairline. Betty 5's own rules for a start, a
+         condition, a loop and a group outrank this one, which keeps their
+         shapes. */
       .body .action_diagram :is(.action, .event) .symbol {
         background-color: var(--bx-surface);
         border-color: var(--bx-border-strong);
-        box-shadow: 0 1px 2px rgba(var(--bx-shadow), .06);
+        border-width: 1px;
+        border-radius: 12px;
+        box-shadow: 0 1px 2px rgba(var(--bx-shadow), .08);
+      }
+      /* A step's first line says what it does, quieter than what it does
+         it to. The weight stays: a bolder name no longer fits the step. */
+      .body .action_diagram :is(.action, .event) .symbol:not(.start, .condition, .loop, .group) > div::first-line {
+        color: var(--bx-muted);
+      }
+      /* A hovered step, in place of Betty 5's glow. The shadow has no
+         offset: conditions are rotated. The dragged copy is always under
+         the pointer and has its own look. */
+      .pane .body .action_diagram :is(.action, .event):not(.active, .ui-draggable-dragging) .symbol:not(.start):hover {
+        border-color: var(--bx-accent);
+        box-shadow: 0 0 14px rgba(var(--bx-shadow), .16);
+      }
+      /* The open step. This rule outranks Betty 5's glow, and stays below
+         Power Browser's own highlight of the open step. */
+      .body .action_diagram .event.active .symbol {
+        border-color: var(--bx-accent);
+        box-shadow: 0 0 0 4px var(--bx-accent-soft);
       }
       /* The Fullscreen link above the diagram, and the bar it sits in while
          the diagram fills the screen. */

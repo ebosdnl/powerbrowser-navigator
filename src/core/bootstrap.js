@@ -32,7 +32,9 @@
     createDiagnosticTimeline,
     createFeatureRegistry,
     createLogger,
+    createRuntimeNameLookup,
     csvCell: powerBrowserCsvCell,
+    describeRuntimeOptionValue,
     diffArtifactSnapshots,
     getArtifactRelationships,
     getQuickSwitcherViewCachePolicy,
@@ -40,15 +42,19 @@
     QUICK_SWITCHER_RESULT_TYPES,
     emptyJsonLeafValues,
     findCurrentNavigatorDestination,
+    findRuntimeBoundProperty,
     getDockDividerGroups,
     isQuickSwitcherResultPreferences,
     isAuthenticationError: isPowerBrowserAuthenticationError,
     isQuickSwitcherViewCacheFresh,
     isVersionNewer,
     layoutSandboxMenu,
+    listRuntimeInteractions,
+    listRuntimeQueries,
     normalizeQuickSwitcherResultPreferences,
     normalizeUrlWithoutQuery,
     normalizeEndpoints,
+    readRuntimeRecords,
     redactDiagnosticValue,
     RELEASE_NOTES,
     removeApplicationOverride,
@@ -372,6 +378,7 @@
   let settingsState = null;
   let commandPaletteState = null;
   let artifactExplorerState = null;
+  let runtimeInspectorState = null;
   let powerBrowserUpdateState = null;
   let settingsSectionScrollFrame = null;
   let currentPowerBrowserContext = null;

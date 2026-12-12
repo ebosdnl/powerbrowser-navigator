@@ -9,6 +9,7 @@ export const sourceLayout = [
   "src/features/betty5/password-revealer.js",
   "src/features/betty5/variable-search.js",
   "src/features/betty5/modern-backoffice.js",
+  "src/features/betty5/shift-click-select.js",
   "src/features/ui-builder/mask-setting.js",
   "src/features/nextgen/action-playground/context.js",
   "src/features/nextgen/action-playground/validation.js",
@@ -19,6 +20,7 @@ export const sourceLayout = [
   "src/features/nextgen/duplicate-action-step.js",
   "src/features/nextgen/action-step-history.js",
   "src/features/nextgen/log-downloader.js",
+  "src/features/nextgen/page-builder-components-default.js",
   "src/ui/settings/changes.js",
   "src/ui/settings/info.js",
   "src/ui/settings/data.js",
@@ -29,6 +31,7 @@ export const sourceLayout = [
   "src/features/release-updates.js",
   "src/features/product-education.js",
   "src/features/command-palette.js",
+  "src/features/runtime/inspector.js",
   "src/ui/navigator-config.js",
   "src/main.js",
 ];

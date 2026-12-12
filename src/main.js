@@ -160,6 +160,12 @@
     cleanupNextgenActionStepHistory,
   );
 
+  featureRegistry.register({
+    name: "runtime-inspector",
+    sync: syncRuntimeInspector,
+    stop: closeRuntimeInspector,
+  });
+
   function synchronizePowerBrowserRoute(navigator) {
     if (!currentPowerBrowserContext) {
       return;

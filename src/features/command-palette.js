@@ -61,6 +61,7 @@
         [
           "buttonRuntimeModelSearch",
           "buttonCopyBearer",
+          "buttonRuntimeInspect",
         ].includes(id) ||
         control.disabled ||
         control.classList.contains(NAV_DISABLED_CLASS) ||
@@ -86,6 +87,15 @@
         label: "Copy bearer token",
         keywords: "authentication clipboard runtime",
         action: () => bearer.click(),
+      });
+    }
+
+    const inspect = navigator.controls.get("buttonRuntimeInspect");
+    if (inspect && !inspect.disabled) {
+      commands.push({
+        label: "Inspect page components",
+        keywords: "runtime inspector component page builder options data query",
+        action: () => inspect.click(),
       });
     }
 

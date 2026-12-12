@@ -34,6 +34,14 @@ export {
   setApplicationOverride,
 } from "./settings-profiles.js";
 export { RELEASE_NOTES } from "./release-notes.js";
+export {
+  createRuntimeNameLookup,
+  describeRuntimeOptionValue,
+  findRuntimeBoundProperty,
+  listRuntimeInteractions,
+  listRuntimeQueries,
+  readRuntimeRecords,
+} from "./runtime-inspector.js";
 export { isVersionNewer } from "./version.js";
 export {
   getQuickSwitcherViewCachePolicy,

@@ -212,6 +212,7 @@
       navigator.navigatorBar,
       modelSearchState?.dialog,
       artifactExplorerState?.dialog,
+      runtimeInspectorState?.root,
       commandPaletteState?.dialog,
       powerBrowserEducationState?.dialog,
       settingsState?.dialog,
@@ -247,6 +248,7 @@
       buttonPagebuilderHidden: "buttonPagebuilder",
       buttonProcoderModeHidden: "buttonProcoderMode",
       buttonCopyBearerHidden: "buttonCopyBearer",
+      buttonRuntimeInspectHidden: "buttonRuntimeInspect",
       buttonRuntimeModelSearchHidden: "buttonRuntimeModelSearch",
     };
 
