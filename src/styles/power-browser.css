@@ -249,7 +249,7 @@
       margin: 0;
       padding: 5px;
       color: var(--pb-nav-text-muted);
-      background: var(--pb-nav-bg);
+      background: var(--pb-nav-fill, var(--pb-nav-bg));
       border: 1px solid var(--pb-nav-border);
       border-radius: 16px;
       box-shadow: var(--pb-nav-shadow);
@@ -448,6 +448,8 @@
        outline, so it reads as a warning without relying on colour. */
     .nav-container-1c7b2759-c793-4d17-b89b-1da6c5c5cf5b.power-browser-hotfix-active-v2 {
       --pb-nav-bg: var(--pb-hotfix-bg);
+      /* Drop a theme's gradient, so the warning colour shows. */
+      --pb-nav-fill: initial;
       --pb-nav-border: var(--pb-hotfix-outline);
       --pb-nav-text: var(--pb-hotfix-text);
       --pb-nav-text-muted: var(--pb-hotfix-text);
@@ -505,7 +507,7 @@
       width: 64px;
       height: 22px;
       color: var(--pb-nav-text-muted);
-      background: var(--pb-nav-bg);
+      background: var(--pb-nav-fill, var(--pb-nav-bg));
       border: 1px solid var(--pb-nav-border);
       border-top: 0;
       border-radius: 0 0 11px 11px;
@@ -1647,7 +1649,7 @@
       overflow: hidden;
       padding: 20px 14px;
       color: var(--pb-sidebar-text);
-      background: var(--pb-sidebar-bg);
+      background: var(--pb-sidebar-fill, var(--pb-sidebar-bg));
       border-right: 1px solid var(--pb-sidebar-border);
     }
 
@@ -2289,8 +2291,9 @@
 
     .power-browser-settings-theme-option-v2[data-theme="betty"]
       .power-browser-settings-theme-preview-v2 {
-      background: #395afc;
-      border-color: #395afc;
+      background: linear-gradient(259deg, #e9004c 0%, #395afc 52%, #11abd1 100%)
+        border-box;
+      border-color: transparent;
     }
 
     .power-browser-settings-size-preview-v2 {
@@ -3265,10 +3268,18 @@
       --pb-alert-title: #ffe4ed;
     }
 
-    /* Betty Blocks theme: the graphite chrome becomes Betty blue. White text
-       on #395afc is 5.2:1, so hover and current states darken the blue
-       instead of lightening it. */
+    /* Betty Blocks theme: the graphite chrome becomes Betty blue. The
+       navigator bar, its handle and the settings sidebar carry the Betty
+       gradient, from pink through that blue to cyan, so their hover and
+       current states are white washes that work on every part of it. The
+       solid blue stays for what cannot take a gradient, such as rings. */
     .power-browser-betty-theme-v2 {
+      --pb-brand-gradient: linear-gradient(
+        259deg,
+        #e9004c 0%,
+        #395afc 52%,
+        #11abd1 100%
+      );
       --pb-text-highlight: #233fc4;
       --pb-text-control: #29304a;
       --pb-text-accent: #233fc4;
@@ -3291,11 +3302,12 @@
       --pb-primary-hover-bg: #2a45cf;
       --pb-switch-on: #395afc;
       --pb-nav-bg: #395afc;
+      --pb-nav-fill: var(--pb-brand-gradient);
       --pb-nav-shadow: 0 12px 32px rgba(57, 90, 252, 0.3);
       --pb-nav-text-muted: #fff;
-      --pb-nav-text-disabled: #9fb0fe;
-      --pb-nav-item-hover: #3350e8;
-      --pb-nav-item-active: #2a45cf;
+      --pb-nav-text-disabled: rgba(255, 255, 255, 0.56);
+      --pb-nav-item-hover: rgba(255, 255, 255, 0.16);
+      --pb-nav-item-active: rgba(255, 255, 255, 0.24);
       --pb-nav-divider: rgba(255, 255, 255, 0.35);
       --pb-nav-accent: #fff;
       --pb-menu-bg: #fff;
@@ -3312,11 +3324,12 @@
       --pb-settings-shadow: 0 32px 100px rgba(42, 61, 160, 0.32);
       --pb-flash-rgb: 57, 90, 252;
       --pb-sidebar-bg: #395afc;
+      --pb-sidebar-fill: var(--pb-brand-gradient);
       --pb-sidebar-text: #fff;
       --pb-sidebar-muted: #f2f4ff;
-      --pb-sidebar-hover: #3350e8;
-      --pb-sidebar-highlight: #2a45cf;
-      --pb-sidebar-field: #2f4de0;
+      --pb-sidebar-hover: rgba(255, 255, 255, 0.16);
+      --pb-sidebar-highlight: rgba(255, 255, 255, 0.24);
+      --pb-sidebar-field: rgba(255, 255, 255, 0.16);
       --pb-sidebar-outline: rgba(255, 255, 255, 0.6);
       --pb-brand-mark-bg: #e9004c;
       --pb-header-bg: #395afc;

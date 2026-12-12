@@ -51,6 +51,9 @@
       --bx-bar-marker: var(--bx-accent-bright);
       /* The menu next to the icon bar, graphite in every theme. */
       --bx-panel: #1c1f2b;
+      /* What paints the menu: its own colour, or a wash that lets the
+         shell show through. */
+      --bx-panel-fill: var(--bx-panel);
       --bx-panel-text: #d7dae3;
       --bx-panel-strong: #fff;
       --bx-panel-muted: #9aa1b2;
@@ -193,8 +196,11 @@
         --bx-accent-soft: #e8edff;
         --bx-accent-text: #2f4fe6;
         --bx-accent-bright: #8ea2ff;
-        /* The icon bar keeps the Betty gradient, and the menu takes a solid
-           navy from its blue. */
+        /* The icon bar and the menu share the Betty gradient. The menu lays a
+           navy wash over it, which sets it apart from the bar and keeps
+           white text readable down to the gradient's cyan end. On the
+           gradient the menu's texts are white and its states lighten.
+           --bx-panel stays a solid navy for what cannot take a wash. */
         --bx-shell: #101632;
         --bx-bar: linear-gradient(180deg, #e9004c 0%, #395afc 52%, #11abd1 100%);
         --bx-bar-icon: rgba(255, 255, 255, .82);
@@ -202,6 +208,14 @@
         --bx-bar-active: rgba(255, 255, 255, .24);
         --bx-bar-marker: #fff;
         --bx-panel: #18214e;
+        --bx-panel-fill: rgba(16, 22, 50, .3);
+        --bx-panel-text: #fff;
+        --bx-panel-muted: rgba(255, 255, 255, .86);
+        --bx-panel-hover: rgba(255, 255, 255, .14);
+        --bx-panel-active: rgba(255, 255, 255, .22);
+        --bx-panel-card: rgba(255, 255, 255, .12);
+        --bx-panel-line: rgba(255, 255, 255, .2);
+        --bx-panel-switch: rgba(16, 22, 50, .45);
         --bx-bg: #f3f6ff;
         --bx-subtle: #f8f9ff;
         --bx-hover: #eef2ff;
@@ -716,12 +730,13 @@
       /* A graphite sheet with rounded left corners. The menu itself carries
          the icon bar's paint, fixed so that a gradient lines up with the
          bar's, and shows it in the corners; its header, body and footer
-         carry the sheet's colour. */
+         carry the sheet's colour, or in the Betty theme a wash over that
+         gradient. */
       .sidebar {
         background: var(--bx-bar) fixed;
         color: var(--bx-panel-text);
       }
-      .sidebar > :is(.header, .body, .footer) { background-color: var(--bx-panel); }
+      .sidebar > :is(.header, .body, .footer) { background-color: var(--bx-panel-fill); }
       .sidebar > .header {
         border-top-left-radius: var(--bx-sheet-radius);
         border-bottom: 1px solid var(--bx-panel-line);
