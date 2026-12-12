@@ -98,8 +98,69 @@
     return data.action || null;
   }
 
-  function deleteNextgenActionStepById(stepId) {
-    return requestNextgenActionStepGraphql(
+  /**
+   * Returns the moves that close the gap a deleted step leaves among its
+   * siblings: every sibling after it goes one index down. Siblings share
+   * their parent step and their path.
+   *
+   * @param {Array<{id: string, index: number, parentId?: string|null, actionStepPathId?: string|null}>} actionSteps
+   *   the positions from before the step was deleted
+   * @param {string} stepId
+   * @returns {Array<{id: string, index: number, parentId: string|null, actionStepPathId: string|null}>}
+   */
+  function getNextgenActionStepGapMoves(actionSteps, stepId) {
+    const deleted = actionSteps.find((step) => step.id === stepId);
+    if (!deleted) return [];
+    const parentId = deleted.parentId || null;
+    const actionStepPathId = deleted.actionStepPathId || null;
+    return actionSteps
+      .filter(
+        (step) =>
+          step.id !== stepId &&
+          (step.parentId || null) === parentId &&
+          (step.actionStepPathId || null) === actionStepPathId &&
+          Number(step.index) > Number(deleted.index),
+      )
+      .map((step) => ({
+        id: step.id,
+        index: Number(step.index) - 1,
+        parentId,
+        actionStepPathId,
+      }));
+  }
+
+  /**
+   * Deletes a step with the steps and paths under it.
+   *
+   * With an action id, the siblings after the step then move one index down,
+   * so the indexes stay without a gap. Undo puts a step back by its index,
+   * and a gap would put it one place too far. A failure to move them is only
+   * logged: the step is deleted either way, and the order stays right.
+   *
+   * @param {string} stepId
+   * @param {string|null} [actionId] omit when every sibling goes as well
+   * @returns {Promise<object>}
+   */
+  async function deleteNextgenActionStepById(stepId, actionId = null) {
+    let gapMoves = [];
+    if (actionId) {
+      try {
+        const positions = await fetchNextgenActionStepForDuplication(
+          actionId,
+          null,
+        );
+        gapMoves = getNextgenActionStepGapMoves(
+          positions.action?.actionSteps || [],
+          stepId,
+        );
+      } catch (error) {
+        console.warn(
+          "[Power Browser] Unable to read the sibling indexes before deleting an action step.",
+          error,
+        );
+      }
+    }
+    const result = await requestNextgenActionStepGraphql(
       "DeleteActionStep",
       `mutation DeleteActionStep($deleteActionStepInput: DeleteActionStepInput, $moveActionStepsInput: [MoveActionStepsInput]) {
           deleteActionStep(input: $deleteActionStepInput)
@@ -110,6 +171,23 @@
         moveActionStepsInput: [],
       },
     );
+    if (gapMoves.length) {
+      try {
+        await requestNextgenActionStepGraphql(
+          "PowerBrowserCloseActionStepGap",
+          `mutation PowerBrowserCloseActionStepGap($input: [MoveActionStepsInput]) {
+            moveActionSteps(input: $input)
+          }`,
+          { input: gapMoves },
+        );
+      } catch (error) {
+        console.warn(
+          "[Power Browser] The action step was deleted, but its sibling indexes could not be closed up.",
+          error,
+        );
+      }
+    }
+    return result;
   }
 
   async function listNextgenActionFunctions(operationName) {
@@ -129,14 +207,121 @@
     return pageWindow[NEXTGEN_RUNTIME_BRIDGE_KEY] || null;
   }
 
+  function isNextgenActionReduxStore(store) {
+    try {
+      return (
+        typeof store?.dispatch === "function" &&
+        typeof store?.getState === "function" &&
+        "action" in (store.getState() || {})
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Finds the Redux store of the action canvas that is on the page now.
+   *
+   * The runtime bridge collects stores as React creates their provider, but
+   * the canvas can mount its provider where that hook does not see it. Every
+   * element React renders points at its fiber, and the provider is an
+   * ancestor of the canvas, so the store is a short walk up from there.
+   *
+   * @returns {object|null}
+   */
+  function findNextgenActionCanvasReduxStore() {
+    const canvas = pageWindow.document?.querySelector?.(".react-flow");
+    if (!canvas) return null;
+    // Firefox hides what the page put on an element behind wrappedJSObject.
+    const element = canvas.wrappedJSObject || canvas;
+    const fiberKey = Object.keys(element).find((key) =>
+      key.startsWith("__reactFiber$"),
+    );
+    let fiber = fiberKey ? element[fiberKey] : null;
+    for (let depth = 0; fiber && depth < 1000; depth += 1) {
+      const props = fiber.memoizedProps;
+      // The provider takes the store as a prop and hands it down in a
+      // context value.
+      const store = [props?.store, props?.value?.store].find(
+        isNextgenActionReduxStore,
+      );
+      if (store) return store;
+      fiber = fiber.return;
+    }
+    return null;
+  }
+
+  /**
+   * Returns every action-canvas store the bridge knows, the one on the page
+   * now first.
+   *
+   * @param {object|null} bridge
+   * @returns {object[]}
+   */
+  function getNextgenActionReduxStores(bridge) {
+    const known = bridge?.reduxStores || [];
+    let live = null;
+    try {
+      live = findNextgenActionCanvasReduxStore();
+    } catch (error) {
+      console.debug(
+        "[Power Browser] Unable to look up the action-canvas store on the page.",
+        error,
+      );
+    }
+    if (!live) return known;
+    if (bridge && !known.includes(live)) {
+      bridge.reduxStores = [...known, live];
+    }
+    return [live, ...known.filter((store) => store !== live)];
+  }
+
+  /**
+   * Returns the store that holds the given action. The store on the page
+   * goes first: one the bridge collected earlier can belong to a canvas
+   * that has since been replaced.
+   *
+   * @param {object|null} bridge
+   * @param {string} actionId
+   * @returns {object|null}
+   */
   function getNextgenActionReduxStore(bridge, actionId) {
-    return (bridge?.reduxStores || []).find((store) => {
-      try {
-        return store.getState()?.action?.action?.id === actionId;
-      } catch {
-        return false;
+    return (
+      getNextgenActionReduxStores(bridge).find((store) => {
+        try {
+          return store.getState()?.action?.action?.id === actionId;
+        } catch {
+          return false;
+        }
+      }) || null
+    );
+  }
+
+  /**
+   * Returns the refreshed action as the canvas store should hold it.
+   *
+   * The canvas keeps fields that the Action query here does not ask for,
+   * such as its triggers, and stops rendering when they go missing. So every
+   * field of the current state that the refreshed action leaves out stays,
+   * also one level down, as in the action's options.
+   *
+   * @param {object|null|undefined} previousAction the action in the store
+   * @param {object} action the refreshed action
+   * @returns {object}
+   */
+  function mergeNextgenActionCanvasState(previousAction, action) {
+    const isRecord = (value) =>
+      Boolean(value) && typeof value === "object" && !Array.isArray(value);
+    if (!isRecord(previousAction) || previousAction.id !== action.id) {
+      return action;
+    }
+    const merged = { ...previousAction, ...action };
+    for (const [key, value] of Object.entries(action)) {
+      if (isRecord(value) && isRecord(previousAction[key])) {
+        merged[key] = { ...previousAction[key], ...value };
       }
-    });
+    }
+    return merged;
   }
 
   function waitForNextgenActionCanvasStep(
@@ -275,12 +460,25 @@
     return refetchedCount;
   }
 
+  /**
+   * Reloads the action into the canvas after a change and checks the result.
+   *
+   * @param {string} actionId
+   * @param {string} stepId the step that the mode is about
+   * @param {"added"|"removed"|"replaced"} [mode] "added": the step is new and
+   *   every step that was on the canvas is still there. "replaced": the step
+   *   is there, and other steps may have gone, as after loading a saved
+   *   version. Any other mode: the step is gone.
+   * @param {boolean} [closeDrawer] close the step drawer through its Cancel
+   * @returns {Promise<void>}
+   */
   async function refreshNextgenActionCanvas(
     actionId,
     stepId,
     mode = "added",
     closeDrawer = true,
   ) {
+    const expectsStep = mode === "added" || mode === "replaced";
     const bridge = getNextgenActionRuntimeBridge();
     const clients = bridge?.apolloClients || [];
     const store = getNextgenActionReduxStore(bridge, actionId);
@@ -296,20 +494,23 @@
       clientCount: clients.length,
     });
 
-    const refetchedCount = await refetchNextgenActionCanvasApolloQueries(
-      clients,
-      actionId,
-    );
-    const action = await fetchNextgenActionCanvas(actionId);
+    // Both read the action as it is after the change, so they can run side
+    // by side. The store is only written once both are in.
+    const [refetchedCount, action] = await Promise.all([
+      refetchNextgenActionCanvasApolloQueries(clients, actionId),
+      fetchNextgenActionCanvas(actionId),
+    ]);
     if (action?.id !== actionId || !Array.isArray(action.actionSteps)) {
       throw new Error("The full Action query returned an invalid canvas payload.");
     }
     const containsStep = action?.actionSteps?.some((step) => step.id === stepId);
-    if (mode === "added" ? !containsStep : containsStep) {
+    if (expectsStep ? !containsStep : containsStep) {
       throw new Error(
         mode === "added"
           ? "The refreshed Action query did not return the duplicated step."
-          : "The refreshed Action query still returned the deleted step.",
+          : mode === "replaced"
+            ? "The refreshed Action query did not return the restored step."
+            : "The refreshed Action query still returned the deleted step.",
       );
     }
     if (mode === "added") {
@@ -325,7 +526,18 @@
         );
       }
     }
-    store.dispatch({ type: "action/setAction", payload: action });
+    // Read the state again: the requests above took a while, and the fields
+    // to keep are the ones the canvas has now.
+    const currentAction = store.getState()?.action?.action;
+    if (currentAction && currentAction.id !== actionId) {
+      throw new Error(
+        "The canvas shows another action now; its state was not replaced.",
+      );
+    }
+    store.dispatch({
+      type: "action/setAction",
+      payload: mergeNextgenActionCanvasState(currentAction, action),
+    });
     console.info("[Power Browser] Action canvas query refreshed and state updated.", {
       operationName: "Action",
       apolloRefetched: refetchedCount > 0,
@@ -346,10 +558,7 @@
         throw new Error("The native Cancel action for the step drawer was not found.");
       }
     }
-    const rendered = await waitForNextgenActionCanvasStep(
-      stepId,
-      mode === "added",
-    );
+    const rendered = await waitForNextgenActionCanvasStep(stepId, expectsStep);
     console.info("[Power Browser] Action canvas node state verified.", {
       stepId,
       mode,
@@ -359,7 +568,9 @@
       throw new Error(
         mode === "added"
           ? "The duplicated step was updated in state but did not render in time."
-          : "The deleted step was updated in state but remained rendered.",
+          : mode === "replaced"
+            ? "The restored step was updated in state but did not render in time."
+            : "The deleted step was updated in state but remained rendered.",
       );
     }
   }
@@ -1451,7 +1662,7 @@
       }
       if (rollbackStepId) {
         try {
-          await deleteNextgenActionStepById(rollbackStepId);
+          await deleteNextgenActionStepById(rollbackStepId, context.actionId);
           console.info("[Power Browser] Partial action scope rolled back.", {
             actionId: context.actionId,
             rootStepId: rollbackStepId,
@@ -1513,7 +1724,7 @@
     button.disabled = true;
     button.classList.add("is-loading");
     try {
-      await deleteNextgenActionStepById(context.stepId);
+      await deleteNextgenActionStepById(context.stepId, context.actionId);
       console.info("[Power Browser] Delete action scope mutation completed.", {
         ...context,
         stepCount: scopeInfo.stepCount,
@@ -1654,6 +1865,31 @@
     } else {
       button.textContent = "Duplicating…";
     }
+    // A duplicate takes two mutations, which would each get a history entry:
+    // undoing only the last one would leave an unnamed, half-made step. So
+    // keep them out of the history and record the new step as one entry,
+    // unless a larger operation is already recording for itself.
+    const bridge = getNextgenActionRuntimeBridge();
+    const recordsOwnHistory = Boolean(bridge) && !bridge.suppressActionHistory;
+    if (recordsOwnHistory) bridge.suppressActionHistory = 1;
+    let createdStepId = null;
+    let historyRecorded = false;
+    const recordCreatedStep = async () => {
+      if (!recordsOwnHistory || !createdStepId || historyRecorded) return;
+      historyRecorded = true;
+      try {
+        await recordNextgenActionStepCreation(
+          context.actionId,
+          createdStepId,
+          "PowerBrowserCreateDuplicateActionStep",
+        );
+      } catch (historyError) {
+        console.warn(
+          "[Power Browser] The duplicated step could not be added to the action-step history.",
+          historyError,
+        );
+      }
+    };
 
     try {
       const source =
@@ -1718,6 +1954,7 @@
           moveInput: placement.moveActionStepInput,
         },
       );
+      createdStepId = newStepId;
       for (const variable of variableCopies.localVariables) {
         const newVariableId = await createNextgenLocalActionVariable(
           "PowerBrowserCreateDuplicateLocalVariable",
@@ -1762,6 +1999,7 @@
         actionId: context.actionId,
         returnedStepId: newStepId,
       });
+      await recordCreatedStep();
       await refreshNextgenActionCanvas(
         context.actionId,
         newStepId,
@@ -1770,6 +2008,9 @@
       );
       return returnDetails ? { stepId: newStepId, replacements } : newStepId;
     } catch (error) {
+      // A step that was created and then failed stays in the action: record
+      // it, so that undo can remove it.
+      await recordCreatedStep();
       if (!isQuickAction) {
         button.textContent = "Duplicate";
       }
@@ -1788,6 +2029,12 @@
       );
       return null;
     } finally {
+      if (recordsOwnHistory) {
+        bridge.suppressActionHistory = Math.max(
+          0,
+          (bridge.suppressActionHistory || 1) - 1,
+        );
+      }
       button.disabled = false;
       button.classList.remove("is-loading");
     }
@@ -1886,8 +2133,7 @@
         classPrefix: "power-browser-quick-delete",
         idPrefix: "power-browser-quick-delete",
         title: "You are about to delete this step",
-        description:
-          "Are you sure you want to delete this step? This can't be undone.",
+        description: "Are you sure you want to delete this step?",
         confirmLabel: "Delete",
         confirmTestId: "power-browser-confirm-delete-step",
         onClose: closeNextgenActionStepDeleteDialog,
@@ -1904,6 +2150,16 @@
     const state = ensureNextgenActionStepDeleteDialog();
     state.context = { ...context };
     state.sourceButton = button;
+    // With the action-step history on, the deletion is recorded and undo
+    // restores the step.
+    const description = state.dialog.querySelector(
+      "#power-browser-quick-delete-description",
+    );
+    if (description) {
+      description.textContent = getSettingValue("nextgenActionStepHistory")
+        ? "Are you sure you want to delete this step? Undo brings it back."
+        : "Are you sure you want to delete this step? This can't be undone.";
+    }
     openNextgenActionStepConfirmDialog(
       state,
       closeNextgenActionStepDeleteDialog,
@@ -1921,7 +2177,7 @@
     state.close.disabled = true;
     if (state.sourceButton?.isConnected) state.sourceButton.disabled = true;
     try {
-      await deleteNextgenActionStepById(context.stepId);
+      await deleteNextgenActionStepById(context.stepId, context.actionId);
       console.info("[Power Browser] Delete action step mutation completed.", context);
       await refreshNextgenActionCanvas(
         context.actionId,
@@ -2385,6 +2641,7 @@
     menu.setAttribute("role", "menu");
     menu.hidden = true;
     menu.powerBrowserScopeTrigger = trigger;
+    trigger.setAttribute("aria-controls", menu.id);
     toolbar.dataset.scopeMenuId = menu.id;
     const header = document.createElement("header");
     const title = document.createElement("strong");
@@ -2421,6 +2678,9 @@
       button.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
+        // The choice is made: the menu would only cover the canvas while
+        // the scope is copied, duplicated or deleted.
+        closeNextgenActionScopeMenus();
       });
     });
     copyScope.addEventListener("click", () =>
@@ -2452,6 +2712,11 @@
         "pointerdown",
         handleNextgenActionScopeMenuPointerDown,
       );
+      document.addEventListener(
+        "keydown",
+        handleNextgenActionScopeMenuKeydown,
+        true,
+      );
       window.addEventListener("resize", repositionOpenNextgenActionScopeMenus);
       document.addEventListener(
         "scroll",
@@ -2465,6 +2730,24 @@
     if (!event.target.closest?.(".power-browser-action-scope-menu")) {
       closeNextgenActionScopeMenus();
     }
+  }
+
+  /**
+   * Closes an open scope menu on Escape and gives the focus back to the
+   * button that opened it. The key stops there, so it does not also close
+   * what is behind the menu, such as the step drawer.
+   */
+  function handleNextgenActionScopeMenuKeydown(event) {
+    if (event.key !== "Escape") return;
+    const menu = document.querySelector(
+      ".power-browser-action-scope-menu:not([hidden])",
+    );
+    if (!menu) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const trigger = menu.powerBrowserScopeTrigger;
+    closeNextgenActionScopeMenus();
+    if (trigger?.isConnected) trigger.focus();
   }
 
   function repositionOpenNextgenActionScopeMenus() {
@@ -2484,6 +2767,11 @@
     document.removeEventListener(
       "pointerdown",
       handleNextgenActionScopeMenuPointerDown,
+    );
+    document.removeEventListener(
+      "keydown",
+      handleNextgenActionScopeMenuKeydown,
+      true,
     );
     window.removeEventListener("resize", repositionOpenNextgenActionScopeMenus);
     document.removeEventListener(

@@ -83,13 +83,7 @@
       }
     }
 
-    const store = (bridge?.reduxStores || []).find((candidate) => {
-      try {
-        return candidate.getState()?.action?.action?.id === context.actionId;
-      } catch {
-        return false;
-      }
-    });
+    const store = getNextgenActionReduxStore(bridge, context.actionId);
     if (!store) return;
     const action = store.getState()?.action?.action;
     const actionSteps = action?.actionSteps;

@@ -149,7 +149,7 @@
     const routeActionId = getCurrentActionId();
     if (routeActionId) return routeActionId;
     const bridge = getNextgenActionRuntimeBridge();
-    for (const store of bridge?.reduxStores || []) {
+    for (const store of getNextgenActionReduxStores(bridge)) {
       try {
         const action = store.getState()?.action?.action;
         if (action?.actionSteps?.some((step) => step.id === stepId)) {
@@ -395,6 +395,52 @@
     }
   }
 
+  /**
+   * Records one history entry for a step that Power Browser made in several
+   * mutations, such as a duplicate. Undo then removes the whole step and
+   * redo puts it back as it is now.
+   *
+   * @param {string} actionId
+   * @param {string} stepId
+   * @param {string} operationName
+   * @returns {Promise<void>}
+   */
+  async function recordNextgenActionStepCreation(
+    actionId,
+    stepId,
+    operationName,
+  ) {
+    if (!getSettingValue("nextgenActionStepHistory")) return;
+    const state = getNextgenActionHistoryState(actionId);
+    if (state.busy) return;
+    const snapshot = await captureNextgenActionStepSnapshot(actionId, stepId);
+    if (!snapshot) return;
+    state.undo.push({
+      actionId,
+      stepId,
+      mutationType: "create",
+      operationName,
+      before: [],
+      after: [snapshot],
+      recordedAt: Date.now(),
+    });
+    state.undo.splice(
+      0,
+      Math.max(0, state.undo.length - getNextgenActionHistoryLimit()),
+    );
+    state.redo.length = 0;
+    persistNextgenActionHistoryState(actionId, state);
+    console.info("[Power Browser] Action-step history entry recorded.", {
+      actionId,
+      stepId,
+      mutationType: "create",
+      operationName,
+      undoDepth: state.undo.length,
+    });
+    updateNextgenActionHistoryControls();
+    renderNextgenActionHistoryDialog();
+  }
+
   function getNextgenHistorySnapshotParentId(snapshot, snapshotsById) {
     if (snapshot.position.parentId) return snapshot.position.parentId;
     const pathId = snapshot.position.actionStepPathId;
@@ -434,10 +480,14 @@
             (position.actionStepPathId || null),
       )
       .sort((left, right) => Number(left.index) - Number(right.index));
-    const insertionIndex = Math.min(
-      siblings.length,
-      Math.max(0, Number(position.index || 1) - 1),
+    // The step goes back in front of the first sibling at or past its index.
+    // Counting places from the start instead would put it one too far for
+    // every gap in the indexes before it.
+    const restoredIndex = Number(position.index || 1);
+    const nextSibling = siblings.findIndex(
+      (step) => Number(step.index) >= restoredIndex,
     );
+    const insertionIndex = nextSibling < 0 ? siblings.length : nextSibling;
     siblings.splice(insertionIndex, 0, {
       id: position.id,
       parentId: position.parentId || null,
@@ -669,7 +719,20 @@
     );
   }
 
-  async function deleteNextgenActionHistorySteps(actionId, snapshots) {
+  /**
+   * Deletes the given steps; deleting a root takes the steps under it along.
+   *
+   * @param {string} actionId
+   * @param {object[]} snapshots
+   * @param {boolean} [closeGaps] move the siblings after each deleted root
+   *   one index down. Pass false when every step of the action goes.
+   * @returns {Promise<void>}
+   */
+  async function deleteNextgenActionHistorySteps(
+    actionId,
+    snapshots,
+    closeGaps = true,
+  ) {
     const snapshotsById = new Map(
       snapshots.map((snapshot) => [snapshot.actionStep.id, snapshot]),
     );
@@ -680,7 +743,10 @@
         ),
     );
     for (const snapshot of roots) {
-      await deleteNextgenActionStepById(snapshot.actionStep.id);
+      await deleteNextgenActionStepById(
+        snapshot.actionStep.id,
+        closeGaps ? actionId : null,
+      );
     }
   }
 
@@ -693,7 +759,7 @@
       currentSnapshots ||
       (await captureNextgenActionGraphSnapshot(actionId)).snapshots;
     if (current.length) {
-      await deleteNextgenActionHistorySteps(actionId, current);
+      await deleteNextgenActionHistorySteps(actionId, current, false);
     }
     const snapshotsById = new Map(
       targetSnapshots.map((snapshot) => [snapshot.actionStep.id, snapshot]),
@@ -721,7 +787,9 @@
     await refreshNextgenActionCanvas(
       actionId,
       verificationStepId,
-      ordered.length ? "added" : "removed",
+      // Steps that are on the canvas and not in the target go, so this is
+      // not "added", which takes a step that went missing for an error.
+      ordered.length ? "replaced" : "removed",
       false,
     );
   }
